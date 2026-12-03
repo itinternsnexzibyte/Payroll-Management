@@ -29,6 +29,21 @@ import {
 } from '@nexzi/ui';
 import type { Employee, RunSummary } from '@/lib/types';
 
+type PaysheetEmployeeRow = {
+  employeeCode: string;
+  employeeName: string;
+  gross: string;
+  deductions: string;
+  net: string;
+  lossOfPayDays: string;
+  employeePf: string;
+  employerPf: string;
+  employeeEsi: string;
+  employerEsi: string;
+  professionalTax: string;
+  salaryAdvance: string;
+};
+
 type PaysheetSummary = {
   period: string;
   status: string;
@@ -43,6 +58,7 @@ type PaysheetSummary = {
   lossOfPayDays: string;
   deductions: string;
   net: string;
+  employeeRows: PaysheetEmployeeRow[];
 };
 
 interface Report {
@@ -399,13 +415,13 @@ function RunReports() {
 }
 
 function PaysheetSummaryCard({ runId }: { runId: string }) {
+  const [view, setView] = useState<'consolidated' | 'employee'>('consolidated');
   const summary = useQuery({
     queryKey: ['paysheet-summary', runId],
     queryFn: () => get<PaysheetSummary>(`/reports/paysheet-summary${qs({ runId })}`),
     enabled: !!runId,
   });
 
-  if (summary.isLoading) return null;
   if (!summary.data) return null;
   const s = summary.data;
   const inr = (v: string) => Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -422,18 +438,75 @@ function PaysheetSummaryCard({ runId }: { runId: string }) {
     ['Total deductions', inr(s.deductions)],
     ['Total net salary', inr(s.net)],
   ];
+  const tab = (id: 'consolidated' | 'employee', label: string) => (
+    <button
+      type="button"
+      onClick={() => setView(id)}
+      className={`rounded-md border px-3 py-1 text-xs font-medium ${view === id ? 'border-primary bg-primary text-white' : 'border-line'}`}
+    >
+      {label}
+    </button>
+  );
 
   return (
     <Card>
-      <div className="mb-3 text-sm font-semibold">Paysheet summary — {s.period}</div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {items.map(([label, value]) => (
-          <div key={label} className="rounded-md border border-line p-3">
-            <div className="text-xs text-muted">{label}</div>
-            <div className="mt-1 font-semibold tabular-nums">{value}</div>
-          </div>
-        ))}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="text-sm font-semibold">Paysheet summary — {s.period}</div>
+        <div className="flex gap-2">
+          {tab('consolidated', 'Consolidated')}
+          {tab('employee', 'Employee-wise')}
+        </div>
       </div>
+
+      {view === 'consolidated' ? (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {items.map(([label, value]) => (
+            <div key={label} className="rounded-md border border-line p-3">
+              <div className="text-xs text-muted">{label}</div>
+              <div className="mt-1 font-semibold tabular-nums">{value}</div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="border-b border-line text-left text-muted">
+                <th className="py-2 pr-3">Code</th>
+                <th className="py-2 pr-3">Name</th>
+                <th className="py-2 pr-3 text-right">Gross</th>
+                <th className="py-2 pr-3 text-right">Employee PF</th>
+                <th className="py-2 pr-3 text-right">Employer PF</th>
+                <th className="py-2 pr-3 text-right">ESI (emp.)</th>
+                <th className="py-2 pr-3 text-right">ESI (er.)</th>
+                <th className="py-2 pr-3 text-right">PT</th>
+                <th className="py-2 pr-3 text-right">Advance</th>
+                <th className="py-2 pr-3 text-right">LOP days</th>
+                <th className="py-2 pr-3 text-right">Deductions</th>
+                <th className="py-2 pr-3 text-right">Net</th>
+              </tr>
+            </thead>
+            <tbody>
+              {s.employeeRows.map((r) => (
+                <tr key={r.employeeCode} className="border-b border-line">
+                  <td className="py-2 pr-3">{r.employeeCode}</td>
+                  <td className="py-2 pr-3">{r.employeeName}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">{inr(r.gross)}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">{inr(r.employeePf)}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">{inr(r.employerPf)}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">{inr(r.employeeEsi)}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">{inr(r.employerEsi)}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">{inr(r.professionalTax)}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">{inr(r.salaryAdvance)}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">{r.lossOfPayDays}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">{inr(r.deductions)}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">{inr(r.net)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </Card>
   );
 }

@@ -11,7 +11,7 @@ interface Settings {
   confirmedBy: string | null;
   confirmedOn: string | null;
   reference: string | null;
-  pf: { enabled: boolean; employeeRatePercent: Num; employerRatePercent: Num; wageComponents: string[]; wageCeiling: Num; capAtCeiling: boolean };
+  pf: { enabled: boolean; employeeRatePercent: Num; employerRatePercent: Num; wageComponents: string[]; wageCeiling: Num; capAtCeiling: boolean; epsRatePercent?: Num; epsWageCeiling?: Num; edliRatePercent?: Num; edliWageCeiling?: Num; adminRatePercent?: Num };
   esi: { enabled: boolean; employeeRatePercent: Num; employerRatePercent: Num; wageComponents: string[]; eligibilityLimit: Num };
   wageBand: { enabled: boolean; threshold: Num };
   tds: { enabled: boolean; taxableComponents: string[]; standardDeduction: Num; slabs: { upTo: Num; ratePercent: number }[]; rebateLimit: Num; cessPercent: Num; overrideInputKey: string | null };
@@ -148,6 +148,11 @@ function Editor() {
           <NumField id="pf-ee" label="Employee rate %" value={s.pf.employeeRatePercent} onChange={(v) => setS({ ...s, pf: { ...s.pf, employeeRatePercent: v } })} />
           <NumField id="pf-er" label="Employer rate %" value={s.pf.employerRatePercent} onChange={(v) => setS({ ...s, pf: { ...s.pf, employerRatePercent: v } })} />
           <NumField id="pf-cap" label="Wage ceiling (monthly)" value={s.pf.wageCeiling} onChange={(v) => setS({ ...s, pf: { ...s.pf, wageCeiling: v } })} />
+          <NumField id="pf-eps" label="EPS rate % (part of employer PF)" value={s.pf.epsRatePercent ?? null} onChange={(v) => setS({ ...s, pf: { ...s.pf, epsRatePercent: v } })} />
+          <NumField id="pf-eps-cap" label="EPS wage ceiling (monthly)" value={s.pf.epsWageCeiling ?? null} onChange={(v) => setS({ ...s, pf: { ...s.pf, epsWageCeiling: v } })} />
+          <NumField id="pf-edli" label="EDLI rate %" value={s.pf.edliRatePercent ?? null} onChange={(v) => setS({ ...s, pf: { ...s.pf, edliRatePercent: v } })} />
+          <NumField id="pf-edli-cap" label="EDLI wage ceiling (monthly)" value={s.pf.edliWageCeiling ?? null} onChange={(v) => setS({ ...s, pf: { ...s.pf, edliWageCeiling: v } })} />
+          <NumField id="pf-admin" label="Admin charges rate %" value={s.pf.adminRatePercent ?? null} onChange={(v) => setS({ ...s, pf: { ...s.pf, adminRatePercent: v } })} />
           <div className="flex items-end pb-2">
             <Checkbox label="Cap PF wages at the ceiling" checked={s.pf.capAtCeiling} onChange={(e) => setS({ ...s, pf: { ...s.pf, capAtCeiling: e.target.checked } })} />
           </div>

@@ -290,40 +290,59 @@ export function registerOutputRoutes(r: ApiRegistry) {
     method: 'get',
     path: '/reports/paysheet-summary',
     tag: 'Reports',
-    summary: 'Paysheet summary for one payroll run: headcount, gross, PF, ESI, PT, advance, LOP days and net totals',
+    summary: 'Paysheet summary for one payroll run: consolidated totals, statutory summaries and employee-wise rows',
     permission: 'reports.view',
     query: z.object({ runId: z.string().uuid() }),
     handler: async ({ query, user }) => {
       if (!canSeeAmounts(user)) throw new AppError('FORBIDDEN', 'You do not have permission to view payroll amounts.');
       const run = await loadRun(query.runId);
       const [members, lines, settings] = await Promise.all([
-        prisma.payrollRunEmployee.findMany({ where: { payrollRunId: run.id }, select: { calcSummary: true } }),
+        prisma.payrollRunEmployee.findMany({
+          where: { payrollRunId: run.id },
+          orderBy: { employeeCode: 'asc' },
+          select: { employeeId: true, employeeCode: true, employeeName: true, gross: true, deductions: true, net: true, calcSummary: true },
+        }),
         prisma.payrollLine.findMany({ where: { payrollRunId: run.id } }),
         getSettings(),
       ]);
       const advanceKey = settings.inputMappings.advanceRecovery;
-      const detailOf = (l: { calcDetail: unknown }) => (l.calcDetail ?? {}) as Record<string, unknown>;
-      const amountOf = (l: { amount: { toString(): string } }) => new Dec(l.amount.toString());
-      const pick = (keep: (l: (typeof lines)[number], d: Record<string, unknown>) => boolean, value: (l: (typeof lines)[number], d: Record<string, unknown>) => Dec) =>
-        lines.reduce((acc, l) => (keep(l, detailOf(l)) ? acc.add(value(l, detailOf(l))) : acc), new Dec(0));
-      const isRef = (ref: string) => (_l: (typeof lines)[number], d: Record<string, unknown>) => d.formulaRef === ref;
-      const employerOf = (_l: (typeof lines)[number], d: Record<string, unknown>) => new Dec(String(d.employerContribution ?? '0'));
-      const lopDays = members.reduce((acc, m) => acc.add(new Dec((m.calcSummary as Partial<CalcSummary> | null)?.lopDays ?? '0')), new Dec(0));
+      type Line = (typeof lines)[number];
+      const detailOf = (l: Line) => (l.calcDetail ?? {}) as Record<string, unknown>;
+      const amountOf = (l: Line) => new Dec(l.amount.toString());
+      const employerOf = (l: Line) => new Dec(String(detailOf(l).employerContribution ?? '0'));
+      const sumWhere = (subset: Line[], keep: (l: Line, d: Record<string, unknown>) => boolean, value: (l: Line) => Dec) =>
+        subset.reduce((acc, l) => (keep(l, detailOf(l)) ? acc.add(value(l)) : acc), new Dec(0));
+      const formula = (ref: string) => (_l: Line, d: Record<string, unknown>) => d.formulaRef === ref;
+      const figures = (subset: Line[]) => ({
+        employeePf: money(sumWhere(subset, formula('STATUTORY_PF'), amountOf)),
+        employerPf: money(sumWhere(subset, formula('STATUTORY_PF'), employerOf)),
+        employeeEsi: money(sumWhere(subset, formula('STATUTORY_ESI'), amountOf)),
+        employerEsi: money(sumWhere(subset, formula('STATUTORY_ESI'), employerOf)),
+        professionalTax: money(sumWhere(subset, (l) => l.componentCode === 'PT', amountOf)),
+        salaryAdvance: money(sumWhere(subset, (_l, d) => advanceKey !== null && d.inputKey === advanceKey, amountOf)),
+      });
+      const lopOf = (m: { calcSummary: unknown }) => (m.calcSummary as Partial<CalcSummary> | null)?.lopDays ?? '0';
+      const linesByEmployee = new Map<string, Line[]>();
+      for (const l of lines) linesByEmployee.set(l.employeeId, [...(linesByEmployee.get(l.employeeId) ?? []), l]);
 
       return {
         period: periodLabel(run.year, run.month),
         status: run.status,
         employees: members.length,
         gross: money(new Dec((run.totalEarnings ?? 0).toString())),
-        employeePf: money(pick(isRef('STATUTORY_PF'), amountOf)),
-        employerPf: money(pick(isRef('STATUTORY_PF'), employerOf)),
-        employeeEsi: money(pick(isRef('STATUTORY_ESI'), amountOf)),
-        employerEsi: money(pick(isRef('STATUTORY_ESI'), employerOf)),
-        professionalTax: money(pick((l) => l.componentCode === 'PT', amountOf)),
-        salaryAdvance: money(pick((_l, d) => advanceKey !== null && d.inputKey === advanceKey, amountOf)),
-        lossOfPayDays: lopDays.toString(),
+        ...figures(lines),
+        lossOfPayDays: members.reduce((acc, m) => acc.add(new Dec(lopOf(m))), new Dec(0)).toString(),
         deductions: money(new Dec((run.totalDeductions ?? 0).toString())),
         net: money(new Dec((run.totalNet ?? 0).toString())),
+        employeeRows: members.map((m) => ({
+          employeeCode: m.employeeCode,
+          employeeName: m.employeeName,
+          gross: money(new Dec((m.gross ?? 0).toString())),
+          deductions: money(new Dec((m.deductions ?? 0).toString())),
+          net: money(new Dec((m.net ?? 0).toString())),
+          lossOfPayDays: lopOf(m),
+          ...figures(linesByEmployee.get(m.employeeId) ?? []),
+        })),
       };
     },
   });

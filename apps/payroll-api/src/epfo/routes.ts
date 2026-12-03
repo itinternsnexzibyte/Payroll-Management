@@ -2,12 +2,14 @@
 import { z } from 'zod';
 import {
   AppError,
+  Dec,
   idParam,
   notFound,
   type ApiRegistry,
 } from '@nexzi/server-core';
 
 import { prisma, Prisma } from '../db';
+import { getSettings } from '../settings';
 import { sendReport } from '../output/report-export';
 import type { ReportData } from '../output/templates';
 
@@ -17,6 +19,30 @@ function jsonText(value: unknown): string | null {
   if (typeof value === 'string') return value;
   if (typeof value === 'number') return String(value);
   return null;
+}
+
+type PfRules = {
+  epsRatePercent?: number | null;
+  epsWageCeiling?: number | null;
+  edliRatePercent?: number | null;
+  edliWageCeiling?: number | null;
+  adminRatePercent?: number | null;
+};
+
+/**
+ * Splits the employer PF contribution into EPF and EPS, and adds EDLI. The configured employer
+ * rate is treated as the EPF + EPS total; EDLI is shown separately (it is not taken out of it).
+ * Rates and wage ceilings come from Statutory settings. Missing values are reported, not guessed.
+ */
+function employerBreakdown(epfWages: string | null, employerPf: string | null, rules: PfRules) {
+  const notes: string[] = [];
+  if (rules.epsRatePercent == null || rules.epsWageCeiling == null) notes.push('EPS rate or wage ceiling is not set in Statutory settings.');
+  if (rules.edliRatePercent == null || rules.edliWageCeiling == null) notes.push('EDLI rate or wage ceiling is not set in Statutory settings.');
+  if (epfWages === null || employerPf === null || notes.length) return { eps: null, employerEpf: null, edli: null, notes };
+  const wages = new Dec(epfWages);
+  const eps = Dec.min(wages, new Dec(String(rules.epsWageCeiling))).mul(new Dec(String(rules.epsRatePercent))).div(100);
+  const edli = Dec.min(wages, new Dec(String(rules.edliWageCeiling))).mul(new Dec(String(rules.edliRatePercent))).div(100);
+  return { eps: eps.toFixed(2), employerEpf: new Dec(employerPf).sub(eps).toFixed(2), edli: edli.toFixed(2), notes };
 }
 
 async function buildEpfoPreview(runId: string) {
@@ -53,6 +79,8 @@ async function buildEpfoPreview(runId: string) {
   const lines = await prisma.payrollLine.findMany({
     where: { payrollRunId: run.id },
   });
+
+  const pfRules = (await getSettings()).statutory.pf;
 
   const records = members.map((member) => {
     const warnings: string[] = [];
@@ -129,6 +157,7 @@ async function buildEpfoPreview(runId: string) {
       epfWages,
       employeePfContribution: employeePf,
       employerPfContribution: employerPf,
+      contributionBreakdown: employerBreakdown(epfWages, employerPf, pfRules),
       warnings,
       readyForGeneration: false,
     };
@@ -139,6 +168,16 @@ async function buildEpfoPreview(runId: string) {
     0,
   );
 
+  // Admin charges are paid per establishment on total EPF wages, so they are shown once for the run.
+  const adminCharges =
+    pfRules.adminRatePercent == null
+      ? null
+      : records
+          .reduce((total, record) => total.add(new Dec(record.epfWages ?? '0')), new Dec(0))
+          .mul(new Dec(String(pfRules.adminRatePercent)))
+          .div(100)
+          .toFixed(2);
+
   return {
     payrollRun: {
       id: run.id,
@@ -147,6 +186,7 @@ async function buildEpfoPreview(runId: string) {
       status: run.status,
     },
     recordCount: records.length,
+    adminCharges,
     warningCount,
     readyForGeneration: false,
     message:
