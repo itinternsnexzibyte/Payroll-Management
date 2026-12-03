@@ -31,7 +31,6 @@ import { registerAnalyticsRoutes } from './analytics/routes';
 import { registerSalaryTemplateRoutes } from './modules/salary-template';
 import { registerAutoPayrollRoutes } from './payroll/auto';
 import { registerOrganizationRoutes } from './organization/routes';
-import { registerForm16Routes } from './form16/routes';
 import { registerSimulatorRoutes } from './insights/simulator';
 import { registerExplainerRoutes } from './insights/explainer';
 import { registerFraudRoutes } from './insights/fraud';
@@ -109,7 +108,6 @@ export function createApp() {
       registerCalendarNotificationRoutes(r);
       registerAnalyticsRoutes(r);
       registerOrganizationRoutes(r);
-      registerForm16Routes(r);
       registerSimulatorRoutes(r);
       registerExplainerRoutes(r);
       registerFraudRoutes(r);

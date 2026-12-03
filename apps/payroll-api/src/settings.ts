@@ -26,7 +26,7 @@ export const salaryTemplateSchema = z.object({
 });
 export type SalaryTemplate = z.infer<typeof salaryTemplateSchema>;
 
-/** Company details, logo and colours printed on payslips and Form 16. */
+/** Company details, logo and colours printed on payslips. */
 export const brandingSchema = z.object({
   companyName: z.string().trim().max(160).nullable(),
   address: z.string().trim().max(400).nullable(),

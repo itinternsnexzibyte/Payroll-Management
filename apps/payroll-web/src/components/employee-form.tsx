@@ -139,7 +139,7 @@ export function EmployeeForm({ employee, onSaved, onCancel }: { employee?: Emplo
               ))}
           </Select>
         </Field>
-        <Field label="PAN" htmlFor="panNumber" error={errors.panNumber?.message} hint="Printed on payslips and Form 16.">
+        <Field label="PAN" htmlFor="panNumber" error={errors.panNumber?.message} hint="Printed on payslips.">
           <Input id="panNumber" autoComplete="off" maxLength={10} className="uppercase" {...register('panNumber')} invalid={!!errors.panNumber} />
         </Field>
         <Field label="UAN" htmlFor="uanNumber" error={errors.uanNumber?.message} hint="Universal Account Number for PF (12 digits).">

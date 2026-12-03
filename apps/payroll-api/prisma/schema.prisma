@@ -194,7 +194,7 @@ model Employee {
   managerId      String?              @db.Uuid
   manager        Employee?            @relation("EmployeeManager", fields: [managerId], references: [id], onDelete: SetNull)
   reports        Employee[]           @relation("EmployeeManager")
-  /// Statutory identifiers printed on payslips and Form 16
+  /// Statutory identifiers printed on payslips
   panNumber      String?              @db.VarChar(10)
   uanNumber      String?              @db.VarChar(12)
   pfNumber       String?              @db.VarChar(30)

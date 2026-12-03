@@ -163,7 +163,7 @@ export function StructureForm() {
 
 const MAX_LOGO_BYTES = 500 * 1024;
 
-/** Company details, logo and colours for payslips and Form 16. */
+/** Company details, logo and colours for payslips. */
 export function BrandingForm() {
   const qc = useQueryClient();
   const toast = useToast();
@@ -199,7 +199,7 @@ export function BrandingForm() {
 
   return (
     <div className="grid gap-6 xl:grid-cols-[1fr_380px]">
-      <Card title="Company on payslips and Form 16">
+      <Card title="Company on payslips">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Company name" htmlFor="b-name" hint={`Blank = ${q.data?.payslipCompanyName}`}>
             <Input id="b-name" value={b.companyName ?? ''} onChange={text('companyName')} />
@@ -232,10 +232,10 @@ export function BrandingForm() {
               <Input aria-label="Accent colour hex" className="w-32" value={b.accentColor} onChange={(e) => setB({ ...b, accentColor: e.target.value })} />
             </div>
           </Field>
-          <Field label="Employer PAN" htmlFor="b-pan" hint="Printed on Form 16.">
+          <Field label="Employer PAN" htmlFor="b-pan" hint="Printed on payslips.">
             <Input id="b-pan" value={b.employerPan ?? ''} onChange={text('employerPan')} maxLength={10} />
           </Field>
-          <Field label="Employer TAN" htmlFor="b-tan" hint="Printed on Form 16.">
+          <Field label="Employer TAN" htmlFor="b-tan" hint="Tax deduction account number.">
             <Input id="b-tan" value={b.employerTan ?? ''} onChange={text('employerTan')} maxLength={10} />
           </Field>
           <Field label="Employer PF number" htmlFor="b-pf" hint="Company PF establishment number. Printed on every payslip.">

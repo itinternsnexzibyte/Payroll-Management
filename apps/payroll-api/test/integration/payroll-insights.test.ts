@@ -1,6 +1,6 @@
 /**
  * Template-generated salaries, the PF / ESI wage band, automatic payroll, the branded payslip,
- * Form 16, the organisation structure and the payroll intelligence tools (digital twin, explainer,
+ * the organisation structure and the payroll intelligence tools (digital twin, explainer,
  * fraud investigation, policy lab, readiness monitor). Rates used here are test fixtures only.
  */
 import { randomBytes } from 'node:crypto';
@@ -184,22 +184,5 @@ describe('payroll intelligence', () => {
     const byId = Object.fromEntries(res.body.checks.map((c: { id: string; status: string }) => [c.id, c.status]));
     expect(byId).toMatchObject({ 'salary-structure': 'PASS', 'salary-automatic': 'PASS', statutory: 'PASS', run: 'PASS', 'run-errors': 'PASS', 'bank-details': 'FAIL' });
     expect(res.body.overall).toBe('BLOCKED');
-  });
-});
-
-describe('Form 16', () => {
-  it('builds the certificate from finalised payroll only', async () => {
-    expect((await admin.get(`/form16/employees/${emp.high}?fy=2026`)).status).toBe(404);
-    expect((await post(admin, `/payroll-runs/${runId}/submit-review`, { acknowledgeWarnings: true })).status).toBe(200);
-    expect((await post(admin, `/payroll-runs/${runId}/approve`)).status).toBe(200);
-    expect((await post(admin, `/payroll-runs/${runId}/finalise`)).status).toBe(200);
-    expect((await admin.get('/form16/years')).body).toEqual([{ fy: 2026, label: 'FY 2026-27' }]);
-    const res = await admin.get(`/form16/employees/${emp.high}?fy=2026&regime=OLD`);
-    expect(res.status).toBe(200);
-    expect(res.body.employer).toMatchObject({ pan: 'AAACT1234A', tan: 'HYDT01234A' });
-    expect(res.body.partA.quarters[1]).toEqual({ label: 'Q2 (Jul–Sep)', amountPaid: '125000.00', taxDeducted: '0.00' });
-    expect(res.body.partB).toMatchObject({ grossSalary: '125000.00', professionalTax: '200.00', employeePf: '1800.00', section80C: '1800.00' });
-    const list = await admin.get('/form16/employees?fy=2026');
-    expect(list.body.map((r: { employeeCode: string }) => r.employeeCode)).toEqual(['T-1', 'T-2', 'T-3']);
   });
 });

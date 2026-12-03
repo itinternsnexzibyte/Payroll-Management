@@ -72,7 +72,7 @@ export async function readiness(year: number, month: number) {
   const recentBank = eligible.filter((e) => e.bankAccount && e.bankAccount.updatedAt >= new Date(Date.now() - 7 * 86_400_000));
   add({ id: 'bank-recent', area: 'Bank', title: 'No bank details changed in the last 7 days', status: recentBank.length ? 'WARN' : 'PASS', detail: recentBank.length ? 'Confirm these changes with the employees before paying (see Fraud investigation).' : 'No recent changes.', items: recentBank.map(empLink), href: '/fraud' });
   const noPan = eligible.filter((e) => !e.panNumber);
-  add({ id: 'pan', area: 'Employees', title: 'PAN recorded (needed for TDS and Form 16)', status: noPan.length ? 'WARN' : 'PASS', detail: noPan.length ? `${noPan.length} employee(s) without a PAN.` : 'All employees have a PAN.', items: noPan.map(empLink) });
+  add({ id: 'pan', area: 'Employees', title: 'PAN recorded (needed for TDS)', status: noPan.length ? 'WARN' : 'PASS', detail: noPan.length ? `${noPan.length} employee(s) without a PAN.` : 'All employees have a PAN.', items: noPan.map(empLink) });
   if (settings.statutory.pf.enabled) {
     const lastGross = new Map((await prisma.payrollRunEmployee.findMany({ where: { employeeId: { in: eligible.map((e) => e.id) }, payrollRun: { status: 'FINALISED' } }, orderBy: { payrollRun: { year: 'asc' } } })).map((m) => [m.employeeId, m.gross]));
     const threshold = settings.statutory.wageBand.enabled ? settings.statutory.wageBand.threshold : null;
