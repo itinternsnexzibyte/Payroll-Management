@@ -20,6 +20,7 @@ export interface Employee {
   panNumber?: string | null;
   uanNumber?: string | null;
   pfNumber?: string | null;
+  esiNumber?: string | null;
   payrollRunCount?: number;
   createdAt: string;
   updatedAt: string;
@@ -159,6 +160,7 @@ export interface Branding {
   accentColor: string;
   employerPan: string | null;
   employerTan: string | null;
+  employerPfNumber: string | null;
 }
 
 export interface AnomalyRules {

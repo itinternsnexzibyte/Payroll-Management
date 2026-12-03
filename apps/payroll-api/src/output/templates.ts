@@ -62,6 +62,7 @@ const PAYSLIP_BODY = `
       <div class="title">PAYSLIP <span>{{../periodShort}}</span></div>
       <div class="company">{{../companyName}}</div>
       {{#if ../companyAddress}}<div class="addr">{{../companyAddress}}</div>{{/if}}
+      {{#if ../employerPfNumber}}<div class="addr">PF Establishment No: {{../employerPfNumber}}</div>{{/if}}
     </div>
     {{#if ../logoDataUrl}}<img class="logo" src="{{../logoDataUrl}}" alt="">{{/if}}
   </div>
@@ -78,11 +79,14 @@ const PAYSLIP_BODY = `
     <div><div class="k">Bank</div><div class="v">{{bankName}}</div></div>
     <div><div class="k">Bank IFSC</div><div class="v">{{ifsc}}</div></div>
   </div>
-  <div class="grid last">
+  <div class="grid">
     <div><div class="k">Bank Account</div><div class="v">{{bankAccount}}</div></div>
     <div><div class="k">UAN</div><div class="v">{{uan}}</div></div>
     <div><div class="k">PF Number</div><div class="v">{{pfNumber}}</div></div>
     <div><div class="k">PAN Number</div><div class="v">{{pan}}</div></div>
+  </div>
+  <div class="grid last">
+    <div><div class="k">ESI Number</div><div class="v">{{esiNumber}}</div></div>
   </div>
 
   <div class="section">SALARY DETAILS</div>
@@ -125,7 +129,7 @@ const PAYSLIP_BODY = `
   </div>
 
   <div class="note"><b>**Note :</b> &nbsp;&nbsp;<i>All amounts displayed in this payslip are in <b>INR</b></i></div>
-  <div class="foot">* This is computer generated statement, does not require signature. · Generated {{../generatedAt}} · Payroll status: {{../runStatus}}</div>
+  <div class="foot">* This is computer generated statement, does not require signature. · Payroll status: {{../runStatus}}</div>
 </section>
 {{/each}}`;
 
@@ -144,6 +148,8 @@ export interface PayslipData {
   logoDataUrl: string | null;
   primaryColor: string;
   accentColor: string;
+  /** Company PF establishment number printed in the company block; null when not set. */
+  employerPfNumber: string | null;
   period: string;
   /** e.g. "OCT 2025" */
   periodShort: string;
@@ -164,6 +170,7 @@ export interface PayslipData {
     bankAccount: string;
     uan: string;
     pfNumber: string;
+    esiNumber: string;
     pan: string;
     days: { daysInMonth: string; employedDays: string; lopDays: string; payableDays: string };
     earnings: PayslipAmount[];

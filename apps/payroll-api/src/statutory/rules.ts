@@ -52,7 +52,7 @@ export const statutorySchema = z.object({
    * ESI at or below the threshold, PF above it (gross measured on the ESI wage components).
    * Settings saved before the band existed keep their behaviour: a missing band is off.
    */
-  wageBand: z.object({ enabled: z.boolean(), threshold: amount }).default({ enabled: false, threshold: 20000 }),
+  wageBand: z.object({ enabled: z.boolean(), threshold: amount }).default({ enabled: false, threshold: 21000 }),
   tds: z.object({
     enabled: z.boolean(),
     taxableComponents: codes,
@@ -72,7 +72,7 @@ export const DEFAULT_STATUTORY: StatutorySettings = {
   reference: null,
   pf: { enabled: false, employeeRatePercent: null, employerRatePercent: null, wageComponents: [], wageCeiling: null, capAtCeiling: true },
   esi: { enabled: false, employeeRatePercent: null, employerRatePercent: null, wageComponents: [], eligibilityLimit: null },
-  wageBand: { enabled: true, threshold: 20000 },
+  wageBand: { enabled: true, threshold: 21000 },
   tds: { enabled: false, taxableComponents: [], standardDeduction: null, slabs: [], rebateLimit: null, cessPercent: null, overrideInputKey: null },
 };
 

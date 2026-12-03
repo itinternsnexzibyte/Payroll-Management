@@ -21,7 +21,7 @@ export default function Form16Page() {
       <PageHeader
         title="Form 16"
         description="Annual certificate of salary paid and tax deducted at source, per employee and financial year, built from finalised payroll."
-        breadcrumbs={[{ label: 'Reports', href: '/reports' }, { label: 'Form 16' }]}
+        breadcrumbs={[{ label: 'Paysheet', href: '/reports' }, { label: 'Form 16' }]}
       />
       <Form16Admin />
     </RequirePermission>

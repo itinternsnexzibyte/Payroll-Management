@@ -198,6 +198,7 @@ model Employee {
   panNumber      String?              @db.VarChar(10)
   uanNumber      String?              @db.VarChar(12)
   pfNumber       String?              @db.VarChar(30)
+  esiNumber      String?              @db.VarChar(30)
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
   createdById    String?              @db.Uuid

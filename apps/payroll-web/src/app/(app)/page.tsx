@@ -35,7 +35,7 @@ export default function DashboardPage() {
     { label: 'Employees', href: '/employees', icon: UsersRound, show: can('employees.view') },
     { label: 'Salary components', href: '/salary-components', icon: Wallet, show: can('salary.view') },
     { label: 'Payroll runs', href: '/payroll', icon: CalendarClock, show: can('payroll.view') },
-    { label: 'Payslips & reports', href: '/reports', icon: FileText, show: can('reports.view') },
+    { label: 'Payslips & paysheet', href: '/reports', icon: FileText, show: can('reports.view') },
     { label: 'Import employees', href: '/employees/import', icon: Upload, show: can('employees.manage') },
   ].filter((x) => x.show);
 

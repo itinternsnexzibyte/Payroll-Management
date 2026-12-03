@@ -238,6 +238,9 @@ export function BrandingForm() {
           <Field label="Employer TAN" htmlFor="b-tan" hint="Printed on Form 16.">
             <Input id="b-tan" value={b.employerTan ?? ''} onChange={text('employerTan')} maxLength={10} />
           </Field>
+          <Field label="Employer PF number" htmlFor="b-pf" hint="Company PF establishment number. Printed on every payslip.">
+            <Input id="b-pf" value={b.employerPfNumber ?? ''} onChange={text('employerPfNumber')} maxLength={30} />
+          </Field>
         </div>
         <div className="mt-6 flex justify-end">
           <Button loading={saving} onClick={save}>

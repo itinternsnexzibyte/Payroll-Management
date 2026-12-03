@@ -81,11 +81,11 @@ export default function ReportsPage() {
   return (
     <RequirePermission permission="reports.view">
       <PageHeader
-        title="Reports"
+        title="Paysheet"
         description="Monthly summary, register, earnings, deductions, net payable, statutory deductions, EPFO ECR preview and employee salary statements — on screen, as PDF or as XLSX."
         breadcrumbs={[
           { label: 'Dashboard', href: '/' },
-          { label: 'Reports' },
+          { label: 'Paysheet' },
         ]}
       />
 
