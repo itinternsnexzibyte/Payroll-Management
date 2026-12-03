@@ -40,6 +40,14 @@ export const statutorySchema = z.object({
     wageComponents: codes,
     wageCeiling: amount,
     capAtCeiling: z.boolean(),
+    /** EPS, EDLI and admin charges: shown on the EPFO ECR preview. Optional so older settings parse; unset = not shown. */
+    epsRatePercent: pct.optional(),
+    epsWageCeiling: amount.optional(),
+    edliRatePercent: pct.optional(),
+    edliWageCeiling: amount.optional(),
+    adminRatePercent: pct.optional(),
+    /** Monthly minimum for admin charges per establishment (the statutory minimum is 500). Unset = 500. */
+    adminMinimumAmount: amount.optional(),
   }),
   esi: z.object({
     enabled: z.boolean(),
@@ -70,7 +78,7 @@ export const DEFAULT_STATUTORY: StatutorySettings = {
   confirmedBy: null,
   confirmedOn: null,
   reference: null,
-  pf: { enabled: false, employeeRatePercent: null, employerRatePercent: 13, wageComponents: [], wageCeiling: null, capAtCeiling: true },
+  pf: { enabled: false, employeeRatePercent: null, employerRatePercent: 13, wageComponents: [], wageCeiling: null, capAtCeiling: true, epsRatePercent: null, epsWageCeiling: null, edliRatePercent: null, edliWageCeiling: null, adminRatePercent: null },
   esi: { enabled: false, employeeRatePercent: null, employerRatePercent: null, wageComponents: [], eligibilityLimit: null },
   wageBand: { enabled: true, threshold: 21000 },
   tds: { enabled: false, taxableComponents: [], standardDeduction: null, slabs: [], rebateLimit: null, cessPercent: null, overrideInputKey: null },
