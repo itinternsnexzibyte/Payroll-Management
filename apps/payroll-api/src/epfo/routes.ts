@@ -27,6 +27,7 @@ type PfRules = {
   edliRatePercent?: number | null;
   edliWageCeiling?: number | null;
   adminRatePercent?: number | null;
+  adminMinimumAmount?: number | null;
 };
 
 /**
@@ -172,11 +173,13 @@ async function buildEpfoPreview(runId: string) {
   const adminCharges =
     pfRules.adminRatePercent == null
       ? null
-      : records
-          .reduce((total, record) => total.add(new Dec(record.epfWages ?? '0')), new Dec(0))
-          .mul(new Dec(String(pfRules.adminRatePercent)))
-          .div(100)
-          .toFixed(2);
+      : Dec.max(
+          records
+            .reduce((total, record) => total.add(new Dec(record.epfWages ?? '0')), new Dec(0))
+            .mul(new Dec(String(pfRules.adminRatePercent)))
+            .div(100),
+          new Dec(String(pfRules.adminMinimumAmount ?? 500)),
+        ).toFixed(2);
 
   return {
     payrollRun: {
@@ -251,6 +254,8 @@ export function registerEpfoRoutes(r: ApiRegistry) {
         preview.payrollRun.month,
       ).padStart(2, '0')}`;
 
+      const breakdownNotes = [...new Set(preview.records.flatMap((record) => record.contributionBreakdown.notes))];
+
       const report: ReportData = {
         title: 'EPFO ECR Preview',
         subtitle: `Payroll period: ${period} | Employees: ${preview.recordCount} | Warnings: ${preview.warningCount}`,
@@ -258,6 +263,8 @@ export function registerEpfoRoutes(r: ApiRegistry) {
           'PREVIEW — NOT AN OFFICIAL EPFO FILING',
           'Only currently available payroll fields are included.',
           preview.message,
+          ...breakdownNotes,
+          ...(preview.adminCharges !== null ? [`Admin charges for the run (minimum 500 applied): ${preview.adminCharges}`] : []),
         ],
         columns: [
           { header: 'Employee Code', key: 'employeeCode' },
@@ -275,6 +282,8 @@ export function registerEpfoRoutes(r: ApiRegistry) {
             key: 'employerPfContribution',
             numeric: true,
           },
+          { header: 'EPS (within employer PF)', key: 'epsContribution', numeric: true },
+          { header: 'EDLI Contribution', key: 'edliContribution', numeric: true },
           { header: 'Validation Warnings', key: 'warnings' },
           { header: 'Ready for Generation', key: 'readyForGeneration' },
         ],
@@ -286,6 +295,8 @@ export function registerEpfoRoutes(r: ApiRegistry) {
           epfWages: record.epfWages,
           employeePfContribution: record.employeePfContribution,
           employerPfContribution: record.employerPfContribution,
+          epsContribution: record.contributionBreakdown.eps,
+          edliContribution: record.contributionBreakdown.edli,
           warnings: record.warnings.join(' | '),
           readyForGeneration: record.readyForGeneration ? 'Yes' : 'No',
         })),

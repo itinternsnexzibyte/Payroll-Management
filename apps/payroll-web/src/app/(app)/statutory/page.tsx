@@ -11,7 +11,7 @@ interface Settings {
   confirmedBy: string | null;
   confirmedOn: string | null;
   reference: string | null;
-  pf: { enabled: boolean; employeeRatePercent: Num; employerRatePercent: Num; wageComponents: string[]; wageCeiling: Num; capAtCeiling: boolean; epsRatePercent?: Num; epsWageCeiling?: Num; edliRatePercent?: Num; edliWageCeiling?: Num; adminRatePercent?: Num };
+  pf: { enabled: boolean; employeeRatePercent: Num; employerRatePercent: Num; wageComponents: string[]; wageCeiling: Num; capAtCeiling: boolean; epsRatePercent?: Num; epsWageCeiling?: Num; edliRatePercent?: Num; edliWageCeiling?: Num; adminRatePercent?: Num; adminMinimumAmount?: Num };
   esi: { enabled: boolean; employeeRatePercent: Num; employerRatePercent: Num; wageComponents: string[]; eligibilityLimit: Num };
   wageBand: { enabled: boolean; threshold: Num };
   tds: { enabled: boolean; taxableComponents: string[]; standardDeduction: Num; slabs: { upTo: Num; ratePercent: number }[]; rebateLimit: Num; cessPercent: Num; overrideInputKey: string | null };
@@ -153,6 +153,7 @@ function Editor() {
           <NumField id="pf-edli" label="EDLI rate %" value={s.pf.edliRatePercent ?? null} onChange={(v) => setS({ ...s, pf: { ...s.pf, edliRatePercent: v } })} />
           <NumField id="pf-edli-cap" label="EDLI wage ceiling (monthly)" value={s.pf.edliWageCeiling ?? null} onChange={(v) => setS({ ...s, pf: { ...s.pf, edliWageCeiling: v } })} />
           <NumField id="pf-admin" label="Admin charges rate %" value={s.pf.adminRatePercent ?? null} onChange={(v) => setS({ ...s, pf: { ...s.pf, adminRatePercent: v } })} />
+          <NumField id="pf-admin-min" label="Admin charges minimum (monthly)" value={s.pf.adminMinimumAmount ?? 500} onChange={(v) => setS({ ...s, pf: { ...s.pf, adminMinimumAmount: v } })} />
           <div className="flex items-end pb-2">
             <Checkbox label="Cap PF wages at the ceiling" checked={s.pf.capAtCeiling} onChange={(e) => setS({ ...s, pf: { ...s.pf, capAtCeiling: e.target.checked } })} />
           </div>

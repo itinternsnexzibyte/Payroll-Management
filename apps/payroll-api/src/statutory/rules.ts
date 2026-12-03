@@ -46,6 +46,8 @@ export const statutorySchema = z.object({
     edliRatePercent: pct.optional(),
     edliWageCeiling: amount.optional(),
     adminRatePercent: pct.optional(),
+    /** Monthly minimum for admin charges per establishment (the statutory minimum is 500). Unset = 500. */
+    adminMinimumAmount: amount.optional(),
   }),
   esi: z.object({
     enabled: z.boolean(),

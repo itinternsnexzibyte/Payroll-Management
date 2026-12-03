@@ -329,6 +329,8 @@ const REPORTS = [
 ];
 
 function RunReports() {
+  const [year, setYear] = useState('');
+
   const runs = useQuery({
     queryKey: ['runs', 'reportable'],
     queryFn: () =>
@@ -341,15 +343,15 @@ function RunReports() {
       ),
   });
 
-  const usable = (runs.data?.items ?? []).filter(
-    (r) => r.status !== 'DRAFT',
-  );
+  const allUsable = (runs.data?.items ?? []).filter((r) => r.status !== 'DRAFT');
+  const years = [...new Set(allUsable.map((r) => r.year))].sort((a, b) => b - a);
+  const usable = year ? allUsable.filter((r) => String(r.year) === year) : allUsable;
 
   const [runId, setRunId] = useState('');
   const [report, setReport] = useState('summary');
 
   useEffect(() => {
-    if (!runId && usable.length) {
+    if (usable.length && !usable.some((r) => r.id === runId)) {
       setRunId(
         (usable.find((r) => r.status === 'FINALISED') ?? usable[0]).id,
       );
@@ -361,7 +363,18 @@ function RunReports() {
   return (
     <div className="space-y-6">
       <Card>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="Year" htmlFor="year">
+            <Select id="year" value={year} onChange={(e) => setYear(e.target.value)}>
+              <option value="">All years</option>
+              {years.map((y) => (
+                <option key={y} value={String(y)}>
+                  {y}
+                </option>
+              ))}
+            </Select>
+          </Field>
+
           <Field label="Payroll month" htmlFor="run">
             <Select
               id="run"
