@@ -70,7 +70,7 @@ export const DEFAULT_STATUTORY: StatutorySettings = {
   confirmedBy: null,
   confirmedOn: null,
   reference: null,
-  pf: { enabled: false, employeeRatePercent: null, employerRatePercent: null, wageComponents: [], wageCeiling: null, capAtCeiling: true },
+  pf: { enabled: false, employeeRatePercent: null, employerRatePercent: 13, wageComponents: [], wageCeiling: null, capAtCeiling: true },
   esi: { enabled: false, employeeRatePercent: null, employerRatePercent: null, wageComponents: [], eligibilityLimit: null },
   wageBand: { enabled: true, threshold: 21000 },
   tds: { enabled: false, taxableComponents: [], standardDeduction: null, slabs: [], rebateLimit: null, cessPercent: null, overrideInputKey: null },

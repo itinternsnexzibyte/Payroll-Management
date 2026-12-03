@@ -29,6 +29,22 @@ import {
 } from '@nexzi/ui';
 import type { Employee, RunSummary } from '@/lib/types';
 
+type PaysheetSummary = {
+  period: string;
+  status: string;
+  employees: number;
+  gross: string;
+  employeePf: string;
+  employerPf: string;
+  employeeEsi: string;
+  employerEsi: string;
+  professionalTax: string;
+  salaryAdvance: string;
+  lossOfPayDays: string;
+  deductions: string;
+  net: string;
+};
+
 interface Report {
   title: string;
   subtitle: string;
@@ -364,6 +380,8 @@ function RunReports() {
         </div>
       </Card>
 
+      {runId && report !== 'epfo' ? <PaysheetSummaryCard runId={runId} /> : null}
+
       {report === 'epfo' ? (
         <EpfoEcrReport />
       ) : runId ? (
@@ -377,6 +395,46 @@ function RunReports() {
         </Card>
       )}
     </div>
+  );
+}
+
+function PaysheetSummaryCard({ runId }: { runId: string }) {
+  const summary = useQuery({
+    queryKey: ['paysheet-summary', runId],
+    queryFn: () => get<PaysheetSummary>(`/reports/paysheet-summary${qs({ runId })}`),
+    enabled: !!runId,
+  });
+
+  if (summary.isLoading) return null;
+  if (!summary.data) return null;
+  const s = summary.data;
+  const inr = (v: string) => Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const items: [string, string][] = [
+    ['Total employees', String(s.employees)],
+    ['Total gross earnings', inr(s.gross)],
+    ['Total employee PF', inr(s.employeePf)],
+    ['Total employer PF', inr(s.employerPf)],
+    ['Total ESI (employee)', inr(s.employeeEsi)],
+    ['Total ESI (employer)', inr(s.employerEsi)],
+    ['Total professional tax', inr(s.professionalTax)],
+    ['Total salary advance', inr(s.salaryAdvance)],
+    ['Loss of pay (days)', s.lossOfPayDays],
+    ['Total deductions', inr(s.deductions)],
+    ['Total net salary', inr(s.net)],
+  ];
+
+  return (
+    <Card>
+      <div className="mb-3 text-sm font-semibold">Paysheet summary — {s.period}</div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {items.map(([label, value]) => (
+          <div key={label} className="rounded-md border border-line p-3">
+            <div className="text-xs text-muted">{label}</div>
+            <div className="mt-1 font-semibold tabular-nums">{value}</div>
+          </div>
+        ))}
+      </div>
+    </Card>
   );
 }
 
