@@ -58,6 +58,7 @@ export async function payslipData(runId: string, employeeIds?: string[]): Promis
     logoDataUrl: brand.logoDataUrl ?? DEFAULT_LOGO_DATA_URL,
     primaryColor: brand.primaryColor,
     accentColor: brand.accentColor,
+    employerPfNumber: brand.employerPfNumber ?? null,
     period: periodLabel(run.year, run.month),
     periodShort: `${MONTHS[run.month - 1].slice(0, 3).toUpperCase()} ${run.year}`,
     runStatus: run.status.replace('_', ' '),
@@ -102,6 +103,7 @@ export async function payslipData(runId: string, employeeIds?: string[]): Promis
           bankAccount: bank ? `XXXXXXXX${bank.accountLast4}` : 'N/A',
           uan: m.employee.uanNumber ?? 'N/A',
           pfNumber: m.employee.pfNumber ?? 'N/A',
+          esiNumber: m.employee.esiNumber ?? 'N/A',
           pan: m.employee.panNumber ?? 'N/A',
           days: {
             daysInMonth: String(summary.daysInMonth ?? daysInMonth),

@@ -41,6 +41,7 @@ export function serializeEmployee(e: EmployeeRow) {
     panNumber: e.panNumber,
     uanNumber: e.uanNumber,
     pfNumber: e.pfNumber,
+    esiNumber: e.esiNumber,
     createdAt: e.createdAt,
     updatedAt: e.updatedAt,
   };
@@ -66,6 +67,7 @@ const employeeBody = z
     managerId: z.string().uuid().nullable().optional(),
     panNumber: z.string().trim().toUpperCase().regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/, 'Enter a 10-character PAN like ABCDE1234F.').nullable().optional().or(z.literal('').transform(() => null)),
     uanNumber: z.string().trim().regex(/^\d{12}$/, 'The UAN has 12 digits.').nullable().optional().or(z.literal('').transform(() => null)),
+    esiNumber: z.string().trim().toUpperCase().regex(/^[A-Z0-9/-]{3,30}$/, 'Use letters, digits, "/" or "-" (3–30 characters).').nullable().optional().or(z.literal('').transform(() => null)),
     pfNumber: z.string().trim().toUpperCase().regex(/^[A-Z0-9/]{5,30}$/, 'Use letters, digits and "/" (5–30 characters).').nullable().optional().or(z.literal('').transform(() => null)),
   })
   .superRefine((v, ctx) => {

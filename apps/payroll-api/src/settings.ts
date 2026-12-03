@@ -36,6 +36,8 @@ export const brandingSchema = z.object({
   accentColor: hexColour,
   employerPan: z.string().trim().max(10).nullable(),
   employerTan: z.string().trim().max(10).nullable(),
+  /** Company PF establishment number, printed on payslips. Optional so older saved settings still parse. */
+  employerPfNumber: z.string().trim().max(30).nullable().default(null),
 });
 export type Branding = z.infer<typeof brandingSchema>;
 
@@ -156,7 +158,7 @@ export const DEFAULT_SETTINGS: PayrollSettings = {
   proration: { enabled: false },
   // 15 days' wages per year of service on a 26-day month = 15 / 26 / 12 ≈ 4.81% of basic per month.
   gratuity: { enabled: true, ratePercent: 4.81, baseComponents: ['BASIC'] },
-  branding: { companyName: null, address: null, logoDataUrl: null, primaryColor: '#23205f', accentColor: '#6a4cf5', employerPan: null, employerTan: null },
+  branding: { companyName: null, address: null, logoDataUrl: null, primaryColor: '#23205f', accentColor: '#6a4cf5', employerPan: null, employerTan: null, employerPfNumber: null },
   inputMappings: { unpaidLeaveDays: null, advanceRecovery: null, bonus: null, incentive: null },
   emailNotifications: { reviewRequests: true, readyToFinalise: true, payslipsAvailable: true, leaveDecisions: true, attendanceAlerts: false },
 };

@@ -22,6 +22,7 @@ const schema = z
     panNumber: z.string().trim().toUpperCase().refine((v) => !v || /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(v), 'Enter a 10-character PAN like ABCDE1234F.'),
     uanNumber: z.string().trim().refine((v) => !v || /^\d{12}$/.test(v), 'The UAN has 12 digits.'),
     pfNumber: z.string().trim().max(30),
+    esiNumber: z.string().trim().max(30),
   })
   .superRefine((v, ctx) => {
     if (v.exitDate && v.joiningDate && v.exitDate < v.joiningDate) ctx.addIssue({ code: 'custom', path: ['exitDate'], message: 'Exit date cannot be before the joining date.' });
@@ -57,11 +58,12 @@ export function EmployeeForm({ employee, onSaved, onCancel }: { employee?: Emplo
       panNumber: employee?.panNumber ?? '',
       uanNumber: employee?.uanNumber ?? '',
       pfNumber: employee?.pfNumber ?? '',
+      esiNumber: employee?.esiNumber ?? '',
     },
   });
 
   const onSubmit = async (v: FormValues) => {
-    const body = { ...v, departmentId: v.departmentId || null, designationId: v.designationId || null, exitDate: v.exitDate || null, contactEmail: v.contactEmail || null, contactPhone: v.contactPhone || null, managerId: v.managerId || null, panNumber: v.panNumber || null, uanNumber: v.uanNumber || null, pfNumber: v.pfNumber || null };
+    const body = { ...v, departmentId: v.departmentId || null, designationId: v.designationId || null, exitDate: v.exitDate || null, contactEmail: v.contactEmail || null, contactPhone: v.contactPhone || null, managerId: v.managerId || null, panNumber: v.panNumber || null, uanNumber: v.uanNumber || null, pfNumber: v.pfNumber || null, esiNumber: v.esiNumber || null };
     try {
       const saved = employee ? await put<Employee>(`/employees/${employee.id}`, body) : await post<Employee>('/employees', body);
       await qc.invalidateQueries({ queryKey: ['employees'] });
@@ -145,6 +147,9 @@ export function EmployeeForm({ employee, onSaved, onCancel }: { employee?: Emplo
         </Field>
         <Field label="PF number" htmlFor="pfNumber" error={errors.pfNumber?.message}>
           <Input id="pfNumber" autoComplete="off" maxLength={30} className="uppercase" {...register('pfNumber')} invalid={!!errors.pfNumber} />
+        </Field>
+        <Field label="ESI number" htmlFor="esiNumber" error={errors.esiNumber?.message} hint="Employee State Insurance number, printed on the payslip.">
+          <Input id="esiNumber" autoComplete="off" maxLength={30} className="uppercase" {...register('esiNumber')} invalid={!!errors.esiNumber} />
         </Field>
       </div>
       <p className="text-xs text-muted">Bank details are kept separately (encrypted) on the Bank salary payments page.</p>

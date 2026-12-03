@@ -20,7 +20,7 @@ const NAV: NavItem[] = [
   { label: 'Reconciliation', href: '/reconciliation', icon: ArrowLeftRight, permission: 'reports.view', section: 'Payroll' },
   { label: 'Analytics', href: '/analytics', icon: LineChart, permission: 'reports.view', section: 'Payroll' },
   { label: 'Digital twin', href: '/simulator', icon: FlaskConical, permission: 'payroll.view_amounts', section: 'Payroll' },
-  { label: 'Reports', href: '/reports', icon: BarChart3, permission: 'reports.view', section: 'Payroll' },
+  { label: 'Paysheet', href: '/reports', icon: BarChart3, permission: 'reports.view', section: 'Payroll' },
   { label: 'Form 16', href: '/form16', icon: FileBadge, permission: 'reports.view', section: 'Payroll' },
   { label: 'Bank salary payments', href: '/bank', icon: Banknote, permission: ['bank.view', 'bank.manage', 'bank.export'], section: 'Payroll' },
   { label: 'Loans & advances', href: '/advances', icon: HandCoins, permission: 'loans.manage', section: 'Payroll' },
