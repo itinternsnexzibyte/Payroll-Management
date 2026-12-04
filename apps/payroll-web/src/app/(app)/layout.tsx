@@ -7,6 +7,7 @@ import { AppShell, BrandMark, Spinner, type NavItem } from '@nexzi/ui';
 const NAV: NavItem[] = [
   { label: 'Dashboard', href: '/', icon: LayoutDashboard, permission: 'payroll.view' },
   { label: 'My payslips', href: '/my', icon: FileText, permission: 'self.service', section: 'Employee dashboard', when: (u) => Boolean(u.employeeLinked) },
+  { label: 'My Form 16', href: '/my/form16', icon: FileText, permission: 'self.service', section: 'Employee dashboard', when: (u) => Boolean(u.employeeLinked) },
   { label: 'My profile', href: '/my/account', icon: UserRound, permission: 'self.service', section: 'Employee dashboard', when: (u) => Boolean(u.employeeLinked) },
   { label: 'My leave', href: '/my/leave', icon: CalendarDays, permission: 'self.service', section: 'Employee dashboard', when: (u) => Boolean(u.employeeLinked) },
   { label: 'My attendance', href: '/my/attendance', icon: CalendarCheck2, permission: 'self.service', section: 'Employee dashboard', when: (u) => Boolean(u.employeeLinked) },
@@ -20,6 +21,7 @@ const NAV: NavItem[] = [
   { label: 'Analytics', href: '/analytics', icon: LineChart, permission: 'reports.view', section: 'Payroll' },
   { label: 'Digital twin', href: '/simulator', icon: FlaskConical, permission: 'payroll.view_amounts', section: 'Payroll' },
   { label: 'Paysheet', href: '/reports', icon: BarChart3, permission: 'reports.view', section: 'Payroll' },
+  { label: 'Form 16', href: '/form16', icon: FileText, permission: 'reports.view', section: 'Payroll' },
   { label: 'Bank salary payments', href: '/bank', icon: Banknote, permission: ['bank.view', 'bank.manage', 'bank.export'], section: 'Payroll' },
   { label: 'Loans & advances', href: '/advances', icon: HandCoins, permission: 'loans.manage', section: 'Payroll' },
   { label: 'Bonuses', href: '/bonuses', icon: Gift, permission: ['bonuses.manage', 'payroll.approve'], section: 'Payroll' },

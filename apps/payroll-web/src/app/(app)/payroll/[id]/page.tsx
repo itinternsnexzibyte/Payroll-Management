@@ -469,7 +469,10 @@ function Payslips({ run }: { run: RunDetail }) {
             Generate &amp; store all
           </Button>
         )}
-        <Button size="sm" icon={<Printer className="h-4 w-4" />} loading={busy === 'bulk'} disabled={!valid.length} onClick={() => run1('bulk', () => download(`/payroll-runs/${run.id}/payslips/bulk`, 'payslips.pdf'))}>
+        <Button size="sm" variant="secondary" icon={<Printer className="h-4 w-4" />} loading={busy === 'compact-bulk'} disabled={!valid.length} onClick={() => run1('compact-bulk', () => download(`/payroll-runs/${run.id}/payslips/individual-register`, `payslips-individual-${run.year}-${String(run.month).padStart(2, '0')}.pdf`))}>
+          Individual slips PDF (3/page)
+        </Button>
+        <Button size="sm" icon={<Printer className="h-4 w-4" />} loading={busy === 'bulk'} disabled={!valid.length} onClick={() => run1('bulk', () => download(`/payroll-runs/${run.id}/payslips/bulk`, `payslips-${run.year}-${String(run.month).padStart(2, '0')}.pdf`))}>
           Bulk PDF (print-ready)
         </Button>
       </div>

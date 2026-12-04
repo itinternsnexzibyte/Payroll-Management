@@ -37,6 +37,8 @@ import { registerFraudRoutes } from './insights/fraud';
 import { registerPolicyLabRoutes } from './insights/policy-lab';
 import { registerReadinessRoutes } from './insights/readiness';
 import { registerEpfoRoutes } from './epfo/routes';
+import { registerEsicRoutes } from './esic/routes';
+import { registerForm16Routes } from './form16/routes';
 
 export const logger = createLogger('payroll-api', config.LOG_LEVEL);
 
@@ -90,6 +92,8 @@ export function createApp() {
       registerPayrollRoutes(r);
       registerOutputRoutes(r);
       registerEpfoRoutes(r);
+      registerEsicRoutes(r);
+      registerForm16Routes(r);
       registerAnomalyRoutes(r);
       registerReconciliationRoutes(r);
       registerKnowledgeRoutes(r);

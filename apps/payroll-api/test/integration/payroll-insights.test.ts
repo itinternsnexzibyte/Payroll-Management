@@ -279,3 +279,114 @@ describe('payroll intelligence', () => {
     expect(ecrXlsx.status).toBe(200);
   });
 });
+
+describe('all 7 statutory & payroll PDF document generations', () => {
+  const getPdf = (path: string) =>
+    admin
+      .get(path)
+      .buffer(true)
+      .parse((r, cb) => {
+        const chunks: Buffer[] = [];
+        r.on('data', (c: Buffer) => chunks.push(c));
+        r.on('end', () => cb(null, Buffer.concat(chunks)));
+      });
+
+  const expectValidPdf = (res: { status: number; headers: Record<string, string>; body: unknown }) => {
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toMatch(/application\/pdf/);
+    expect(Buffer.isBuffer(res.body)).toBe(true);
+    const buf = res.body as Buffer;
+    expect(buf.subarray(0, 4).toString('ascii')).toBe('%PDF');
+    expect(buf.length).toBeGreaterThan(1000);
+  };
+
+  it('generates valid PDFs for Payslip, Pay Sheet Register, Individual Compact Payslips, EPFO ECR, ESIC Contractor-wise, ESIC History, and Form 16', async () => {
+    // Configure exact company PF & ESI registration codes in branding settings
+    const brandRes = await put(admin, '/settings', {
+      branding: {
+        companyName: 'NexziByte Solutions Pvt Ltd',
+        address: 'Gachibowli, Hyderabad',
+        logoDataUrl: null,
+        primaryColor: '#23205f',
+        accentColor: '#6a4cf5',
+        employerPan: 'AAACT1234A',
+        employerTan: 'HYDT01234A',
+        employerPfNumber: 'AP/HYD/1358124',
+        epfoEstablishmentId: 'APHYD1358498000',
+        employerLin: '1543417503',
+        employerEsiCode: '52000526380001099',
+      },
+    });
+    expect(brandRes.status).toBe(200);
+
+    // Follow full payroll lifecycle: submit-review -> approve -> finalise (required for Form 16)
+    expect((await post(admin, `/payroll-runs/${runId}/submit-review`, { acknowledgeWarnings: true })).status).toBe(200);
+    expect((await post(admin, `/payroll-runs/${runId}/approve`)).status).toBe(200);
+    expect((await post(admin, `/payroll-runs/${runId}/finalise`)).status).toBe(200);
+
+    // 1. Standard Payslip PDF
+    const slipPdf = await getPdf(`/payroll-runs/${runId}/employees/${emp.high}/payslip`);
+    expectValidPdf(slipPdf);
+
+    // 2. Form 16 JSON + PDF
+    const f16Years = await admin.get('/form16/years');
+    expect(f16Years.status).toBe(200);
+    expect(f16Years.body.map((y: { fy: number }) => y.fy)).toContain(2026);
+    const f16Emps = await admin.get('/form16/employees?fy=2026');
+    expect(f16Emps.status).toBe(200);
+    expect(f16Emps.body.length).toBe(3);
+    const f16Json = await admin.get(`/form16/employees/${emp.high}?fy=2026&regime=NEW`);
+    expect(f16Json.status).toBe(200);
+    expect(f16Json.body.employee.employeeCode).toBe('T-3');
+    expect(f16Json.body.partB.grossSalary).toBe('106250.00');
+    const f16Pdf = await getPdf(`/form16/employees/${emp.high}/pdf?fy=2026&regime=NEW`);
+    expectValidPdf(f16Pdf);
+
+    // 3. Pay Sheet Month-wise Summary (All Employees) PDF
+    const paySheetPdf = await getPdf(`/reports/paysheet-register/pdf?runId=${runId}`);
+    expectValidPdf(paySheetPdf);
+
+    // 4. Individual Employee Compact Payslips (bulk 3-per-page + single employee) PDF
+    const bulkCompactPdf = await getPdf(`/payroll-runs/${runId}/payslips/individual-register`);
+    expectValidPdf(bulkCompactPdf);
+    const singleCompactPdf = await getPdf(`/payroll-runs/${runId}/employees/${emp.low}/payslip-compact`);
+    expectValidPdf(singleCompactPdf);
+
+    // 5. EPFO Electronic Challan Cum Return (ECR) PDF + metadata
+    const ecrPreview = await admin.get(`/epfo/payroll-runs/${runId}/preview`);
+    expect(ecrPreview.status).toBe(200);
+    expect(ecrPreview.body).toMatchObject({
+      employerPfNumber: 'AP/HYD/1358124',
+      epfoEstablishmentId: 'APHYD1358498000',
+      employerLin: '1543417503',
+    });
+    const ecrPdf = await getPdf(`/epfo/payroll-runs/${runId}/export?format=pdf`);
+    expectValidPdf(ecrPdf);
+
+    // 6. ESIC Monthly Contribution Details (Contractor-wise) JSON + PDF + XLSX
+    const esicRuns = await admin.get('/esic/payroll-runs');
+    expect(esicRuns.status).toBe(200);
+    expect(esicRuns.body.length).toBeGreaterThanOrEqual(1);
+    const esicPreview = await admin.get(`/esic/payroll-runs/${runId}/preview`);
+    expect(esicPreview.status).toBe(200);
+    expect(esicPreview.body).toMatchObject({
+      employerEsiCode: '52000526380001099',
+      totals: {
+        totalIpContribution: '127.50',
+        totalEmployerContribution: '552.50',
+        totalContribution: '680.00',
+        totalMonthlyWages: '17000.00',
+      },
+    });
+    expect(esicPreview.body.records).toHaveLength(1);
+    expect(esicPreview.body.records[0]).toMatchObject({ ipNumber: 'ESI003', employeeName: 'Low Earner' });
+    const esicContractorPdf = await getPdf(`/esic/payroll-runs/${runId}/export?type=contractor&format=pdf`);
+    expectValidPdf(esicContractorPdf);
+    const esicXlsx = await admin.get(`/esic/payroll-runs/${runId}/export?type=contractor&format=xlsx`).buffer(true);
+    expect(esicXlsx.status).toBe(200);
+
+    // 7. ESIC Contribution History PDF
+    const esicHistoryPdf = await getPdf(`/esic/payroll-runs/${runId}/export?type=history&format=pdf`);
+    expectValidPdf(esicHistoryPdf);
+  }, 60_000);
+});

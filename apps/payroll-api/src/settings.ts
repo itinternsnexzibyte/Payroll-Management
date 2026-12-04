@@ -26,7 +26,7 @@ export const salaryTemplateSchema = z.object({
 });
 export type SalaryTemplate = z.infer<typeof salaryTemplateSchema>;
 
-/** Company details, logo and colours printed on payslips. */
+/** Company details, logo and colours printed on payslips and statutory documents. */
 export const brandingSchema = z.object({
   companyName: z.string().trim().max(160).nullable(),
   address: z.string().trim().max(400).nullable(),
@@ -36,8 +36,14 @@ export const brandingSchema = z.object({
   accentColor: hexColour,
   employerPan: z.string().trim().max(10).nullable(),
   employerTan: z.string().trim().max(10).nullable(),
-  /** Company PF establishment number, printed on payslips. Optional so older saved settings still parse. */
-  employerPfNumber: z.string().trim().max(30).nullable().default(null),
+  /** Company PF code number printed on payslips and Pay Sheet (e.g. AP/HYD/1358124). */
+  employerPfNumber: z.string().trim().max(30).nullable().default('AP/HYD/1358124'),
+  /** EPFO Establishment ID printed on Electronic Challan Cum Return (e.g. APHYD1358498000). */
+  epfoEstablishmentId: z.string().trim().max(30).nullable().default('APHYD1358498000'),
+  /** Labour Identification Number printed on EPFO ECR (e.g. 1543417503). */
+  employerLin: z.string().trim().max(20).nullable().default('1543417503'),
+  /** Company ESIC Employer Code printed on Pay Sheet and ESIC Contribution statements (e.g. 52000526380001099). */
+  employerEsiCode: z.string().trim().max(30).nullable().default('52000526380001099'),
 });
 export type Branding = z.infer<typeof brandingSchema>;
 
@@ -159,7 +165,19 @@ export const DEFAULT_SETTINGS: PayrollSettings = {
   proration: { enabled: false },
   // 15 days' wages per year of service on a 26-day month = 15 / 26 / 12 ≈ 4.81% of basic per month.
   gratuity: { enabled: true, ratePercent: 4.81, baseComponents: ['BASIC'] },
-  branding: { companyName: null, address: null, logoDataUrl: null, primaryColor: '#23205f', accentColor: '#6a4cf5', employerPan: null, employerTan: null, employerPfNumber: null },
+  branding: {
+    companyName: null,
+    address: null,
+    logoDataUrl: null,
+    primaryColor: '#23205f',
+    accentColor: '#6a4cf5',
+    employerPan: null,
+    employerTan: null,
+    employerPfNumber: 'AP/HYD/1358124',
+    epfoEstablishmentId: 'APHYD1358498000',
+    employerLin: '1543417503',
+    employerEsiCode: '52000526380001099',
+  },
   inputMappings: { unpaidLeaveDays: null, advanceRecovery: null, bonus: null, incentive: null },
   emailNotifications: { reviewRequests: true, readyToFinalise: true, payslipsAvailable: true, leaveDecisions: true, attendanceAlerts: false },
 };

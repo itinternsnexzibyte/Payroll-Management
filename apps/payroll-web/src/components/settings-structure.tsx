@@ -262,8 +262,17 @@ export function BrandingForm() {
           <Field label="Employer TAN" htmlFor="b-tan" hint="Tax deduction account number.">
             <Input id="b-tan" value={b.employerTan ?? ''} onChange={text('employerTan')} maxLength={10} />
           </Field>
-          <Field label="Employer PF number" htmlFor="b-pf" hint="Company PF establishment number. Printed on every payslip.">
-            <Input id="b-pf" value={b.employerPfNumber ?? ''} onChange={text('employerPfNumber')} maxLength={30} />
+          <Field label="Employer PF code number" htmlFor="b-pf" hint="Printed on payslips and Pay Sheet (e.g. AP/HYD/1358124).">
+            <Input id="b-pf" value={b.employerPfNumber ?? ''} onChange={text('employerPfNumber')} maxLength={30} placeholder="AP/HYD/1358124" />
+          </Field>
+          <Field label="EPFO Establishment ID" htmlFor="b-epfo" hint="Printed on EPFO Electronic Challan Cum Return (e.g. APHYD1358498000).">
+            <Input id="b-epfo" value={b.epfoEstablishmentId ?? ''} onChange={text('epfoEstablishmentId')} maxLength={30} placeholder="APHYD1358498000" />
+          </Field>
+          <Field label="Employer LIN" htmlFor="b-lin" hint="Labour Identification Number printed on EPFO ECR (e.g. 1543417503).">
+            <Input id="b-lin" value={b.employerLin ?? ''} onChange={text('employerLin')} maxLength={20} placeholder="1543417503" />
+          </Field>
+          <Field label="Company ESI code number" htmlFor="b-esi" hint="Printed on Pay Sheet and ESIC Contribution statements (e.g. 52000526380001099).">
+            <Input id="b-esi" value={b.employerEsiCode ?? ''} onChange={text('employerEsiCode')} maxLength={30} placeholder="52000526380001099" />
           </Field>
         </div>
         <div className="mt-6 flex justify-end">

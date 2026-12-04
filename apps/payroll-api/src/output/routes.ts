@@ -19,6 +19,14 @@ import { employedDaysInMonth, type CalcSummary } from '../payroll/engine';
 import { getSettings } from '../settings';
 import { DEFAULT_LOGO_DATA_URL } from './brand-logo';
 import { amountInWords, renderPayslipHtml, type PayslipData, type ReportColumn, type ReportData } from './templates';
+import {
+  renderCompactPayslipsHtml,
+  renderPaySheetRegisterHtml,
+  type CompactPayslipItem,
+  type CompactPayslipsData,
+  type PaySheetRegisterData,
+  type PaySheetRegisterRow,
+} from './statutory-templates';
 import { sendPdf, sendReport } from './report-export';
 import { notifyRun } from '../notify';
 
@@ -102,7 +110,7 @@ export async function payslipData(runId: string, employeeIds?: string[]): Promis
           ifsc: bank?.ifsc ?? 'N/A',
           bankAccount: bank ? `XXXXXXXX${bank.accountLast4}` : 'N/A',
           uan: m.employee.uanNumber ?? 'N/A',
-          pfNumber: m.employee.pfNumber ?? 'N/A',
+          pfNumber: m.employee.pfNumber || brand.employerPfNumber || 'N/A',
           esiNumber: m.employee.esiNumber ?? 'N/A',
           pan: m.employee.panNumber ?? 'N/A',
           days: {
@@ -234,6 +242,377 @@ export function registerOutputRoutes(r: ApiRegistry) {
       const pdf = await renderPdf(renderPayslipHtml(data), { footerText: `Payslips ${data.period}${run.status === 'FINALISED' ? '' : ' — PREVIEW'}` });
       await audit.write({ actorId: user.id, action: 'payslip.bulk_downloaded', entity: 'payroll_run', entityId: run.id, metadata: { count: data.slips.length }, ip });
       sendPdf(res, pdf, `payslips-${run.year}-${String(run.month).padStart(2, '0')}.pdf`, false);
+    },
+  });
+
+  // ---- Classic boxed individual payslips (3-per-page bulk & single-employee) — Image 4 format ----
+  async function loadStructuredRunRows(runId: string, employeeIds?: string[]) {
+    const run = await prisma.payrollRun.findUnique({ where: { id: runId } });
+    if (!run) throw notFound('Payroll run');
+    if (run.status === 'DRAFT') throw new AppError('INVALID_STATE', 'Calculate the payroll before generating this document.');
+    const [members, lines, settings] = await Promise.all([
+      prisma.payrollRunEmployee.findMany({
+        where: { payrollRunId: run.id, ...(employeeIds ? { employeeId: { in: employeeIds } } : {}) },
+        include: {
+          employee: { select: { id: true, joiningDate: true, exitDate: true, pfNumber: true, esiNumber: true, uanNumber: true } },
+          salaryVersion: { include: { values: { include: { component: true } } } },
+        },
+        orderBy: { employeeCode: 'asc' },
+      }),
+      prisma.payrollLine.findMany({
+        where: { payrollRunId: run.id, ...(employeeIds ? { employeeId: { in: employeeIds } } : {}) },
+        orderBy: [{ sortOrder: 'asc' }, { componentCode: 'asc' }],
+      }),
+      getSettings(),
+    ]);
+    if (!members.length) throw notFound('Employee in this payroll run');
+
+    const brand = settings.branding;
+    const companyName = brand.companyName || config.PAYSLIP_COMPANY_NAME;
+    const employerPfNumber = brand.employerPfNumber || 'AP/HYD/1358124';
+    const employerEsiCode = brand.employerEsiCode || '52000526380001099';
+    const daysInMonth = new Date(Date.UTC(run.year, run.month, 0)).getUTCDate();
+    const advanceKey = settings.inputMappings.advanceRecovery;
+    const periodUpper = `${MONTHS[run.month - 1].toUpperCase()} ${run.year}`;
+    const fileNo = `${run.year}${String(run.month).padStart(2, '0')}`;
+
+    const isBasic = (code: string, name: string) => /^BASIC$/i.test(code) || /\bbasic\b/i.test(name);
+    const isDa = (code: string, name: string) => /^DA$/i.test(code) || /dearness/i.test(name);
+    const isHra = (code: string, name: string) => /^HRA$/i.test(code) || /house\s*rent/i.test(name);
+    const isSpecial = (code: string, name: string) => /^SPECIAL/i.test(code) || /special/i.test(name);
+    const isConv = (code: string, name: string) => /^CONV/i.test(code) || /conveyance/i.test(name);
+
+    const rows: PaySheetRegisterRow[] = [];
+    const compactSlips: CompactPayslipItem[] = [];
+
+    const addD = (a: Dec, b: Dec) => a.add(b);
+    let totRate = new Dec(0);
+    let totEarnedBasic = new Dec(0);
+    let totEarnedDa = new Dec(0);
+    let totEarnedHra = new Dec(0);
+    let totEarnedSpecial = new Dec(0);
+    let totEarnedConv = new Dec(0);
+    let totGross = new Dec(0);
+    let totEpf = new Dec(0);
+    let totEsi = new Dec(0);
+    let totPt = new Dec(0);
+    let totAdv = new Dec(0);
+    let totLop = new Dec(0);
+    let totTds = new Dec(0);
+    let totDed = new Dec(0);
+    let totEpfWages = new Dec(0);
+    let totEsiWages = new Dec(0);
+    let totNet = new Dec(0);
+
+    members.forEach((m, idx) => {
+      const empLines = lines.filter((l) => l.employeeId === m.employeeId);
+      const earnLines = empLines.filter((l) => l.componentType === 'EARNING');
+      const dedLines = empLines.filter((l) => l.componentType === 'DEDUCTION');
+      const summary = (m.calcSummary ?? {}) as Partial<CalcSummary>;
+      const employedDays = summary.employedDays ?? employedDaysInMonth(m.employee, run.year, run.month);
+      const lopDays = summary.lopDays ?? '0';
+      const payableDays = summary.payableDays ?? String(employedDays);
+
+      // Configured full-month rate of pay (from salary version or fallback to earned amounts)
+      const rateByCode = new Map<string, { name: string; amt: Dec }>();
+      const versionVals = m.salaryVersion?.values ?? [];
+      const fixedVal = (code: string) => {
+        const hit = versionVals.find((v) => v.component.code === code);
+        return hit ? new Dec(hit.value.toString()) : null;
+      };
+      for (const v of versionVals) {
+        if (v.component.type !== 'EARNING') continue;
+        if (v.component.basis === 'FIXED') {
+          rateByCode.set(v.component.code, { name: v.component.name, amt: new Dec(v.value.toString()) });
+        } else if (v.component.basis === 'PERCENTAGE' && v.component.percentOfCode) {
+          const base = fixedVal(v.component.percentOfCode);
+          if (base) rateByCode.set(v.component.code, { name: v.component.name, amt: base.mul(new Dec(v.value.toString())).div(100) });
+        }
+      }
+      if (!rateByCode.size) {
+        for (const l of earnLines) rateByCode.set(l.componentCode, { name: l.componentName, amt: new Dec(l.amount.toString()) });
+      }
+
+      const bucketSum = (entries: { code: string; name: string; amt: Dec }[]) => {
+        let basic = new Dec(0);
+        let da = new Dec(0);
+        let hra = new Dec(0);
+        let special = new Dec(0);
+        let conveyance = new Dec(0);
+        let other = new Dec(0);
+        for (const e of entries) {
+          if (isBasic(e.code, e.name)) basic = basic.add(e.amt);
+          else if (isDa(e.code, e.name)) da = da.add(e.amt);
+          else if (isHra(e.code, e.name)) hra = hra.add(e.amt);
+          else if (isSpecial(e.code, e.name)) special = special.add(e.amt);
+          else if (isConv(e.code, e.name)) conveyance = conveyance.add(e.amt);
+          else other = other.add(e.amt);
+        }
+        const total = basic.add(da).add(hra).add(special).add(conveyance).add(other);
+        return { basic, da, basicDaTotal: basic.add(da), hra, special, conveyance, other, total };
+      };
+
+      const rate = bucketSum([...rateByCode.entries()].map(([code, v]) => ({ code, name: v.name, amt: v.amt })));
+      const earned = bucketSum(earnLines.map((l) => ({ code: l.componentCode, name: l.componentName, amt: new Dec(l.amount.toString()) })));
+
+      let epf = new Dec(0);
+      let esi = new Dec(0);
+      let pt = new Dec(0);
+      let advance = new Dec(0);
+      let lop = new Dec(0);
+      let tds = new Dec(0);
+      let otherDed = new Dec(0);
+      let epfWages = new Dec(0);
+      let esiWages = new Dec(0);
+      let esiCovered = false;
+
+      for (const l of dedLines) {
+        const d = (l.calcDetail ?? {}) as Record<string, unknown>;
+        const amt = new Dec(l.amount.toString());
+        if (d.formulaRef === 'STATUTORY_PF' || /^(E?PF)(_|$)/i.test(l.componentCode)) {
+          epf = epf.add(amt);
+          if (typeof d.pfWages === 'string') epfWages = new Dec(d.pfWages);
+        } else if (d.formulaRef === 'STATUTORY_ESI' || /^ESI(C)?(_|$)/i.test(l.componentCode)) {
+          esi = esi.add(amt);
+          if (d.esiCovered === 'yes' || amt.gt(0)) {
+            esiCovered = true;
+            if (typeof d.esiWages === 'string') esiWages = new Dec(d.esiWages);
+          }
+        } else if (/^(PT|PROF_TAX|PROFESSIONAL_TAX)$/i.test(l.componentCode) || /professional tax/i.test(l.componentName)) {
+          pt = pt.add(amt);
+        } else if ((advanceKey && d.inputKey === advanceKey) || /^(SALARY_)?ADV(ANCE)?(_REC(OVERY)?)?$/i.test(l.componentCode)) {
+          advance = advance.add(amt);
+        } else if (/^(LOP|LOSS_OF_PAY)$/i.test(l.componentCode) || /loss of pay/i.test(l.componentName)) {
+          lop = lop.add(amt);
+        } else if (d.formulaRef === 'STATUTORY_TDS' || /^TDS$/i.test(l.componentCode)) {
+          tds = tds.add(amt);
+        } else {
+          otherDed = otherDed.add(amt);
+        }
+      }
+
+      const grossDec = m.gross ? new Dec(m.gross.toString()) : earned.total;
+      const dedDec = m.deductions ? new Dec(m.deductions.toString()) : epf.add(esi).add(pt).add(advance).add(lop).add(tds).add(otherDed);
+      const netDec = m.net ? new Dec(m.net.toString()) : grossDec.sub(dedDec);
+
+      totRate = addD(totRate, rate.total);
+      totEarnedBasic = addD(totEarnedBasic, earned.basic);
+      totEarnedDa = addD(totEarnedDa, earned.da);
+      totEarnedHra = addD(totEarnedHra, earned.hra);
+      totEarnedSpecial = addD(totEarnedSpecial, earned.special);
+      totEarnedConv = addD(totEarnedConv, earned.conveyance);
+      totGross = addD(totGross, grossDec);
+      totEpf = addD(totEpf, epf);
+      totEsi = addD(totEsi, esi);
+      totPt = addD(totPt, pt);
+      totAdv = addD(totAdv, advance);
+      totLop = addD(totLop, lop);
+      totTds = addD(totTds, tds);
+      totDed = addD(totDed, dedDec);
+      totEpfWages = addD(totEpfWages, epfWages);
+      totEsiWages = addD(totEsiWages, esiWages);
+      totNet = addD(totNet, netDec);
+
+      const pfDisplay = m.employee.pfNumber || `${employerPfNumber}/${m.employeeCode}`;
+      const esiDisplay = esiCovered ? m.employee.esiNumber || 'PENDING' : m.employee.esiNumber || 'EXEMPTED';
+      const dateJoined = fmtDay(m.employee.joiningDate);
+
+      rows.push({
+        sno: idx + 1,
+        employeeCode: m.employeeCode,
+        employeeName: m.employeeName,
+        department: m.departmentName ?? '',
+        designation: m.designationName ?? 'N/A',
+        dateJoined,
+        esiNumber: esiDisplay,
+        pfNumber: pfDisplay,
+        uan: m.employee.uanNumber ?? 'N/A',
+        presentDays: payableDays,
+        leavesDays: lopDays,
+        payableDays,
+        daysInMonth: String(summary.daysInMonth ?? daysInMonth),
+        rate: {
+          basic: money(rate.basic),
+          da: money(rate.da),
+          basicDaTotal: money(rate.basicDaTotal),
+          hra: money(rate.hra),
+          special: money(rate.special),
+          conveyance: money(rate.conveyance),
+          other: money(rate.other),
+          total: money(rate.total),
+        },
+        earned: {
+          basic: money(earned.basic),
+          da: money(earned.da),
+          basicDaTotal: money(earned.basicDaTotal),
+          hra: money(earned.hra),
+          special: money(earned.special),
+          conveyance: money(earned.conveyance),
+          other: money(earned.other),
+          gross: money(grossDec),
+        },
+        deductions: {
+          epf: money(epf),
+          esi: money(esi),
+          pt: money(pt),
+          advance: money(advance),
+          lop: money(lop),
+          tds: money(tds),
+          other: money(otherDed),
+          totalDeductions: money(dedDec),
+        },
+        epfWages: money(epfWages),
+        esiWages: esiCovered ? money(esiWages) : 'EX',
+        netPay: money(netDec),
+      });
+
+      compactSlips.push({
+        employeeCode: m.employeeCode,
+        employeeName: m.employeeName,
+        department: m.departmentName ?? 'N/A',
+        designation: m.designationName ?? 'N/A',
+        dateJoined,
+        pfNumber: pfDisplay,
+        esiNumber: esiDisplay,
+        presentDays: payableDays,
+        leavesDays: lopDays,
+        payableDays,
+        daysInMonth: String(summary.daysInMonth ?? daysInMonth),
+        rate: {
+          basic: money(rate.basic),
+          da: money(rate.da),
+          hra: money(rate.hra),
+          special: money(rate.special),
+          conveyance: money(rate.conveyance),
+          other: money(rate.other),
+          total: money(rate.total),
+        },
+        earned: {
+          basic: money(earned.basic),
+          da: money(earned.da),
+          hra: money(earned.hra),
+          special: money(earned.special),
+          conveyance: money(earned.conveyance),
+          other: money(earned.other),
+          total: money(grossDec),
+        },
+        deductions: {
+          epf: money(epf),
+          esi: money(esi),
+          pt: money(pt),
+          advance: money(advance),
+          lop: money(lop.add(otherDed)),
+          tds: money(tds),
+          other: money(otherDed),
+          total: money(dedDec),
+        },
+        netPay: money(netDec),
+      });
+    });
+
+    const registerData: PaySheetRegisterData = {
+      companyName,
+      companyAddress: brand.address,
+      employerEsiCode,
+      employerPfNumber,
+      periodUpper,
+      runStatus: run.status.replace('_', ' '),
+      fileNo,
+      rows,
+      totals: {
+        rateTotal: money(totRate),
+        earnedBasic: money(totEarnedBasic),
+        earnedDa: money(totEarnedDa),
+        earnedHra: money(totEarnedHra),
+        earnedSpecial: money(totEarnedSpecial),
+        earnedConveyance: money(totEarnedConv),
+        gross: money(totGross),
+        epf: money(totEpf),
+        esi: money(totEsi),
+        pt: money(totPt),
+        advance: money(totAdv),
+        lop: money(totLop),
+        tds: money(totTds),
+        totalDeductions: money(totDed),
+        epfWages: money(totEpfWages),
+        esiWages: money(totEsiWages),
+        netPay: money(totNet),
+      },
+    };
+
+    const compactData: CompactPayslipsData = {
+      companyName,
+      companyAddress: brand.address,
+      employerPfNumber,
+      employerEsiCode,
+      periodUpper,
+      runStatus: run.status.replace('_', ' '),
+      fileNo,
+      slips: compactSlips,
+    };
+
+    return { run, registerData, compactData };
+  }
+
+  r.add({
+    method: 'get',
+    path: '/reports/paysheet-register/pdf',
+    tag: 'Reports',
+    summary: 'Statutory Pay Sheet month-wise summary PDF for all employees (Landscape A4)',
+    permission: 'reports.view',
+    produces: 'pdf',
+    query: z.object({ runId: z.string().uuid() }),
+    handler: async ({ query, res, user, ip }) => {
+      if (!canSeeAmounts(user)) throw new AppError('FORBIDDEN', 'You do not have permission to view payroll amounts.');
+      const { run, registerData } = await loadStructuredRunRows(query.runId);
+      const pdf = await renderPdf(renderPaySheetRegisterHtml(registerData), {
+        landscape: true,
+        margin: { top: '8mm', right: '7mm', bottom: '12mm', left: '7mm' },
+        footerText: `PAY SHEET · ${registerData.periodUpper} · PF: ${registerData.employerPfNumber} · ESI: ${registerData.employerEsiCode}`,
+      });
+      await audit.write({ actorId: user.id, action: 'report.exported', entity: 'payroll_run', entityId: run.id, metadata: { report: 'paysheet-register-pdf', format: 'pdf' }, ip });
+      sendPdf(res, pdf, `paysheet-all-employees-${run.year}-${String(run.month).padStart(2, '0')}.pdf`, false);
+    },
+  });
+
+  r.add({
+    method: 'get',
+    path: '/payroll-runs/:id/payslips/individual-register',
+    tag: 'Payslips',
+    summary: 'All individual employee payslips in classic 3-per-page boxed format (PDF)',
+    permission: ['payslips.generate', 'reports.view'],
+    produces: 'pdf',
+    params: idParam,
+    handler: async ({ params, res, user, ip }) => {
+      if (!canSeeAmounts(user)) throw new AppError('FORBIDDEN', 'You do not have permission to view payroll amounts.');
+      const { run, compactData } = await loadStructuredRunRows(params.id);
+      const pdf = await renderPdf(renderCompactPayslipsHtml(compactData), {
+        margin: { top: '8mm', right: '8mm', bottom: '12mm', left: '8mm' },
+        footerText: `Individual Payslips · ${compactData.periodUpper}`,
+      });
+      await audit.write({ actorId: user.id, action: 'payslip.bulk_downloaded', entity: 'payroll_run', entityId: run.id, metadata: { format: 'compact-register', count: compactData.slips.length }, ip });
+      sendPdf(res, pdf, `payslips-individual-${run.year}-${String(run.month).padStart(2, '0')}.pdf`, false);
+    },
+  });
+
+  r.add({
+    method: 'get',
+    path: '/payroll-runs/:id/employees/:employeeId/payslip-compact',
+    tag: 'Payslips',
+    summary: 'One employee payslip in classic boxed format (PDF)',
+    permission: ['payslips.generate', 'reports.view'],
+    produces: 'pdf',
+    params: z.object({ id: z.string().uuid(), employeeId: z.string().uuid() }),
+    handler: async ({ params, res, user, ip }) => {
+      if (!canSeeAmounts(user)) throw new AppError('FORBIDDEN', 'You do not have permission to view payroll amounts.');
+      const { run, compactData } = await loadStructuredRunRows(params.id, [params.employeeId]);
+      const slip = compactData.slips[0];
+      const pdf = await renderPdf(renderCompactPayslipsHtml(compactData), {
+        margin: { top: '10mm', right: '10mm', bottom: '12mm', left: '10mm' },
+        footerText: `Payslip · ${compactData.periodUpper} · ${slip.employeeCode}`,
+      });
+      await audit.write({ actorId: user.id, action: 'payslip.downloaded', entity: 'payroll_run', entityId: run.id, metadata: { format: 'compact', employeeCode: slip.employeeCode }, ip });
+      sendPdf(res, pdf, `payslip-compact-${slip.employeeCode}-${run.year}-${String(run.month).padStart(2, '0')}.pdf`, false);
     },
   });
 
@@ -403,6 +782,7 @@ export function registerOutputRoutes(r: ApiRegistry) {
         month: run.month,
         status: run.status,
         employerPfNumber: settings.branding.employerPfNumber ?? null,
+        employerEsiCode: settings.branding.employerEsiCode ?? null,
         employees: members.length,
         gross: money(new Dec((run.totalEarnings ?? 0).toString())),
         ...figures(lines),

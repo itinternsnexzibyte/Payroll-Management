@@ -1,0 +1,280 @@
+import { z } from 'zod';
+import {
+  AppError,
+  Dec,
+  idParam,
+  money,
+  notFound,
+  renderPdf,
+  roundTo,
+  type ApiRegistry,
+} from '@nexzi/server-core';
+import { prisma, Prisma } from '../db';
+import { audit } from '../audit';
+import { config } from '../config';
+import { getSettings } from '../settings';
+import { MONTHS } from '../payroll/service';
+import type { CalcSummary } from '../payroll/engine';
+import { sendPdf, sendReport } from '../output/report-export';
+import type { ReportData } from '../output/templates';
+import {
+  renderEsicContractorHtml,
+  renderEsicHistoryHtml,
+  type EsicDocData,
+  type EsicEmployeeRecord,
+  type EsicGroup,
+} from '../output/statutory-templates';
+
+const ESI_REFERENCE = 'STATUTORY_ESI';
+const r2 = (d: Dec) => roundTo(d, 2, 'HALF_UP');
+
+function jsonText(value: unknown): string | null {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number') return String(value);
+  return null;
+}
+
+export async function buildEsicData(runId: string): Promise<EsicDocData & { payrollRun: { id: string; year: number; month: number; status: string }; esiThreshold: number | null; warnings: string[] }> {
+  const run = await prisma.payrollRun.findUnique({ where: { id: runId } });
+  if (!run) throw notFound('Payroll run');
+  if (run.status === 'DRAFT') {
+    throw new AppError('INVALID_STATE', 'Calculate the payroll run before generating ESIC contribution statements.');
+  }
+
+  const [members, lines, settings] = await Promise.all([
+    prisma.payrollRunEmployee.findMany({
+      where: { payrollRunId: run.id },
+      include: {
+        employee: {
+          select: {
+            id: true,
+            fullName: true,
+            esiNumber: true,
+          },
+        },
+      },
+      orderBy: { employeeCode: 'asc' },
+    }),
+    prisma.payrollLine.findMany({
+      where: { payrollRunId: run.id },
+    }),
+    getSettings(),
+  ]);
+
+  const brand = settings.branding;
+  const companyName = brand.companyName || config.PAYSLIP_COMPANY_NAME;
+  const employerEsiCode = brand.employerEsiCode || '52000526380001099';
+  const daysInMonth = new Date(Date.UTC(run.year, run.month, 0)).getUTCDate();
+  const monShort = MONTHS[run.month - 1].slice(0, 3);
+  const periodShort = `${monShort}-${run.year}`;
+  const periodCompact = `${monShort}${run.year}`;
+
+  const warnings: string[] = [];
+  const rawRecords: Omit<EsicEmployeeRecord, 'sno'>[] = [];
+
+  for (const m of members) {
+    const esiLine = lines.find((line) => {
+      if (line.employeeId !== m.employeeId) return false;
+      const d =
+        line.calcDetail && typeof line.calcDetail === 'object' && !Array.isArray(line.calcDetail)
+          ? (line.calcDetail as Prisma.JsonObject)
+          : {};
+      return d.formulaRef === ESI_REFERENCE || /^ESI(C)?(_|$)/i.test(line.componentCode);
+    });
+    if (!esiLine) continue;
+
+    const detail =
+      esiLine.calcDetail && typeof esiLine.calcDetail === 'object' && !Array.isArray(esiLine.calcDetail)
+        ? (esiLine.calcDetail as Prisma.JsonObject)
+        : {};
+    const esiCovered = jsonText(detail.esiCovered);
+    const ipContribDec = r2(new Dec(esiLine.amount.toString()));
+    const erContribDec = r2(new Dec(jsonText(detail.employerContribution) ?? '0'));
+
+    // Only include ESI-covered employees in ESIC statements (wage <= ₹21,000 eligibility threshold).
+    const isCovered = esiCovered === 'yes' || ipContribDec.gt(0) || erContribDec.gt(0);
+    if (!isCovered) continue;
+
+    const esiWagesDec = r2(new Dec(jsonText(detail.esiWages) ?? m.gross?.toString() ?? '0'));
+    const summary = (m.calcSummary ?? {}) as Partial<CalcSummary>;
+    const daysWorked = summary.payableDays ?? String(summary.employedDays ?? daysInMonth);
+    const ipNumber = m.employee.esiNumber?.trim() || 'NOT ASSIGNED';
+    if (!m.employee.esiNumber) {
+      warnings.push(`${m.employeeCode} (${m.employeeName}): Employee ESI IP Number is missing.`);
+    }
+
+    rawRecords.push({
+      employeeId: m.employeeId,
+      employeeCode: m.employeeCode,
+      ipNumber,
+      employeeName: m.employee.fullName,
+      contractorName: m.departmentName ? `${companyName} - ${m.departmentName}` : companyName,
+      daysWorked,
+      monthlyWages: money(esiWagesDec),
+      isDisable: '-',
+      reason: '-',
+      ipContribution: money(ipContribDec),
+      employerContribution: money(erContribDec),
+    });
+  }
+
+  // Group contractor-wise (by department / establishment unit)
+  const byContractor = new Map<string, Omit<EsicEmployeeRecord, 'sno'>[]>();
+  for (const r of rawRecords) {
+    byContractor.set(r.contractorName, [...(byContractor.get(r.contractorName) ?? []), r]);
+  }
+  const groups: EsicGroup[] = [...byContractor.entries()].map(([contractorName, list]) => {
+    const numbered = list.map((item, idx) => ({ ...item, sno: idx + 1 }));
+    const groupWages = r2(numbered.reduce((acc, x) => acc.add(new Dec(x.monthlyWages)), new Dec(0)));
+    const groupIp = r2(numbered.reduce((acc, x) => acc.add(new Dec(x.ipContribution)), new Dec(0)));
+    return {
+      contractorName,
+      records: numbered,
+      totalMonthlyWages: money(groupWages),
+      totalIpContribution: money(groupIp),
+    };
+  });
+
+  const records: EsicEmployeeRecord[] = rawRecords.map((item, idx) => ({ ...item, sno: idx + 1 }));
+  const totalIp = r2(records.reduce((acc, x) => acc.add(new Dec(x.ipContribution)), new Dec(0)));
+  const totalEmployer = r2(records.reduce((acc, x) => acc.add(new Dec(x.employerContribution)), new Dec(0)));
+  const totalContribution = r2(totalIp.add(totalEmployer));
+  const totalMonthlyWages = r2(records.reduce((acc, x) => acc.add(new Dec(x.monthlyWages)), new Dec(0)));
+
+  return {
+    payrollRun: { id: run.id, year: run.year, month: run.month, status: run.status },
+    companyName,
+    employerEsiCode,
+    periodShort,
+    periodCompact,
+    runStatus: run.status.replace('_', ' '),
+    esiThreshold: settings.statutory.wageBand.enabled ? settings.statutory.wageBand.threshold : settings.statutory.esi.eligibilityLimit,
+    warnings,
+    groups,
+    records,
+    totals: {
+      totalIpContribution: money(totalIp),
+      totalEmployerContribution: money(totalEmployer),
+      totalContribution: money(totalContribution),
+      totalGovernmentContribution: '0.00',
+      totalMonthlyWages: money(totalMonthlyWages),
+    },
+  };
+}
+
+export function registerEsicRoutes(r: ApiRegistry) {
+  r.add({
+    method: 'get',
+    path: '/esic/payroll-runs',
+    tag: 'ESIC',
+    summary: 'List calculated and finalised payroll runs available for ESIC contribution statements',
+    permission: 'reports.view',
+    handler: async () =>
+      prisma.payrollRun.findMany({
+        where: { status: { not: 'DRAFT' } },
+        select: { id: true, year: true, month: true, status: true, employeeCount: true, finalisedAt: true },
+        orderBy: [{ year: 'desc' }, { month: 'desc' }],
+      }),
+  });
+
+  r.add({
+    method: 'get',
+    path: '/esic/payroll-runs/:id/preview',
+    tag: 'ESIC',
+    summary: 'Preview ESIC Monthly Contribution Details (Contractor-wise) and ESIC Contribution History',
+    permission: 'reports.view',
+    params: idParam,
+    handler: async ({ params, user }) => {
+      if (!user.permissions.has('payroll.view_amounts')) {
+        throw new AppError('FORBIDDEN', 'You do not have permission to view payroll amounts.');
+      }
+      return buildEsicData(params.id);
+    },
+  });
+
+  r.add({
+    method: 'get',
+    path: '/esic/payroll-runs/:id/export',
+    tag: 'ESIC',
+    summary: 'Download ESIC Monthly Contribution Details (Contractor-wise) or ESIC Contribution History as PDF or XLSX',
+    permission: 'reports.view',
+    produces: 'pdf',
+    params: idParam,
+    query: z.object({
+      type: z.enum(['contractor', 'history']).default('contractor'),
+      format: z.enum(['pdf', 'xlsx']).default('pdf'),
+    }),
+    handler: async ({ params, query, res, user, ip }) => {
+      if (!user.permissions.has('payroll.view_amounts')) {
+        throw new AppError('FORBIDDEN', 'You do not have permission to view payroll amounts.');
+      }
+      const data = await buildEsicData(params.id);
+      const period = `${data.payrollRun.year}-${String(data.payrollRun.month).padStart(2, '0')}`;
+      const baseName = query.type === 'contractor' ? `esic-monthly-contribution-${period}` : `esic-contribution-history-${period}`;
+
+      if (query.format === 'pdf') {
+        const html = query.type === 'contractor' ? renderEsicContractorHtml(data) : renderEsicHistoryHtml(data);
+        const pdf = await renderPdf(html, {
+          landscape: true,
+          margin: { top: '12mm', right: '10mm', bottom: '14mm', left: '10mm' },
+          footerText:
+            query.type === 'contractor'
+              ? `Monthly Contribution Details (Contractor-wise) · ${data.periodShort} · Employer Code ${data.employerEsiCode}`
+              : `ESIC Contribution History · ${data.employerEsiCode} · ${data.periodCompact}`,
+        });
+        await audit.write({ actorId: user.id, action: 'report.exported', entity: 'payroll_run', entityId: params.id, metadata: { report: `esic-${query.type}`, format: 'pdf' }, ip });
+        return sendPdf(res, pdf, `${baseName}.pdf`, false);
+      }
+
+      const report: ReportData = {
+        title:
+          query.type === 'contractor'
+            ? `Monthly Contribution Details (Contractor-wise) — ${data.periodShort}`
+            : `Employees' State Insurance Corporation — Contribution History (${data.periodCompact})`,
+        subtitle: `Employer Code: ${data.employerEsiCode} | Employer Name: ${data.companyName} | ESI Employees: ${data.records.length}`,
+        banners: [
+          ...(data.payrollRun.status !== 'FINALISED' ? [`Payroll status: ${data.runStatus} — figures are not final.`] : []),
+          ...data.warnings,
+        ],
+        columns: [
+          { header: 'S.No', key: 'sno' },
+          { header: 'Contractor / Unit', key: 'contractorName' },
+          { header: 'IP Number (ESI No.)', key: 'ipNumber' },
+          { header: 'Employee Name', key: 'employeeName' },
+          { header: 'Days Worked', key: 'daysWorked', numeric: true },
+          { header: 'Monthly Wages', key: 'monthlyWages', numeric: true },
+          { header: 'Is Disable', key: 'isDisable' },
+          { header: 'Reason', key: 'reason' },
+          { header: 'IP Contribution', key: 'ipContribution', numeric: true },
+          { header: 'Employer Contribution', key: 'employerContribution', numeric: true },
+        ],
+        rows: data.records.map((rec) => ({
+          sno: rec.sno,
+          contractorName: rec.contractorName,
+          ipNumber: rec.ipNumber,
+          employeeName: rec.employeeName,
+          daysWorked: rec.daysWorked,
+          monthlyWages: rec.monthlyWages,
+          isDisable: rec.isDisable,
+          reason: rec.reason,
+          ipContribution: rec.ipContribution,
+          employerContribution: rec.employerContribution,
+        })),
+        totals: {
+          sno: 'Total',
+          contractorName: '',
+          ipNumber: '',
+          employeeName: `${data.records.length} employee(s)`,
+          daysWorked: '',
+          monthlyWages: data.totals.totalMonthlyWages,
+          isDisable: '',
+          reason: `Total Contrib: ${data.totals.totalContribution}`,
+          ipContribution: data.totals.totalIpContribution,
+          employerContribution: data.totals.totalEmployerContribution,
+        },
+      };
+      await audit.write({ actorId: user.id, action: 'report.exported', entity: 'payroll_run', entityId: params.id, metadata: { report: `esic-${query.type}`, format: 'xlsx' }, ip });
+      return sendReport(res, 'xlsx', report, baseName);
+    },
+  });
+}

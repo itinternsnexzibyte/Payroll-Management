@@ -173,6 +173,9 @@ export interface Branding {
   employerPan: string | null;
   employerTan: string | null;
   employerPfNumber: string | null;
+  epfoEstablishmentId: string | null;
+  employerLin: string | null;
+  employerEsiCode: string | null;
 }
 
 export interface AnomalyRules {

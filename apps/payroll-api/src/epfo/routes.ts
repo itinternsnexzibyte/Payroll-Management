@@ -5,15 +5,20 @@ import {
   idParam,
   money,
   notFound,
+  renderPdf,
   roundTo,
   type ApiRegistry,
 } from '@nexzi/server-core';
 
 import { prisma, Prisma } from '../db';
+import { config } from '../config';
 import { getSettings } from '../settings';
+import { MONTHS } from '../payroll/service';
+import type { CalcSummary } from '../payroll/engine';
 import { computePfBreakdown } from '../statutory/rules';
-import { sendReport } from '../output/report-export';
+import { sendPdf, sendReport } from '../output/report-export';
 import type { ReportData } from '../output/templates';
+import { renderEpfoEcrHtml, type EpfoEcrDocData } from '../output/statutory-templates';
 
 const PF_REFERENCE = 'STATUTORY_PF';
 
@@ -66,7 +71,18 @@ export async function buildEpfoPreview(runId: string) {
   const pfRules = settings.statutory.pf;
   const esiRules = settings.statutory.esi;
   const wageBand = settings.statutory.wageBand;
-  const employerPfNumber = settings.branding.employerPfNumber ?? null;
+  const brand = settings.branding;
+  const companyName = brand.companyName || config.PAYSLIP_COMPANY_NAME;
+  const employerPfNumber = brand.employerPfNumber || 'AP/HYD/1358124';
+  const epfoEstablishmentId = brand.epfoEstablishmentId || 'APHYD1358498000';
+  const employerLin = brand.employerLin || '1543417503';
+  const wageMonShort = MONTHS[run.month - 1].slice(0, 3).toUpperCase();
+  const wageMonth = `${wageMonShort}-${run.year}`;
+  const retMonthIdx = run.month === 12 ? 0 : run.month;
+  const retYear = run.month === 12 ? run.year + 1 : run.year;
+  const returnMonth = `${MONTHS[retMonthIdx].slice(0, 3).toUpperCase()}-${retYear}`;
+  const disbDateObj = run.finalisedAt ?? run.calculatedAt ?? new Date(Date.UTC(retYear, retMonthIdx, 5));
+  const disbursementDate = `${String(disbDateObj.getUTCDate()).padStart(2, '0')}-${MONTHS[disbDateObj.getUTCMonth()].slice(0, 3).toUpperCase()}-${disbDateObj.getUTCFullYear()}`;
 
   let rateMismatchDetected = false;
 
@@ -153,6 +169,8 @@ export async function buildEpfoPreview(runId: string) {
     }
 
     const breakdown = computePfBreakdown(epfWages, employerPf, pfRules);
+    const calcSummary = (member.calcSummary ?? {}) as Partial<CalcSummary>;
+    const ncpDays = calcSummary.lopDays ?? '0';
 
     return {
       employeeId: member.employeeId,
@@ -168,6 +186,7 @@ export async function buildEpfoPreview(runId: string) {
       edliWages: breakdown.edliWages,
       employeePfContribution: employeePf,
       employerPfContribution: employerPf !== null ? money(new Dec(employerPf)) : null,
+      ncpDays,
       contributionBreakdown: breakdown,
       warnings,
       readyForGeneration: false,
@@ -236,7 +255,15 @@ export async function buildEpfoPreview(runId: string) {
       month: run.month,
       status: run.status,
     },
+    companyName,
     employerPfNumber,
+    epfoEstablishmentId,
+    employerLin,
+    wageMonth,
+    returnMonth,
+    disbursementDate,
+    remarks: `${MONTHS[run.month - 1].toUpperCase()}-${run.year}`,
+    ecrId: run.id.slice(0, 10).toUpperCase(),
     pfSettings: {
       employeeRatePercent: pfRules.employeeRatePercent,
       employerRatePercent: pfRules.employerRatePercent,
@@ -334,16 +361,74 @@ export function registerEpfoRoutes(r: ApiRegistry) {
       ).padStart(2, '0')}`;
 
       const breakdownNotes = [...new Set(preview.records.flatMap((record) => record.contributionBreakdown.notes))];
-      const pfEstLabel = preview.employerPfNumber ? ` | Company PF No: ${preview.employerPfNumber}` : '';
+      const banners = [
+        ...(preview.payrollRun.status !== 'FINALISED' ? [`Payroll status: ${preview.payrollRun.status.replace('_', ' ')} — figures are not final.`] : []),
+        ...(preview.rateMismatchDetected ? ['Statutory employer PF rate changed after this payroll run was calculated. Recalculate open payroll runs to reflect the new rate.'] : []),
+        ...breakdownNotes,
+      ];
+
+      if (query.format === 'pdf') {
+        const doc: EpfoEcrDocData = {
+          companyName: preview.companyName,
+          establishmentId: preview.epfoEstablishmentId,
+          employerPfNumber: preview.employerPfNumber,
+          lin: preview.employerLin,
+          wageMonth: preview.wageMonth,
+          returnMonth: preview.returnMonth,
+          contributionRate: String(preview.pfSettings.employeeRatePercent ?? 12),
+          employerRate: String(preview.pfSettings.employerRatePercent ?? 13),
+          disbursementDate: preview.disbursementDate,
+          runStatus: preview.payrollRun.status.replace('_', ' '),
+          remarks: preview.remarks,
+          ecrId: preview.ecrId,
+          totalMembers: preview.pfEligibleCount,
+          totals: {
+            grossWages: preview.totals.grossWages,
+            epfWages: preview.totals.epfWages,
+            epsWages: preview.totals.epsWages,
+            edliWages: preview.totals.edliWages,
+            employeePf: preview.totals.employeePf,
+            employerPf: preview.totals.employerPf,
+            employerEpf: preview.totals.employerEpf ?? '0.00',
+            eps: preview.totals.eps ?? '0.00',
+            edli: preview.totals.edli ?? '0.00',
+            adminCharges: preview.totals.adminCharges ?? '0.00',
+            totalRemittance: preview.totals.totalRemittance,
+          },
+          banners,
+          records: preview.records.map((rec, idx) => ({
+            sno: idx + 1,
+            employeeCode: rec.employeeCode,
+            uan: rec.uan ?? '—',
+            memberName: rec.memberName,
+            grossWages: rec.grossWages ?? '0.00',
+            epfWages: rec.epfWages ?? '0.00',
+            epsWages: rec.epsWages,
+            edliWages: rec.edliWages,
+            employeePf: rec.employeePfContribution ?? '0.00',
+            employerEpf: rec.contributionBreakdown.employerEpf ?? '0.00',
+            eps: rec.contributionBreakdown.eps ?? '0.00',
+            edli: rec.contributionBreakdown.edli ?? '0.00',
+            employerPf: rec.employerPfContribution ?? '0.00',
+            ncpDays: rec.ncpDays,
+          })),
+        };
+        const pdf = await renderPdf(renderEpfoEcrHtml(doc), {
+          landscape: true,
+          margin: { top: '12mm', right: '10mm', bottom: '14mm', left: '10mm' },
+          footerText: `EPFO Electronic Challan Cum Return (ECR) · ${preview.epfoEstablishmentId} · ${preview.wageMonth}`,
+        });
+        return sendPdf(res, pdf, `epfo-ecr-${period}.pdf`, false);
+      }
+
+      const pfEstLabel = preview.employerPfNumber ? ` | Company PF No: ${preview.employerPfNumber} | Estt ID: ${preview.epfoEstablishmentId}` : '';
 
       const report: ReportData = {
         title: 'EPFO ECR Challan Preview',
         subtitle: `Payroll period: ${period}${pfEstLabel} | Employees: ${preview.recordCount} (PF eligible: ${preview.pfEligibleCount}) | Warnings: ${preview.warningCount}`,
         banners: [
-          ...(preview.payrollRun.status !== 'FINALISED' ? [`Payroll status: ${preview.payrollRun.status.replace('_', ' ')} — figures are not final.`] : []),
-          ...(preview.rateMismatchDetected ? ['Statutory employer PF rate changed after this payroll run was calculated. Recalculate open payroll runs to reflect the new rate.'] : []),
+          ...banners,
           preview.message,
-          ...breakdownNotes,
           ...(preview.adminCharges !== null
             ? [`EPF Admin Charges A/c 2 (minimum ₹${preview.pfSettings.adminMinimumAmount} when EPF wages > 0): ₹${preview.adminCharges} | Total Remittance: ₹${preview.totals.totalRemittance}`]
             : []),

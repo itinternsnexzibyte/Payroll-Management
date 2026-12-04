@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { FileDown, FileSpreadsheet, Settings2 } from 'lucide-react';
+import { FileDown, FileSpreadsheet, FileText, Settings2 } from 'lucide-react';
 import {
   Alert,
   Badge,
@@ -63,6 +63,7 @@ type PaysheetSummary = {
   month: number;
   status: string;
   employerPfNumber: string | null;
+  employerEsiCode: string | null;
   employees: number;
   gross: string;
   employeePf: string;
@@ -90,7 +91,7 @@ interface StatementReport {
   totals?: Record<string, string | number | null>;
 }
 
-interface EpfoPayrollRun {
+interface StatutoryPayrollRun {
   id: string;
   year: number;
   month: number;
@@ -125,6 +126,7 @@ interface EpfoRecord {
   edliWages: string;
   employeePfContribution: string | null;
   employerPfContribution: string | null;
+  ncpDays: string;
   contributionBreakdown: EpfoBreakdown;
   warnings: string[];
   readyForGeneration: boolean;
@@ -137,7 +139,15 @@ interface EpfoPreview {
     month: number;
     status: string;
   };
-  employerPfNumber: string | null;
+  companyName: string;
+  employerPfNumber: string;
+  epfoEstablishmentId: string;
+  employerLin: string;
+  wageMonth: string;
+  returnMonth: string;
+  disbursementDate: string;
+  remarks: string;
+  ecrId: string;
   pfSettings: {
     employeeRatePercent: number | null;
     employerRatePercent: number | null;
@@ -174,6 +184,46 @@ interface EpfoPreview {
   records: EpfoRecord[];
 }
 
+interface EsicEmployeeRecord {
+  sno: number;
+  employeeId: string;
+  employeeCode: string;
+  ipNumber: string;
+  employeeName: string;
+  contractorName: string;
+  daysWorked: string;
+  monthlyWages: string;
+  isDisable: string;
+  reason: string;
+  ipContribution: string;
+  employerContribution: string;
+}
+
+interface EsicPreview {
+  payrollRun: { id: string; year: number; month: number; status: string };
+  companyName: string;
+  employerEsiCode: string;
+  periodShort: string;
+  periodCompact: string;
+  runStatus: string;
+  esiThreshold: number | null;
+  warnings: string[];
+  groups: {
+    contractorName: string;
+    records: EsicEmployeeRecord[];
+    totalMonthlyWages: string;
+    totalIpContribution: string;
+  }[];
+  records: EsicEmployeeRecord[];
+  totals: {
+    totalIpContribution: string;
+    totalEmployerContribution: string;
+    totalContribution: string;
+    totalGovernmentContribution: string;
+    totalMonthlyWages: string;
+  };
+}
+
 const inr = (v: string | null | undefined) => {
   if (v === null || v === undefined || v === '') return '—';
   const n = Number(v);
@@ -183,17 +233,25 @@ const inr = (v: string | null | undefined) => {
 
 export default function PaysheetPage() {
   const { can } = useAuth();
-  const [tab, setTab] = useState<'paysheet' | 'ecr' | 'employee'>('paysheet');
+  const [tab, setTab] = useState<'paysheet' | 'ecr' | 'esic' | 'employee'>('paysheet');
 
   return (
     <RequirePermission permission="reports.view">
       <PageHeader
         title="Paysheet"
-        description="Unified monthly Paysheet summary, employee-wise earnings and deductions, statutory contributions, EPFO ECR Challan and employee salary statements."
+        description="Unified monthly Paysheet summary, statutory Pay Sheet PDF, individual payslips, EPFO Electronic Challan Cum Return (ECR), ESIC contribution statements, and employee salary statements."
         breadcrumbs={[
           { label: 'Dashboard', href: '/' },
           { label: 'Paysheet' },
         ]}
+        actions={
+          <Link
+            href="/form16"
+            className="inline-flex items-center gap-1.5 rounded-md border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink hover:bg-mist/40"
+          >
+            <FileText className="h-3.5 w-3.5" /> Form 16
+          </Link>
+        }
       />
 
       {!can('payroll.view_amounts') ? (
@@ -208,11 +266,20 @@ export default function PaysheetPage() {
             tabs={[
               { id: 'paysheet', label: 'Paysheet' },
               { id: 'ecr', label: 'EPFO ECR Challan', hidden: !can('epfo.view') },
+              { id: 'esic', label: 'ESIC Contributions' },
               { id: 'employee', label: 'Employee salary statement' },
             ]}
           />
 
-          {tab === 'paysheet' ? <UnifiedPaysheet /> : tab === 'ecr' ? <EpfoEcrChallan /> : <EmployeeStatement />}
+          {tab === 'paysheet' ? (
+            <UnifiedPaysheet />
+          ) : tab === 'ecr' ? (
+            <EpfoEcrChallan />
+          ) : tab === 'esic' ? (
+            <EsicContributions />
+          ) : (
+            <EmployeeStatement />
+          )}
         </>
       )}
     </RequirePermission>
@@ -220,6 +287,7 @@ export default function PaysheetPage() {
 }
 
 function UnifiedPaysheet() {
+  const { can } = useAuth();
   const toast = useToast();
   const [year, setYear] = useState('');
   const [runId, setRunId] = useState('');
@@ -254,18 +322,10 @@ function UnifiedPaysheet() {
     enabled: Boolean(runId),
   });
 
-  const exportFile = async (kind: 'register' | 'statutory', format: 'pdf' | 'xlsx') => {
-    if (!runId || !summary.data) return;
-    const key = `${kind}-${format}`;
+  const runDownload = async (key: string, path: string, filename: string) => {
     setExporting(key);
     try {
-      const period = `${summary.data.year}-${String(summary.data.month).padStart(2, '0')}`;
-      const path =
-        kind === 'register'
-          ? `/reports/payroll-register${qs({ runId, format })}`
-          : `/reports/statutory${qs({ runId, format })}`;
-      const file = kind === 'register' ? `paysheet-${period}.${format}` : `paysheet-statutory-${period}.${format}`;
-      await download(path, file);
+      await download(path, filename);
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
@@ -279,12 +339,13 @@ function UnifiedPaysheet() {
   if (!allUsable.length) {
     return (
       <Card>
-        <EmptyState title="Calculate a payroll run to view the Paysheet" hint="Once a payroll month is calculated, its summary and employee-wise figures appear here automatically." />
+        <EmptyState title="Calculate a payroll run to view the Paysheet" hint="Once a payroll month is calculated, its summary, Pay Sheet PDF, and individual payslips appear here automatically." />
       </Card>
     );
   }
 
   const s = summary.data;
+  const periodSlug = s ? `${s.year}-${String(s.month).padStart(2, '0')}` : '';
 
   const summaryItems: { label: string; value: string; hint?: string }[] = s
     ? [
@@ -340,33 +401,52 @@ function UnifiedPaysheet() {
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 size="sm"
-                variant="secondary"
                 icon={<FileDown className="h-4 w-4" />}
-                loading={exporting === 'register-pdf'}
+                loading={exporting === 'paysheet-pdf'}
                 disabled={exporting !== null}
-                onClick={() => void exportFile('register', 'pdf')}
+                onClick={() =>
+                  void runDownload('paysheet-pdf', `/reports/paysheet-register/pdf${qs({ runId })}`, `paysheet-all-employees-${periodSlug}.pdf`)
+                }
               >
-                Paysheet PDF
+                Pay Sheet PDF (All Employees)
               </Button>
               <Button
                 size="sm"
                 variant="secondary"
-                icon={<FileSpreadsheet className="h-4 w-4" />}
-                loading={exporting === 'register-xlsx'}
+                icon={<FileDown className="h-4 w-4" />}
+                loading={exporting === 'compact-pdf'}
                 disabled={exporting !== null}
-                onClick={() => void exportFile('register', 'xlsx')}
+                onClick={() =>
+                  void runDownload('compact-pdf', `/payroll-runs/${runId}/payslips/individual-register`, `payslips-individual-${periodSlug}.pdf`)
+                }
               >
-                Paysheet XLSX
+                Individual Payslips PDF
               </Button>
+              {can('payslips.generate') && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={<FileDown className="h-4 w-4" />}
+                  loading={exporting === 'bulk-slips'}
+                  disabled={exporting !== null}
+                  onClick={() =>
+                    void runDownload('bulk-slips', `/payroll-runs/${runId}/payslips/bulk`, `payslips-standard-${periodSlug}.pdf`)
+                  }
+                >
+                  Standard Payslips PDF
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="ghost"
                 icon={<FileSpreadsheet className="h-4 w-4" />}
-                loading={exporting === 'statutory-xlsx'}
+                loading={exporting === 'register-xlsx'}
                 disabled={exporting !== null}
-                onClick={() => void exportFile('statutory', 'xlsx')}
+                onClick={() =>
+                  void runDownload('register-xlsx', `/reports/payroll-register${qs({ runId, format: 'xlsx' })}`, `paysheet-${periodSlug}.xlsx`)
+                }
               >
-                Statutory XLSX
+                XLSX
               </Button>
             </div>
           )}
@@ -389,7 +469,8 @@ function UnifiedPaysheet() {
             title={`Paysheet Summary — ${s.period}`}
             actions={
               <div className="flex flex-wrap items-center gap-2">
-                {s.employerPfNumber && <Badge tone="neutral">Company PF No: {s.employerPfNumber}</Badge>}
+                {s.employerPfNumber && <Badge tone="neutral">PF Code: {s.employerPfNumber}</Badge>}
+                {s.employerEsiCode && <Badge tone="neutral">ESI Code: {s.employerEsiCode}</Badge>}
                 <div className="inline-flex rounded-md border border-line p-0.5">
                   <button
                     type="button"
@@ -420,7 +501,7 @@ function UnifiedPaysheet() {
             </div>
           </Card>
 
-          {/* Unified Employee-wise Paysheet Table (always visible in Employee-wise view, or full detail right below Consolidated summary) */}
+          {/* Unified Employee-wise Paysheet Table */}
           <Card
             title={view === 'employee' ? `Employee-wise Paysheet — ${s.period}` : `Employee-wise Payroll Register — ${s.period}`}
             padded={false}
@@ -449,6 +530,7 @@ function UnifiedPaysheet() {
                       <th className="px-3 py-2.5 text-right">LOP</th>
                       <th className="px-3 py-2.5 text-right font-bold">Deductions</th>
                       <th className="px-3 py-2.5 text-right font-bold">Net Salary</th>
+                      <th className="px-3 py-2.5 text-right">Payslips</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -480,6 +562,42 @@ function UnifiedPaysheet() {
                         </td>
                         <td className="px-3 py-2 text-right font-semibold tabular-nums">{inr(r.deductions)}</td>
                         <td className="px-3 py-2 text-right font-bold tabular-nums text-primary">{inr(r.net)}</td>
+                        <td className="px-3 py-2 text-right">
+                          <div className="inline-flex gap-1">
+                            {can('payslips.generate') && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                loading={exporting === `std-${r.employeeId}`}
+                                disabled={exporting !== null}
+                                onClick={() =>
+                                  void runDownload(
+                                    `std-${r.employeeId}`,
+                                    `/payroll-runs/${runId}/employees/${r.employeeId}/payslip`,
+                                    `payslip-${r.employeeCode}-${periodSlug}.pdf`,
+                                  )
+                                }
+                              >
+                                Slip
+                              </Button>
+                            )}
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              loading={exporting === `cmp-${r.employeeId}`}
+                              disabled={exporting !== null}
+                              onClick={() =>
+                                void runDownload(
+                                  `cmp-${r.employeeId}`,
+                                  `/payroll-runs/${runId}/employees/${r.employeeId}/payslip-compact`,
+                                  `payslip-compact-${r.employeeCode}-${periodSlug}.pdf`,
+                                )
+                              }
+                            >
+                              Compact
+                            </Button>
+                          </div>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -508,6 +626,7 @@ function UnifiedPaysheet() {
                       </td>
                       <td className="px-3 py-2.5 text-right tabular-nums">{inr(s.deductions)}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums text-primary">{inr(s.net)}</td>
+                      <td className="px-3 py-2.5" />
                     </tr>
                   </tfoot>
                 </table>
@@ -529,7 +648,7 @@ function EpfoEcrChallan() {
 
   const runs = useQuery({
     queryKey: ['epfo', 'payroll-runs'],
-    queryFn: () => get<EpfoPayrollRun[]>('/epfo/payroll-runs'),
+    queryFn: () => get<StatutoryPayrollRun[]>('/epfo/payroll-runs'),
   });
 
   const allRuns = runs.data ?? [];
@@ -553,7 +672,7 @@ function EpfoEcrChallan() {
     setExporting(format);
     try {
       const period = `${preview.data.payrollRun.year}-${String(preview.data.payrollRun.month).padStart(2, '0')}`;
-      await download(`/epfo/payroll-runs/${runId}/export?format=${format}`, `epfo-ecr-preview-${period}.${format}`);
+      await download(`/epfo/payroll-runs/${runId}/export?format=${format}`, `epfo-ecr-${period}.${format}`);
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {
@@ -567,7 +686,7 @@ function EpfoEcrChallan() {
   return (
     <div className="space-y-6">
       <Card
-        title="EPFO Electronic Challan-cum-Return (ECR)"
+        title="EPFO Electronic Challan Cum Return (ECR)"
         actions={
           can('settings.manage') && (
             <Link
@@ -580,7 +699,7 @@ function EpfoEcrChallan() {
         }
       >
         <p className="mb-4 text-sm text-muted">
-          Calculated directly from the centralized payroll engine so EPFO ECR figures match the internal Paysheet. Employer PF rate defaults to 13% (editable in Statutory deductions) and ESI eligibility threshold defaults to ₹21,000.
+          Official EPFO Electronic Challan Cum Return layout calculated from the centralized payroll engine. Employer PF defaults to 13% (editable in Statutory deductions) and matches the Paysheet totals.
         </p>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:max-w-xl">
@@ -627,20 +746,19 @@ function EpfoEcrChallan() {
 
           {p && (
             <>
+              {/* Official EPFO ECR Summary Sheet Display */}
               <Card
-                title="ECR Challan Summary"
+                title="EMPLOYEE'S PROVIDENT FUND ORGANISATION — ELECTRONIC CHALLAN CUM RETURN (ECR)"
                 actions={
                   <div className="flex flex-wrap items-center gap-2">
-                    {p.employerPfNumber && <Badge tone="brand">Company PF No: {p.employerPfNumber}</Badge>}
                     <Button
                       size="sm"
-                      variant="secondary"
                       icon={<FileDown className="h-4 w-4" />}
                       loading={exporting === 'pdf'}
                       disabled={exporting !== null || p.records.length === 0}
                       onClick={() => void exportPreview('pdf')}
                     >
-                      PDF
+                      ECR PDF (Official Format)
                     </Button>
                     <Button
                       size="sm"
@@ -655,79 +773,70 @@ function EpfoEcrChallan() {
                   </div>
                 }
               >
-                <div className="mb-4 flex flex-wrap gap-2 text-xs text-muted">
-                  <span>
-                    Employee PF: <strong>{p.pfSettings.employeeRatePercent ?? '—'}%</strong>
-                  </span>
-                  <span>·</span>
-                  <span>
-                    Employer PF: <strong>{p.pfSettings.employerRatePercent ?? '—'}%</strong>
-                  </span>
-                  <span>·</span>
-                  <span>
-                    PF Ceiling: <strong>{p.pfSettings.capAtCeiling && p.pfSettings.wageCeiling ? inr(String(p.pfSettings.wageCeiling)) : 'Uncapped'}</strong>
-                  </span>
-                  <span>·</span>
-                  <span>
-                    EPS: <strong>{p.pfSettings.epsRatePercent ?? '—'}%</strong>
-                  </span>
-                  <span>·</span>
-                  <span>
-                    EDLI: <strong>{p.pfSettings.edliRatePercent ?? '—'}%</strong>
-                  </span>
-                  <span>·</span>
-                  <span>
-                    Admin (A/c 2): <strong>{p.pfSettings.adminRatePercent ?? '—'}%</strong> (min ₹{p.pfSettings.adminMinimumAmount})
-                  </span>
-                  <span>·</span>
-                  <span>
-                    ESI Threshold: <strong>{p.esiThreshold !== null ? inr(String(p.esiThreshold)) : '—'}</strong>
-                  </span>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                  <div className="rounded-md border border-line bg-canvas/40 p-3">
-                    <div className="text-xs text-muted">Employees (PF eligible)</div>
-                    <div className="mt-1 font-semibold tabular-nums">
-                      {p.recordCount} ({p.pfEligibleCount} PF)
-                    </div>
-                  </div>
-                  <div className="rounded-md border border-line bg-canvas/40 p-3">
-                    <div className="text-xs text-muted">Total EPF Wages</div>
-                    <div className="mt-1 font-semibold tabular-nums">{inr(p.totals.epfWages)}</div>
-                  </div>
-                  <div className="rounded-md border border-line bg-canvas/40 p-3">
-                    <div className="text-xs text-muted">Employee PF (A/c 1)</div>
-                    <div className="mt-1 font-semibold tabular-nums">{inr(p.totals.employeePf)}</div>
-                  </div>
-                  <div className="rounded-md border border-line bg-canvas/40 p-3">
-                    <div className="text-xs text-muted">Employer PF Total</div>
-                    <div className="mt-1 font-semibold tabular-nums">{inr(p.totals.employerPf)}</div>
-                  </div>
-                  <div className="rounded-md border border-line bg-canvas/40 p-3">
-                    <div className="text-xs text-muted">Employer EPF (A/c 1)</div>
-                    <div className="mt-1 font-semibold tabular-nums">{inr(p.totals.employerEpf)}</div>
-                  </div>
-                  <div className="rounded-md border border-line bg-canvas/40 p-3">
-                    <div className="text-xs text-muted">EPS Contribution (A/c 10)</div>
-                    <div className="mt-1 font-semibold tabular-nums">{inr(p.totals.eps)}</div>
-                  </div>
-                  <div className="rounded-md border border-line bg-canvas/40 p-3">
-                    <div className="text-xs text-muted">EDLI Contribution (A/c 21)</div>
-                    <div className="mt-1 font-semibold tabular-nums">{inr(p.totals.edli)}</div>
-                  </div>
-                  <div className="rounded-md border border-line bg-canvas/40 p-3">
-                    <div className="text-xs text-muted">Admin Charges (A/c 2)</div>
-                    <div className="mt-1 font-semibold tabular-nums">{inr(p.totals.adminCharges)}</div>
-                  </div>
-                  <div className="rounded-md border border-line bg-canvas/40 p-3">
-                    <div className="text-xs text-muted">Total EPFO Remittance</div>
-                    <div className="mt-1 font-bold tabular-nums text-primary">{inr(p.totals.totalRemittance)}</div>
-                  </div>
-                  <div className="rounded-md border border-line bg-canvas/40 p-3">
-                    <div className="text-xs text-muted">Validation Warnings</div>
-                    <div className="mt-1 font-semibold tabular-nums">{p.warningCount}</div>
-                  </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse border border-line text-xs">
+                    <tbody>
+                      <tr className="border-b border-line">
+                        <td className="w-1/4 border-r border-line bg-surface px-3 py-2 font-semibold">Name of Establishment</td>
+                        <td colSpan={3} className="px-3 py-2 font-bold uppercase">{p.companyName}</td>
+                      </tr>
+                      <tr className="border-b border-line">
+                        <td className="border-r border-line bg-surface px-3 py-2 font-semibold">Establishment Id</td>
+                        <td className="w-1/4 border-r border-line px-3 py-2 font-mono">{p.epfoEstablishmentId}</td>
+                        <td className="w-1/4 border-r border-line bg-surface px-3 py-2 font-semibold">LIN</td>
+                        <td className="w-1/4 px-3 py-2 font-mono">{p.employerLin}</td>
+                      </tr>
+                      <tr className="border-b border-line">
+                        <td className="border-r border-line bg-surface px-3 py-2 font-semibold">PF Code Number</td>
+                        <td className="border-r border-line px-3 py-2 font-mono">{p.employerPfNumber}</td>
+                        <td className="border-r border-line bg-surface px-3 py-2 font-semibold">Total Members (PF)</td>
+                        <td className="px-3 py-2 font-semibold">{p.pfEligibleCount} (of {p.recordCount})</td>
+                      </tr>
+                      <tr className="border-b border-line">
+                        <td className="border-r border-line bg-surface px-3 py-2 font-semibold">Wage Month</td>
+                        <td className="border-r border-line px-3 py-2">{p.wageMonth}</td>
+                        <td className="border-r border-line bg-surface px-3 py-2 font-semibold">Return Month</td>
+                        <td className="px-3 py-2">{p.returnMonth}</td>
+                      </tr>
+                      <tr className="border-b border-line">
+                        <td className="border-r border-line bg-surface px-3 py-2 font-semibold">Contribution Rate (%)</td>
+                        <td className="border-r border-line px-3 py-2">
+                          {p.pfSettings.employeeRatePercent ?? 12}% EE / {p.pfSettings.employerRatePercent ?? 13}% ER
+                        </td>
+                        <td className="border-r border-line bg-surface px-3 py-2 font-semibold">Salary Disbursement Date</td>
+                        <td className="px-3 py-2">{p.disbursementDate}</td>
+                      </tr>
+                      <tr className="border-b border-line">
+                        <td colSpan={4} className="bg-mist/40 px-3 py-2 font-bold text-primary">
+                          Contribution and Remittance Details (In Rupees)
+                        </td>
+                      </tr>
+                      <tr className="border-b border-line">
+                        <td className="border-r border-line bg-surface px-3 py-2 font-semibold">Total EPF Contribution (Employee A/c 1)</td>
+                        <td className="border-r border-line px-3 py-2 text-right font-semibold tabular-nums">{inr(p.totals.employeePf)}</td>
+                        <td className="border-r border-line bg-surface px-3 py-2 font-semibold">Total EPS Contribution (A/c 10)</td>
+                        <td className="px-3 py-2 text-right font-semibold tabular-nums">{inr(p.totals.eps)}</td>
+                      </tr>
+                      <tr className="border-b border-line">
+                        <td className="border-r border-line bg-surface px-3 py-2 font-semibold">Total EPF-EPS Contribution (Employer A/c 1)</td>
+                        <td className="border-r border-line px-3 py-2 text-right font-semibold tabular-nums">{inr(p.totals.employerEpf)}</td>
+                        <td className="border-r border-line bg-surface px-3 py-2 font-semibold">Total EDLI Contribution (A/c 21)</td>
+                        <td className="px-3 py-2 text-right font-semibold tabular-nums">{inr(p.totals.edli)}</td>
+                      </tr>
+                      <tr className="border-b border-line">
+                        <td className="border-r border-line bg-surface px-3 py-2 font-semibold">Total Employer PF ({p.pfSettings.employerRatePercent ?? 13}%)</td>
+                        <td className="border-r border-line px-3 py-2 text-right font-semibold tabular-nums">{inr(p.totals.employerPf)}</td>
+                        <td className="border-r border-line bg-surface px-3 py-2 font-semibold">Admin Charges (A/c 2, min ₹{p.pfSettings.adminMinimumAmount})</td>
+                        <td className="px-3 py-2 text-right font-semibold tabular-nums">{inr(p.totals.adminCharges)}</td>
+                      </tr>
+                      <tr className="bg-mist/25">
+                        <td className="border-r border-line px-3 py-2 font-bold">Total EPF Wages</td>
+                        <td className="border-r border-line px-3 py-2 text-right font-bold tabular-nums">{inr(p.totals.epfWages)}</td>
+                        <td className="border-r border-line px-3 py-2 font-bold text-primary">Total Remittance Payable</td>
+                        <td className="px-3 py-2 text-right font-bold tabular-nums text-primary">{inr(p.totals.totalRemittance)}</td>
+                      </tr>
+                    </tbody>
+                  </table>
                 </div>
 
                 {p.rateMismatchDetected && (
@@ -747,7 +856,7 @@ function EpfoEcrChallan() {
                 </Alert>
               </Card>
 
-              <Card title="Employee ECR Records" padded={false}>
+              <Card title="Member-wise ECR Schedule" padded={false}>
                 {p.records.length === 0 ? (
                   <EmptyState title="No employee records found for this payroll run." />
                 ) : (
@@ -835,6 +944,280 @@ function EpfoEcrChallan() {
                     ))}
                 </Card>
               )}
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function EsicContributions() {
+  const toast = useToast();
+  const [year, setYear] = useState('');
+  const [runId, setRunId] = useState('');
+  const [formatView, setFormatView] = useState<'contractor' | 'history'>('contractor');
+  const [exporting, setExporting] = useState<string | null>(null);
+
+  const runs = useQuery({
+    queryKey: ['esic', 'payroll-runs'],
+    queryFn: () => get<StatutoryPayrollRun[]>('/esic/payroll-runs'),
+  });
+
+  const allRuns = runs.data ?? [];
+  const years = [...new Set(allRuns.map((r) => r.year))].sort((a, b) => b - a);
+  const usableRuns = year ? allRuns.filter((r) => String(r.year) === year) : allRuns;
+
+  useEffect(() => {
+    if (usableRuns.length && !usableRuns.some((r) => r.id === runId)) {
+      setRunId((usableRuns.find((r) => r.status === 'FINALISED') ?? usableRuns[0]).id);
+    }
+  }, [usableRuns, runId]);
+
+  const preview = useQuery({
+    queryKey: ['esic', 'preview', runId],
+    queryFn: () => get<EsicPreview>(`/esic/payroll-runs/${runId}/preview`),
+    enabled: Boolean(runId),
+  });
+
+  const exportDoc = async (type: 'contractor' | 'history', format: 'pdf' | 'xlsx') => {
+    if (!runId || !preview.data || exporting !== null) return;
+    const key = `${type}-${format}`;
+    setExporting(key);
+    try {
+      const period = `${preview.data.payrollRun.year}-${String(preview.data.payrollRun.month).padStart(2, '0')}`;
+      const filename =
+        type === 'contractor'
+          ? `esic-monthly-contribution-${period}.${format}`
+          : `esic-contribution-history-${period}.${format}`;
+      await download(`/esic/payroll-runs/${runId}/export${qs({ type, format })}`, filename);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const d = preview.data;
+
+  return (
+    <div className="space-y-6">
+      <Card title="Employees' State Insurance Corporation (ESIC)">
+        <p className="mb-4 text-sm text-muted">
+          Generate Monthly Contribution Details (Contractor-wise) and ESIC Contribution History statements using each employee&apos;s unique ESI IP number and the ₹21,000 eligibility threshold.
+        </p>
+
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="grid flex-1 gap-4 sm:grid-cols-2 lg:max-w-xl">
+            <Field label="Year" htmlFor="esic-year">
+              <Select id="esic-year" value={year} onChange={(e) => setYear(e.target.value)}>
+                <option value="">All years</option>
+                {years.map((y) => (
+                  <option key={y} value={String(y)}>
+                    {y}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Payroll month" htmlFor="esic-run">
+              <Select id="esic-run" value={runId} onChange={(e) => setRunId(e.target.value)}>
+                {!usableRuns.length && <option value="">No calculated payroll runs available</option>}
+                {usableRuns.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {new Date(r.year, r.month - 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' })} — {r.status.replace('_', ' ').toLowerCase()}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+
+          {d && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                icon={<FileDown className="h-4 w-4" />}
+                loading={exporting === 'contractor-pdf'}
+                disabled={exporting !== null}
+                onClick={() => void exportDoc('contractor', 'pdf')}
+              >
+                Contractor-wise PDF
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<FileDown className="h-4 w-4" />}
+                loading={exporting === 'history-pdf'}
+                disabled={exporting !== null}
+                onClick={() => void exportDoc('history', 'pdf')}
+              >
+                ESIC History PDF
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<FileSpreadsheet className="h-4 w-4" />}
+                loading={exporting === 'contractor-xlsx'}
+                disabled={exporting !== null}
+                onClick={() => void exportDoc('contractor', 'xlsx')}
+              >
+                Excel
+              </Button>
+            </div>
+          )}
+        </div>
+      </Card>
+
+      {runId && (
+        <>
+          {preview.isLoading && <Spinner />}
+          {preview.error && <ErrorState message={errorMessage(preview.error)} onRetry={() => preview.refetch()} />}
+
+          {d && (
+            <>
+              <Card
+                title={
+                  formatView === 'contractor'
+                    ? `Monthly Contribution Details (Contractor-wise) for the month of ${d.periodShort}`
+                    : `Employees' State Insurance Corporation — Contribution History Of ${d.employerEsiCode} for ${d.periodCompact}`
+                }
+                actions={
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone="brand">Employer Code: {d.employerEsiCode}</Badge>
+                    <div className="inline-flex rounded-md border border-line p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setFormatView('contractor')}
+                        className={`rounded px-3 py-1 text-xs font-medium ${formatView === 'contractor' ? 'bg-primary text-white' : 'text-ink hover:bg-mist/40'}`}
+                      >
+                        Contractor-wise
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFormatView('history')}
+                        className={`rounded px-3 py-1 text-xs font-medium ${formatView === 'history' ? 'bg-primary text-white' : 'text-ink hover:bg-mist/40'}`}
+                      >
+                        Contribution History
+                      </button>
+                    </div>
+                  </div>
+                }
+              >
+                <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                  <div className="rounded-md border border-line bg-canvas/40 p-3">
+                    <div className="text-xs text-muted">Total IP Contribution</div>
+                    <div className="mt-1 font-semibold tabular-nums">{inr(d.totals.totalIpContribution)}</div>
+                  </div>
+                  <div className="rounded-md border border-line bg-canvas/40 p-3">
+                    <div className="text-xs text-muted">Total Employer Contribution</div>
+                    <div className="mt-1 font-semibold tabular-nums">{inr(d.totals.totalEmployerContribution)}</div>
+                  </div>
+                  <div className="rounded-md border border-line bg-canvas/40 p-3">
+                    <div className="text-xs text-muted">Total Contribution</div>
+                    <div className="mt-1 font-bold tabular-nums text-primary">{inr(d.totals.totalContribution)}</div>
+                  </div>
+                  <div className="rounded-md border border-line bg-canvas/40 p-3">
+                    <div className="text-xs text-muted">Total Government Contribution</div>
+                    <div className="mt-1 font-semibold tabular-nums">{inr(d.totals.totalGovernmentContribution)}</div>
+                  </div>
+                  <div className="rounded-md border border-line bg-canvas/40 p-3">
+                    <div className="text-xs text-muted">Total Monthly Wages</div>
+                    <div className="mt-1 font-semibold tabular-nums">{inr(d.totals.totalMonthlyWages)}</div>
+                  </div>
+                </div>
+
+                {d.warnings.length > 0 && (
+                  <Alert tone="warning" className="mb-4">
+                    <ul className="ml-4 list-disc">
+                      {d.warnings.map((w) => (
+                        <li key={w}>{w}</li>
+                      ))}
+                    </ul>
+                  </Alert>
+                )}
+
+                {d.records.length === 0 ? (
+                  <EmptyState title="No ESI-eligible employees in this payroll month" hint={`Employees with gross wages at or below ₹${d.esiThreshold ?? 21000} appear here automatically.`} />
+                ) : formatView === 'contractor' ? (
+                  <div className="space-y-4">
+                    {d.groups.map((grp) => (
+                      <div key={grp.contractorName} className="overflow-x-auto rounded-md border border-line">
+                        <div className="border-b border-line bg-surface px-3 py-2 text-xs font-bold">Name : {grp.contractorName}</div>
+                        <table className="w-full text-xs">
+                          <thead>
+                            <tr className="border-b border-line bg-mist/30 text-left text-[11px] font-semibold">
+                              <th className="px-3 py-2">S.No</th>
+                              <th className="px-3 py-2">Employee IP Number</th>
+                              <th className="px-3 py-2">Employee Name</th>
+                              <th className="px-3 py-2 text-right">Days Worked</th>
+                              <th className="px-3 py-2 text-right">Monthly Wages</th>
+                              <th className="px-3 py-2 text-center">IsDisable</th>
+                              <th className="px-3 py-2 text-center">Reason</th>
+                              <th className="px-3 py-2 text-right">IP Contribution</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {grp.records.map((rec) => (
+                              <tr key={rec.employeeId} className="border-b border-line/60">
+                                <td className="px-3 py-2">{rec.sno}</td>
+                                <td className="px-3 py-2 font-mono">{rec.ipNumber}</td>
+                                <td className="px-3 py-2 font-medium uppercase">{rec.employeeName}</td>
+                                <td className="px-3 py-2 text-right tabular-nums">{rec.daysWorked}</td>
+                                <td className="px-3 py-2 text-right tabular-nums">{inr(rec.monthlyWages)}</td>
+                                <td className="px-3 py-2 text-center">{rec.isDisable}</td>
+                                <td className="px-3 py-2 text-center">{rec.reason}</td>
+                                <td className="px-3 py-2 text-right font-medium tabular-nums">{inr(rec.ipContribution)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                          <tfoot>
+                            <tr className="border-t border-line bg-mist/25 font-semibold">
+                              <td colSpan={4} className="px-3 py-2 text-right">
+                                Total MonthlyWages:
+                              </td>
+                              <td className="px-3 py-2 text-right tabular-nums">{inr(grp.totalMonthlyWages)}</td>
+                              <td colSpan={2} className="px-3 py-2 text-right">
+                                Total IP Contribution:
+                              </td>
+                              <td className="px-3 py-2 text-right tabular-nums">{inr(grp.totalIpContribution)}</td>
+                            </tr>
+                          </tfoot>
+                        </table>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-md border border-line">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b border-line bg-mist/35 text-left text-[11px] font-semibold">
+                          <th className="px-3 py-2 text-center">SNo.</th>
+                          <th className="px-3 py-2 text-center">Is Disable</th>
+                          <th className="px-3 py-2">IP Number</th>
+                          <th className="px-3 py-2">IP Name</th>
+                          <th className="px-3 py-2 text-right">No. Of Days</th>
+                          <th className="px-3 py-2 text-right">Total Wages</th>
+                          <th className="px-3 py-2 text-right">IP Contribution</th>
+                          <th className="px-3 py-2 text-center">Reason</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {d.records.map((rec) => (
+                          <tr key={rec.employeeId} className="border-b border-line/60">
+                            <td className="px-3 py-2 text-center">{rec.sno}</td>
+                            <td className="px-3 py-2 text-center">{rec.isDisable}</td>
+                            <td className="px-3 py-2 font-mono">{rec.ipNumber}</td>
+                            <td className="px-3 py-2 font-medium uppercase">{rec.employeeName}</td>
+                            <td className="px-3 py-2 text-right tabular-nums">{rec.daysWorked}</td>
+                            <td className="px-3 py-2 text-right tabular-nums">{inr(rec.monthlyWages)}</td>
+                            <td className="px-3 py-2 text-right font-medium tabular-nums">{inr(rec.ipContribution)}</td>
+                            <td className="px-3 py-2 text-center">{rec.reason}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Card>
             </>
           )}
         </>

@@ -4,6 +4,13 @@ import { calculateEmployee, employedDaysInMonth, type CalcSettings, type Compone
 import { buildStatutoryFormulas, DEFAULT_STATUTORY, type StatutorySettings } from '../../src/statutory/rules';
 import { applyTemplate, templateProblems } from '../../src/modules/salary-template';
 import { amountInWords, renderPayslipHtml, type PayslipData } from '../../src/output/templates';
+import {
+  renderCompactPayslipsHtml,
+  renderEpfoEcrHtml,
+  renderEsicContractorHtml,
+  renderEsicHistoryHtml,
+  renderPaySheetRegisterHtml,
+} from '../../src/output/statutory-templates';
 import type { SalaryTemplate } from '../../src/settings';
 
 const comp = (o: Partial<ComponentDef> & Pick<ComponentDef, 'code' | 'type' | 'basis'>): ComponentDef => ({
@@ -229,5 +236,228 @@ describe('net pay in words', () => {
     expect(amountInWords('110000.00')).toBe('One Lakh Ten Thousand Rupees only');
     expect(amountInWords('12345678.50')).toBe('One Crore Twenty Three Lakh Forty Five Thousand Six Hundred Seventy Eight Rupees and Fifty Paise only');
     expect(amountInWords('0.00')).toBe('Zero Rupees only');
+  });
+});
+
+describe('statutory PDF HTML templates', () => {
+  it('renders Pay Sheet register (all employees) with ESI/PF registration codes and dynamic employee rows', () => {
+    const html = renderPaySheetRegisterHtml({
+      companyName: 'NexziByte Solutions Pvt Ltd',
+      companyAddress: 'Hyderabad, Telangana',
+      employerEsiCode: '52000526380001099',
+      employerPfNumber: 'AP/HYD/1358124',
+      periodUpper: 'OCTOBER 2026',
+      runStatus: 'FINALISED',
+      fileNo: '2026-10',
+      rows: [
+        {
+          sno: 1,
+          employeeCode: 'EMP-101',
+          employeeName: 'Radhakrishna',
+          department: 'Engineering',
+          designation: 'Engineer',
+          dateJoined: '01/01/2025',
+          esiNumber: 'ESI002',
+          pfNumber: 'AP/HYD/1358124/1',
+          uan: '100760170824',
+          presentDays: '31.00',
+          leavesDays: '0.00',
+          payableDays: '31.00',
+          daysInMonth: '31',
+          rate: { basic: '10000.00', da: '2000.00', basicDaTotal: '12000.00', hra: '3000.00', special: '2000.00', conveyance: '1600.00', other: '0.00', total: '18600.00' },
+          earned: { basic: '10000.00', da: '2000.00', basicDaTotal: '12000.00', hra: '3000.00', special: '2000.00', conveyance: '1600.00', other: '0.00', gross: '18600.00' },
+          deductions: { epf: '0.00', esi: '139.50', pt: '200.00', advance: '0.00', lop: '0.00', tds: '0.00', other: '0.00', totalDeductions: '339.50' },
+          epfWages: '0.00',
+          esiWages: '18600.00',
+          netPay: '18260.50',
+        },
+      ],
+      totals: {
+        rateTotal: '18600.00',
+        earnedBasic: '10000.00',
+        earnedDa: '2000.00',
+        earnedHra: '3000.00',
+        earnedSpecial: '2000.00',
+        earnedConveyance: '1600.00',
+        gross: '18600.00',
+        epf: '0.00',
+        esi: '139.50',
+        pt: '200.00',
+        advance: '0.00',
+        lop: '0.00',
+        tds: '0.00',
+        totalDeductions: '339.50',
+        epfWages: '0.00',
+        esiWages: '18600.00',
+        netPay: '18260.50',
+      },
+    });
+    expect(html).toContain('PAY SHEET FOR THE MONTH OF');
+    expect(html).toContain('52000526380001099');
+    expect(html).toContain('AP/HYD/1358124');
+    expect(html).toContain('Radhakrishna');
+    expect(html).toContain('ESI002');
+    expect(html).toContain('GRAND TOTAL (1 EMPLOYEES)');
+  });
+
+  it('renders individual compact payslips (3-per-page classic format) without timestamps', () => {
+    const html = renderCompactPayslipsHtml({
+      companyName: 'NexziByte Solutions Pvt Ltd',
+      companyAddress: 'Hyderabad',
+      employerPfNumber: 'AP/HYD/1358124',
+      employerEsiCode: '52000526380001099',
+      periodUpper: 'OCTOBER 2026',
+      runStatus: 'FINALISED',
+      fileNo: '2026-10',
+      slips: [
+        {
+          employeeCode: 'EMP-101',
+          employeeName: 'Yeshwanth',
+          department: 'Sales',
+          designation: 'Executive',
+          dateJoined: '23/03/2026',
+          pfNumber: 'AP/HYD/1358124/2',
+          esiNumber: 'ESI003',
+          presentDays: '31.00',
+          leavesDays: '0.00',
+          payableDays: '31.00',
+          daysInMonth: '31',
+          rate: { basic: '25000.00', da: '5000.00', hra: '7500.00', special: '5000.00', conveyance: '1600.00', other: '0.00', total: '44100.00' },
+          earned: { basic: '25000.00', da: '5000.00', hra: '7500.00', special: '5000.00', conveyance: '1600.00', other: '0.00', total: '44100.00' },
+          deductions: { epf: '1800.00', esi: '0.00', pt: '200.00', advance: '0.00', lop: '0.00', tds: '0.00', other: '0.00', total: '2000.00' },
+          netPay: '42100.00',
+        },
+      ],
+    });
+    expect(html).toContain('PAY SLIP FOR THE MONTH OF : OCTOBER 2026');
+    expect(html).toContain('AP/HYD/1358124/2');
+    expect(html).toContain('ESI003');
+    expect(html).toContain('NET WAGES PAID');
+    expect(html).not.toMatch(/Generated\s+on|Generated\s+at|\bUTC\b/i);
+  });
+
+  it('renders official EPFO ECR HTML with Establishment ID, LIN, PF Code, and member schedule', () => {
+    const html = renderEpfoEcrHtml({
+      companyName: 'NexziByte Solutions Pvt Ltd',
+      establishmentId: 'APHYD1358498000',
+      employerPfNumber: 'AP/HYD/1358124',
+      lin: '1543417503',
+      wageMonth: 'OCT-2026',
+      returnMonth: 'NOV-2026',
+      contributionRate: '12',
+      employerRate: '13',
+      disbursementDate: '06-NOV-2026',
+      runStatus: 'FINALISED',
+      remarks: 'OCTOBER-2026',
+      ecrId: 'ECR20261001',
+      totalMembers: 1,
+      totals: {
+        grossWages: '44100.00',
+        epfWages: '15000.00',
+        epsWages: '15000.00',
+        edliWages: '15000.00',
+        employeePf: '1800.00',
+        employerPf: '1950.00',
+        employerEpf: '550.50',
+        eps: '1249.50',
+        edli: '75.00',
+        adminCharges: '500.00',
+        totalRemittance: '4250.00',
+      },
+      banners: [],
+      records: [
+        {
+          sno: 1,
+          employeeCode: 'EMP-101',
+          uan: '100760170824',
+          memberName: 'Yeshwanth',
+          grossWages: '44100.00',
+          epfWages: '15000.00',
+          epsWages: '15000.00',
+          edliWages: '15000.00',
+          employeePf: '1800.00',
+          employerEpf: '550.50',
+          eps: '1249.50',
+          edli: '75.00',
+          employerPf: '1950.00',
+          ncpDays: '0',
+        },
+      ],
+    });
+    expect(html).toContain("EMPLOYEE'S PROVIDENT FUND ORGANISATION");
+    expect(html).toContain('ELECTRONIC CHALLAN CUM RETURN (ECR)');
+    expect(html).toContain('APHYD1358498000');
+    expect(html).toContain('1543417503');
+    expect(html).toContain('AP/HYD/1358124');
+    expect(html).toContain('PMRPY Upfront Benefit Details');
+    expect(html).toContain('ABRY Upfront Benefit Details');
+  });
+
+  it('renders both ESIC Monthly Contribution (Contractor-wise) and ESIC Contribution History HTML', () => {
+    const esicData = {
+      companyName: 'NexziByte Solutions Pvt Ltd',
+      employerEsiCode: '52000526380001099',
+      periodShort: 'Oct-2026',
+      periodCompact: 'Oct2026',
+      runStatus: 'FINALISED',
+      records: [
+        {
+          sno: 1,
+          employeeId: 'e1',
+          employeeCode: 'EMP-201',
+          ipNumber: '5220551299',
+          employeeName: 'Radhakrishna',
+          contractorName: 'Operations',
+          daysWorked: '31',
+          monthlyWages: '17000.00',
+          isDisable: '-',
+          reason: '-',
+          ipContribution: '127.50',
+          employerContribution: '552.50',
+        },
+      ],
+      groups: [
+        {
+          contractorName: 'Operations',
+          records: [
+            {
+              sno: 1,
+              employeeId: 'e1',
+              employeeCode: 'EMP-201',
+              ipNumber: '5220551299',
+              employeeName: 'Radhakrishna',
+              contractorName: 'Operations',
+              daysWorked: '31',
+              monthlyWages: '17000.00',
+              isDisable: '-',
+              reason: '-',
+              ipContribution: '127.50',
+              employerContribution: '552.50',
+            },
+          ],
+          totalMonthlyWages: '17000.00',
+          totalIpContribution: '127.50',
+        },
+      ],
+      totals: {
+        totalIpContribution: '127.50',
+        totalEmployerContribution: '552.50',
+        totalContribution: '680.00',
+        totalGovernmentContribution: '0.00',
+        totalMonthlyWages: '17000.00',
+      },
+    };
+    const contractorHtml = renderEsicContractorHtml(esicData);
+    expect(contractorHtml).toContain('Monthly Contribution Details (Contractor-wise) for the month of Oct-2026');
+    expect(contractorHtml).toContain('Employer Code : 52000526380001099');
+    expect(contractorHtml).toContain('Name : Operations');
+    expect(contractorHtml).toContain('5220551299');
+    expect(contractorHtml).toContain('-- End of Report --');
+
+    const historyHtml = renderEsicHistoryHtml(esicData);
+    expect(historyHtml).toContain("Employees' State Insurance Corporation");
+    expect(historyHtml).toContain('Contribution History Of 52000526380001099 for Oct2026');
+    expect(historyHtml).toContain('Total IP Contribution');
+    expect(historyHtml).toContain('5220551299');
   });
 });
