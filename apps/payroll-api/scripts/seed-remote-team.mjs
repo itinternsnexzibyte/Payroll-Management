@@ -170,13 +170,15 @@ function weekdaysInMonth(year, month) {
   return out;
 }
 
+const toList = (res) => (Array.isArray(res) ? res : (res?.items ?? []));
+
 async function main() {
   console.log(`Connecting to deployed app: ${APP_URL} (API: ${API_BASE})`);
   const { client: admin } = await login(ADMIN_EMAIL, ADMIN_PASSWORD);
   console.log(`Signed in as ${ADMIN_EMAIL}`);
 
   // 1. Departments & Designations
-  const existingDepts = await admin.get('/departments');
+  const existingDepts = toList(await admin.get('/departments'));
   const depts = Object.fromEntries(existingDepts.map((d) => [d.name.toLowerCase(), d.id]));
   for (const name of ['Engineering', 'Sales', 'Operations', 'Finance']) {
     if (!depts[name.toLowerCase()]) {
@@ -185,7 +187,7 @@ async function main() {
     }
   }
 
-  const existingDesigs = await admin.get('/designations');
+  const existingDesigs = toList(await admin.get('/designations'));
   const desigs = Object.fromEntries(existingDesigs.map((d) => [d.name.toLowerCase(), d.id]));
   for (const name of ['Team Lead', 'Software Engineer', 'Sales Executive', 'Operations Associate', 'Accounts Executive']) {
     if (!desigs[name.toLowerCase()]) {
@@ -195,7 +197,7 @@ async function main() {
   }
 
   // 2. Monthly Input Columns
-  const existingInputs = await admin.get('/payroll-input-definitions');
+  const existingInputs = toList(await admin.get('/payroll-input-definitions'));
   const inputKeys = new Set(existingInputs.map((i) => i.key));
   for (const def of [
     { key: 'LOP_DAYS', label: 'Loss of Pay (days)', dataType: 'NUMBER', mandatory: false, minValue: '0', maxValue: '31', sortOrder: 10, active: true },
@@ -208,7 +210,7 @@ async function main() {
   }
 
   // 3. Salary Components (Basic 50%, Special 20%, DA 20%, HRA 30%, Conveyance, Bonus, PT, PF, ESI — no Incentives)
-  const existingComps = await admin.get('/salary-components');
+  const existingComps = toList(await admin.get('/salary-components'));
   const compsByCode = new Map(existingComps.map((c) => [c.code, c]));
   const desiredComps = [
     { code: 'BASIC', name: 'Basic Salary', type: 'EARNING', basis: 'FIXED', sortOrder: 1, active: true, showOnPayslip: true },
@@ -269,7 +271,7 @@ async function main() {
   });
 
   // 5. Leave types
-  const existingLeaveTypes = await admin.get('/leave/types');
+  const existingLeaveTypes = toList(await admin.get('/leave/types'));
   const leaveTypes = Object.fromEntries(existingLeaveTypes.map((t) => [t.code, t.id]));
   for (const lt of [
     { code: 'CL', name: 'Casual Leave', paid: true, annualDays: '12', sortOrder: 1 },
@@ -283,10 +285,9 @@ async function main() {
   }
 
   // 6. Roles & Users
-  const roles = await admin.get('/roles');
+  const roles = toList(await admin.get('/roles'));
   const rolesByCode = Object.fromEntries(roles.map((r) => [r.code, r]));
-  const usersPage = await admin.get('/users?pageSize=200');
-  const usersList = usersPage.items || [];
+  const usersList = toList(await admin.get('/users?pageSize=200'));
 
   const payrollUser = await ensureSeedUser(admin, rolesByCode, usersList, {
     email: PAYROLL_EMAIL,
@@ -379,10 +380,16 @@ async function main() {
     empCodes[s.key] = emp.employeeCode;
 
     // Ensure salary version effective for Sep-Nov 2026
-    const versions = await admin.get(`/employees/${emp.id}/salary`);
-    const hasRecent = versions.some((v) => v.effectiveFrom >= '2026-04-01' && v.effectiveFrom <= '2026-09-01');
+    const versions = toList(await admin.get(`/employees/${emp.id}/salary-history`));
+    const hasRecent = versions.some((v) => v.effectiveFrom <= '2026-09-01' && v.values?.some((val) => val.code === 'BASIC'));
     if (!hasRecent) {
-      const effDate = emp.joiningDate > '2026-04-01' ? emp.joiningDate : '2026-04-01';
+      const latestDate = versions[0]?.effectiveFrom || null;
+      let effDate = emp.joiningDate > '2026-04-01' ? emp.joiningDate : '2026-04-01';
+      if (latestDate && effDate <= latestDate) {
+        const nextDay = new Date(`${latestDate}T00:00:00Z`);
+        nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+        effDate = nextDay.toISOString().slice(0, 10);
+      }
       await admin.post(`/employees/${emp.id}/salary/auto`, {
         monthlyGross: s.monthlyGross,
         effectiveFrom: effDate,
@@ -550,23 +557,26 @@ async function main() {
       color: '#16a34a',
     });
 
-    // Attendance records (batched concurrently per employee for speed over HTTPS)
+    // Attendance records (batched in chunks of 5 to stay gentle on hosted DB pools)
     const weekdays = weekdaysInMonth(m.year, m.month);
     for (const s of teamSpec) {
       const empLeaves = leaveDatesByEmp.get(s.key) || new Set();
-      await Promise.all(
-        weekdays.map((dt) => {
-          const isLeave = empLeaves.has(dt);
-          return admin.req('POST', '/attendance-records', {
-            employeeId: empIds[s.key],
-            attendanceDate: dt,
-            status: isLeave ? 'LEAVE' : 'PRESENT',
-            loginTime: isLeave ? null : '09:15',
-            logoutTime: isLeave ? null : '18:15',
-            workingMinutes: isLeave ? 0 : 540,
-          });
-        }),
-      );
+      for (let i = 0; i < weekdays.length; i += 5) {
+        const chunk = weekdays.slice(i, i + 5);
+        await Promise.all(
+          chunk.map((dt) => {
+            const isLeave = empLeaves.has(dt);
+            return admin.req('POST', '/attendance-records', {
+              employeeId: empIds[s.key],
+              attendanceDate: dt,
+              status: isLeave ? 'LEAVE' : 'PRESENT',
+              loginTime: isLeave ? null : '09:15',
+              logoutTime: isLeave ? null : '18:15',
+              workingMinutes: isLeave ? 0 : 540,
+            });
+          }),
+        );
+      }
     }
 
     // Create or reuse payroll run
