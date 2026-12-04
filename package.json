@@ -17,6 +17,7 @@
     "db:migrate": "npm run db:migrate -w @nexzi/payroll-api",
     "db:seed": "npm run db:seed -w @nexzi/payroll-api",
     "db:seed:team": "npm run db:seed:team -w @nexzi/payroll-api",
+    "db:seed:remote": "node apps/payroll-api/scripts/seed-remote-team.mjs",
     "dev:api": "npm run dev -w @nexzi/payroll-api",
     "dev:web": "npm run dev -w @nexzi/payroll-web",
     "start": "npm run start -w @nexzi/payroll-web",
