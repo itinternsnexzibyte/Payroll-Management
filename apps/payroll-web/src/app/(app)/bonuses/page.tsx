@@ -24,9 +24,9 @@ export default function BonusesPage() {
   return (
     <RequirePermission permission={['bonuses.manage', 'payroll.approve']}>
       <PageHeader
-        title="Bonuses & incentives"
-        description="Agreed bonus and incentive amounts for each payroll month. Someone other than the proposer approves them; approved amounts fill the mapped payroll inputs. Incentive formulas follow the client's rules and are not calculated here."
-        breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Bonuses & incentives' }]}
+        title="Bonuses"
+        description="Agreed bonus amounts for each payroll month. Someone other than the proposer approves them; approved amounts fill the mapped payroll inputs."
+        breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Bonuses' }]}
       />
       <Workspace />
     </RequirePermission>
@@ -120,7 +120,7 @@ function ProposeDialog({ year, month, onClose, onSaved }: { year: number; month:
   });
   const valid = f.employeeId && /^\d+(\.\d{1,2})?$/.test(f.amount.trim()) && Number(f.amount) > 0 && f.reason.trim().length >= 3;
   return (
-    <Dialog open onClose={onClose} title="Propose a bonus or incentive" footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={m.isPending} disabled={!valid} onClick={() => m.mutate()}>Propose</Button></>}>
+    <Dialog open onClose={onClose} title="Propose a bonus" footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={m.isPending} disabled={!valid} onClick={() => m.mutate()}>Propose</Button></>}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Employee" htmlFor="bn-emp" required className="sm:col-span-2">
           <Select id="bn-emp" value={f.employeeId} onChange={(e) => setF({ ...f, employeeId: e.target.value })}>
@@ -131,7 +131,6 @@ function ProposeDialog({ year, month, onClose, onSaved }: { year: number; month:
         <Field label="Type" htmlFor="bn-kind">
           <Select id="bn-kind" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
             <option value="BONUS">Bonus</option>
-            <option value="INCENTIVE">Incentive</option>
           </Select>
         </Field>
         <Field label="Payroll month" htmlFor="bn-month">

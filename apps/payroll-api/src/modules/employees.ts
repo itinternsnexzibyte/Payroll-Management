@@ -324,6 +324,14 @@ export function registerEmployeeRoutes(r: ApiRegistry) {
     handler: async ({ body, user, ip }) => {
       const dup = await prisma.employee.findFirst({ where: { employeeCode: { equals: body.employeeCode, mode: 'insensitive' } } });
       if (dup) throw new AppError('CONFLICT', `Employee ID "${body.employeeCode}" already exists.`, { fields: [{ path: 'employeeCode', message: 'This Employee ID is already used.' }] });
+      if (body.esiNumber) {
+        const esiDup = await prisma.employee.findFirst({ where: { esiNumber: { equals: body.esiNumber, mode: 'insensitive' } }, select: { employeeCode: true, fullName: true } });
+        if (esiDup) {
+          throw new AppError('CONFLICT', `ESI Number "${body.esiNumber}" is already assigned to ${esiDup.fullName} (${esiDup.employeeCode}). Each employee must have a unique ESI number.`, {
+            fields: [{ path: 'esiNumber', message: `Already assigned to ${esiDup.employeeCode}.` }],
+          });
+        }
+      }
       await assertValidManager(null, body.managerId);
       const created = await prisma.employee.create({ data: { ...body, createdById: user.id, updatedById: user.id }, include: employeeInclude });
       const out = serializeEmployee(created);
@@ -363,6 +371,17 @@ export function registerEmployeeRoutes(r: ApiRegistry) {
         if (used) throw new AppError('INVALID_STATE', 'The Employee ID cannot be changed after the employee has been included in payroll.', { fields: [{ path: 'employeeCode', message: 'Locked (used in payroll).' }] });
         const dup = await prisma.employee.findFirst({ where: { employeeCode: { equals: body.employeeCode, mode: 'insensitive' }, id: { not: existing.id } } });
         if (dup) throw new AppError('CONFLICT', `Employee ID "${body.employeeCode}" already exists.`, { fields: [{ path: 'employeeCode', message: 'This Employee ID is already used.' }] });
+      }
+      if (body.esiNumber) {
+        const esiDup = await prisma.employee.findFirst({
+          where: { esiNumber: { equals: body.esiNumber, mode: 'insensitive' }, id: { not: existing.id } },
+          select: { employeeCode: true, fullName: true },
+        });
+        if (esiDup) {
+          throw new AppError('CONFLICT', `ESI Number "${body.esiNumber}" is already assigned to ${esiDup.fullName} (${esiDup.employeeCode}). Each employee must have a unique ESI number.`, {
+            fields: [{ path: 'esiNumber', message: `Already assigned to ${esiDup.employeeCode}.` }],
+          });
+        }
       }
       await assertValidManager(existing.id, body.managerId);
       const updated = await prisma.employee.update({ where: { id: params.id }, data: { ...body, exitDate: body.exitDate ?? null, updatedById: user.id }, include: employeeInclude });

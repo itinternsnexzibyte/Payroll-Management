@@ -102,6 +102,9 @@ function RunWorkspace() {
       qc.invalidateQueries({ queryKey: ['runs'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
       qc.invalidateQueries({ queryKey: ['notifications'] });
+      qc.invalidateQueries({ queryKey: ['paysheet-summary'] });
+      qc.invalidateQueries({ queryKey: ['report'] });
+      qc.invalidateQueries({ queryKey: ['epfo'] });
       if (action === 'calculate') {
         const fresh = res.alerts?.enabled ? res.alerts.opened + res.alerts.reopened : 0;
         toast.success(`Calculated: ${res.ok} OK, ${res.warning} with warnings, ${res.error} with errors.${fresh ? ` ${fresh} new payroll alert(s) to review.` : ''}`);
@@ -227,7 +230,7 @@ function RunWorkspace() {
         ]}
       />
       <Card padded={false}>
-        {tab === 'inputs' && <InputGrid runId={run.id} editable={has('editInputs')} onSaved={() => q.refetch()} />}
+        {tab === 'inputs' && <InputGrid runId={run.id} editable={has('editInputs')} canCalculate={has('calculate')} onSaved={() => q.refetch()} onCalculated={() => setTab('results')} />}
         {tab === 'results' && <Results run={run} />}
         {tab === 'exceptions' && <Exceptions run={run} />}
         {tab === 'alerts' && <RunAlerts runId={run.id} canRescan={can('payroll.calculate') || can('payroll.approve')} />}

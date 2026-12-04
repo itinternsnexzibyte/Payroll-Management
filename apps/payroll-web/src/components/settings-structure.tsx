@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2, Upload } from 'lucide-react';
-import { Alert, Button, Card, Checkbox, Field, Input, Select, Spinner, Textarea, errorMessage, get, put, useToast } from '@nexzi/ui';
+import { Alert, Button, Card, Checkbox, Field, Input, Select, Spinner, Textarea, errorMessage, get, post, put, useToast } from '@nexzi/ui';
 import { useComponents } from '@/lib/hooks';
 import type { Branding, SalaryTemplate, Settings, TemplateMethod } from '@/lib/types';
 
@@ -24,6 +24,7 @@ export function StructureForm() {
   const [proration, setProration] = useState(true);
   const [gratuity, setGratuity] = useState<Settings['gratuity'] | null>(null);
   const [saving, setSaving] = useState(false);
+  const [applyingStandard, setApplyingStandard] = useState(false);
   useEffect(() => {
     if (q.data) {
       setT(q.data.salaryTemplate);
@@ -32,9 +33,29 @@ export function StructureForm() {
     }
   }, [q.data]);
   if (q.isLoading || !t || !gratuity) return <Spinner />;
-  const active = (comps.data?.items ?? []).filter((c) => c.active && c.basis !== 'INPUT' && c.basis !== 'FORMULA');
-  const earnings = (comps.data?.items ?? []).filter((c) => c.active && c.type === 'EARNING');
+  const isIncentive = (c: { code: string; name: string; type: string }) =>
+    c.type === 'EARNING' && (/^INCENTIVES?(_|$)/i.test(c.code) || /^incentives?$/i.test(c.name.trim()));
+  const active = (comps.data?.items ?? []).filter((c) => c.active && c.basis !== 'INPUT' && c.basis !== 'FORMULA' && !isIncentive(c));
+  const earnings = (comps.data?.items ?? []).filter((c) => c.active && c.type === 'EARNING' && !isIncentive(c));
   const setLine = (i: number, patch: Partial<SalaryTemplate['lines'][number]>) => setT({ ...t, lines: t.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) });
+
+  const applyStandardStructure = async () => {
+    setApplyingStandard(true);
+    try {
+      const res = await post<{ template: SalaryTemplate; problems: string[] }>('/salary-template/standard-setup');
+      setT(res.template);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['settings'] }),
+        qc.invalidateQueries({ queryKey: ['salary-template'] }),
+        qc.invalidateQueries({ queryKey: ['salary-components'] }),
+      ]);
+      toast.success('Standard earnings structure applied (Basic 50%, Special Allowance 20%, DA 20%, HRA 30%, Conveyance retained, Incentives excluded).');
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setApplyingStandard(false);
+    }
+  };
 
   const save = async () => {
     setSaving(true);
@@ -113,7 +134,10 @@ export function StructureForm() {
           <Button variant="secondary" size="sm" icon={<Plus className="h-4 w-4" />} disabled={!active.length} onClick={() => setT({ ...t, lines: [...t.lines, { code: active[0]?.code ?? '', method: 'AMOUNT', value: 0 }] })}>
             Add line
           </Button>
-          <span className="text-xs text-muted">Example: Basic 50% of gross · HRA 40% of Basic · Professional tax ₹200 · Special allowance = balance.</span>
+          <Button variant="secondary" size="sm" loading={applyingStandard} onClick={applyStandardStructure}>
+            Apply standard earnings structure
+          </Button>
+          <span className="text-xs text-muted">Standard: Basic 50% (auto) · Special Allowance 20% · DA 20% · HRA 30% · Conveyance retained · Incentives excluded · PT ₹200.</span>
         </div>
         {tq.data && tq.data.problems.length > 0 && (
           <Alert tone="warning" className="mt-4" title="Saved template has problems">
@@ -258,6 +282,7 @@ export function BrandingForm() {
               </div>
               <div className="mt-2 font-semibold uppercase">{b.companyName || q.data?.payslipCompanyName}</div>
               {b.address && <div className="whitespace-pre-line uppercase text-muted">{b.address}</div>}
+              {b.employerPfNumber && <div className="mt-1 uppercase text-muted">PF Establishment No: {b.employerPfNumber}</div>}
             </div>
             <img src={b.logoDataUrl ?? '/brand/nexzibyte-logo.png'} alt="Company logo" className="max-h-10 max-w-[120px] object-contain" />
           </div>

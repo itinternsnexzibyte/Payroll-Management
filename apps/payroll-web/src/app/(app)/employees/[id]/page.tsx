@@ -110,6 +110,10 @@ function EmployeeProfile() {
                 { label: 'Designation', value: e.designation?.name },
                 { label: 'Joining date', value: formatDate(e.joiningDate) },
                 { label: 'Exit date', value: formatDate(e.exitDate) },
+                { label: 'PAN', value: e.panNumber ?? '—' },
+                { label: 'UAN', value: e.uanNumber ?? '—' },
+                { label: 'PF number', value: e.pfNumber ?? '—' },
+                { label: 'ESI number', value: e.esiNumber ?? '—' },
               ]}
             />
           )}

@@ -1,13 +1,14 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, Alert, Button, Dialog, Field, Input, Select, Textarea, errorMessage, formatMoney, post, todayIso, useToast } from '@nexzi/ui';
 import type { SalaryVersion, TemplatePreview } from '@/lib/types';
 
 /**
- * Creates a new salary version (never edits an existing one). Salaries are not typed component by
- * component: the monthly gross (or annual CTC) is split by the salary structure template.
+ * Creates a new salary version (never edits an existing one). Basic defaults to 50% of the salary
+ * base (automated); percentage allowances (Special Allowance, DA, HRA, etc.) allow manual
+ * percentage entry with immediate automatic recalculation of amounts and gross earnings.
  */
 export function SalaryVersionDialog({ open, onClose, employeeId, current }: { open: boolean; onClose: () => void; employeeId: string; current: SalaryVersion | null }) {
   const qc = useQueryClient();
@@ -16,6 +17,8 @@ export function SalaryVersionDialog({ open, onClose, employeeId, current }: { op
   const [reason, setReason] = useState('');
   const [basis, setBasis] = useState<'monthly' | 'annual'>('monthly');
   const [amount, setAmount] = useState('');
+  const [pctInputs, setPctInputs] = useState<Record<string, string>>({});
+  const [amtInputs, setAmtInputs] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<TemplatePreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -28,32 +31,87 @@ export function SalaryVersionDialog({ open, onClose, employeeId, current }: { op
     setErrors({});
     setBasis('monthly');
     setAmount(current?.monthlyGross ? String(Number(current.monthlyGross)) : '');
+    const initialPcts: Record<string, string> = {};
+    const initialAmts: Record<string, string> = {};
+    for (const v of current?.values ?? []) {
+      if (v.basis === 'PERCENTAGE' && v.type === 'EARNING') initialPcts[v.code] = String(Number(v.value));
+      else if (v.basis === 'FIXED' && v.type === 'EARNING' && /CONV/i.test(v.code)) initialAmts[v.code] = String(Number(v.value));
+    }
+    setPctInputs(initialPcts);
+    setAmtInputs(initialAmts);
   }, [open, current]);
 
   const value = Number(amount);
-  const body = basis === 'monthly' ? { monthlyGross: value } : { annualCtc: value };
+
+  const parsedOverrides = useMemo(() => {
+    const percentages: Record<string, number> = {};
+    const amounts: Record<string, number> = {};
+    let invalid = false;
+    for (const [code, raw] of Object.entries(pctInputs)) {
+      if (raw.trim() === '') continue;
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n < 0 || n > 100) {
+        invalid = true;
+      } else {
+        percentages[code] = n;
+      }
+    }
+    for (const [code, raw] of Object.entries(amtInputs)) {
+      if (raw.trim() === '') continue;
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n < 0) {
+        invalid = true;
+      } else {
+        amounts[code] = n;
+      }
+    }
+    return {
+      invalid,
+      overrides:
+        Object.keys(percentages).length || Object.keys(amounts).length
+          ? {
+              ...(Object.keys(percentages).length ? { percentages } : {}),
+              ...(Object.keys(amounts).length ? { amounts } : {}),
+            }
+          : undefined,
+    };
+  }, [pctInputs, amtInputs]);
+
+  const body = {
+    ...(basis === 'monthly' ? { monthlyGross: value } : { annualCtc: value }),
+    ...(parsedOverrides.overrides ? { overrides: parsedOverrides.overrides } : {}),
+  };
+
   useEffect(() => {
     if (!open || !(value > 0)) {
       setPreview(null);
       setPreviewError(null);
       return;
     }
+    if (parsedOverrides.invalid) {
+      setPreviewError('Percentages must be between 0 and 100, and amounts cannot be negative.');
+      return;
+    }
     const t = setTimeout(() => {
-      post<TemplatePreview>('/salary-template/preview', basis === 'monthly' ? { monthlyGross: value } : { annualCtc: value })
+      post<TemplatePreview>('/salary-template/preview', {
+        ...(basis === 'monthly' ? { monthlyGross: value } : { annualCtc: value }),
+        ...(parsedOverrides.overrides ? { overrides: parsedOverrides.overrides } : {}),
+      })
         .then((p) => {
           setPreview(p);
           setPreviewError(null);
         })
         .catch((e) => setPreviewError(errorMessage(e)));
-    }, 300);
+    }, 180);
     return () => clearTimeout(t);
-  }, [open, value, basis]);
+  }, [open, value, basis, parsedOverrides]);
 
   const save = async () => {
     const e: Record<string, string> = {};
     if (!effectiveFrom) e.effectiveFrom = 'Choose the effective date.';
     if (reason.trim().length < 3) e.changeReason = 'Describe the reason for this change.';
-    if (!(value > 0)) e.amount = 'Enter the salary.';
+    if (!(value > 0)) e.amount = 'Enter the salary base.';
+    if (parsedOverrides.invalid) e.overrides = 'Enter valid percentages (0–100) and non-negative amounts.';
     setErrors(e);
     if (Object.keys(e).length) return;
     setSaving(true);
@@ -82,7 +140,7 @@ export function SalaryVersionDialog({ open, onClose, employeeId, current }: { op
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={save} loading={saving} disabled={problems.length > 0}>
+          <Button onClick={save} loading={saving} disabled={problems.length > 0 || parsedOverrides.invalid}>
             Generate version
           </Button>
         </>
@@ -90,21 +148,21 @@ export function SalaryVersionDialog({ open, onClose, employeeId, current }: { op
     >
       <div className="space-y-4">
         <Alert tone="info">
-          Enter the salary once: every component is calculated from the{' '}
+          Basic Salary defaults to 50% of the salary base (automated). You can manually adjust percentages for allowances (Special Allowance, DA, HRA) below — amounts and gross earnings recalculate automatically from the{' '}
           <Link href="/settings" className="font-medium underline">
             salary structure template
           </Link>
-          . The version takes effect from the chosen date; the current one is closed the day before and stays in history.
+          .
         </Alert>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Salary entered as" htmlFor="basis">
+          <Field label="Salary base entered as" htmlFor="basis">
             <Select id="basis" value={basis} onChange={(e) => setBasis(e.target.value as 'monthly' | 'annual')}>
-              <option value="monthly">Monthly gross</option>
+              <option value="monthly">Monthly salary base</option>
               <option value="annual">Annual CTC (÷ 12)</option>
             </Select>
           </Field>
-          <Field label={basis === 'monthly' ? 'Monthly gross (₹)' : 'Annual CTC (₹)'} htmlFor="amount" required error={errors.amount ?? errors.monthlyGross}>
-            <Input id="amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} invalid={!!(errors.amount ?? errors.monthlyGross)} placeholder={basis === 'monthly' ? 'e.g. 125000' : 'e.g. 1500000'} />
+          <Field label={basis === 'monthly' ? 'Monthly salary base (₹)' : 'Annual CTC (₹)'} htmlFor="amount" required error={errors.amount ?? errors.monthlyGross}>
+            <Input id="amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} invalid={!!(errors.amount ?? errors.monthlyGross)} placeholder={basis === 'monthly' ? 'e.g. 50000' : 'e.g. 600000'} />
           </Field>
           <Field label="Effective from" htmlFor="eff" required error={errors.effectiveFrom}>
             <Input id="eff" type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} invalid={!!errors.effectiveFrom} />
@@ -129,23 +187,62 @@ export function SalaryVersionDialog({ open, onClose, employeeId, current }: { op
               <thead className="bg-mist/35 text-left text-xs uppercase tracking-wide text-primary">
                 <tr>
                   <th className="px-3 py-2">Component</th>
-                  <th className="px-3 py-2">Rule</th>
+                  <th className="px-3 py-2">Percentage / Rule</th>
                   <th className="px-3 py-2 text-right">Monthly amount</th>
                 </tr>
               </thead>
               <tbody>
-                {preview.lines.map((l) => (
-                  <tr key={l.code} className="border-t border-line">
-                    <td className="px-3 py-2">
-                      <span className="font-medium text-ink">{l.name}</span>
-                      <span className="block text-xs text-muted">
-                        {l.code} · {l.type === 'EARNING' ? 'Earning' : 'Deduction'}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2 text-muted">{RULE[l.method](l.value)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{formatMoney(l.amount)}</td>
-                  </tr>
-                ))}
+                {preview.lines.map((l) => {
+                  const pctText = pctInputs[l.code] ?? l.percentage ?? '';
+                  const amtText = amtInputs[l.code] ?? l.value;
+                  const isEditableConveyance = l.type === 'EARNING' && l.method === 'AMOUNT';
+                  return (
+                    <tr key={l.code} className="border-t border-line">
+                      <td className="px-3 py-2">
+                        <span className="font-medium text-ink">{l.name}</span>
+                        <span className="block text-xs text-muted">
+                          {l.code} · {l.type === 'EARNING' ? 'Earning' : 'Deduction'}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 text-muted">
+                        {l.editablePercentage ? (
+                          <div className="flex items-center gap-2">
+                            <Input
+                              aria-label={`${l.name} percentage`}
+                              inputMode="decimal"
+                              className="h-8 w-20 text-right tabular-nums"
+                              value={pctText}
+                              onChange={(e) => setPctInputs((prev) => ({ ...prev, [l.code]: e.target.value.replace(/[^\d.]/g, '') }))}
+                            />
+                            <span className="text-xs text-muted">
+                              % {l.percentOfCode ? `of ${l.percentOfCode}` : 'of salary base'}
+                            </span>
+                          </div>
+                        ) : isEditableConveyance ? (
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs text-muted">₹</span>
+                            <Input
+                              aria-label={`${l.name} amount`}
+                              inputMode="decimal"
+                              className="h-8 w-24 text-right tabular-nums"
+                              value={amtText}
+                              onChange={(e) => setAmtInputs((prev) => ({ ...prev, [l.code]: e.target.value.replace(/[^\d.]/g, '') }))}
+                            />
+                          </div>
+                        ) : (
+                          RULE[l.method](l.percentage ?? l.value, l.percentOfCode)
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-right font-medium tabular-nums">{formatMoney(l.amount)}</td>
+                    </tr>
+                  );
+                })}
+                <tr className="border-t border-line bg-mist/20 font-semibold">
+                  <td className="px-3 py-2" colSpan={2}>
+                    Gross Earnings
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums">{formatMoney(preview.earnings)}</td>
+                </tr>
                 <tr className="border-t border-line bg-surface font-semibold">
                   <td className="px-3 py-2" colSpan={2}>
                     Gross {formatMoney(preview.earnings)} − fixed deductions {formatMoney(preview.deductions)}
@@ -154,7 +251,7 @@ export function SalaryVersionDialog({ open, onClose, employeeId, current }: { op
                 </tr>
               </tbody>
             </table>
-            <p className="border-t border-line px-3 py-2 text-xs text-muted">PF / ESI, TDS, loss of pay and monthly inputs are applied when payroll is calculated.</p>
+            <p className="border-t border-line px-3 py-2 text-xs text-muted">PF, ESI, PT, Salary Advance, and Loss of Pay are applied by the centralized calculation engine when payroll runs.</p>
           </div>
         )}
       </div>
@@ -162,9 +259,9 @@ export function SalaryVersionDialog({ open, onClose, employeeId, current }: { op
   );
 }
 
-const RULE: Record<TemplatePreview['lines'][number]['method'], (v: string) => string> = {
-  PERCENT_OF_GROSS: () => 'Share of gross',
+const RULE: Record<TemplatePreview['lines'][number]['method'], (v: string, base: string | null) => string> = {
+  PERCENT_OF_GROSS: (v) => `${Number(v)}% of salary base (auto)`,
   AMOUNT: () => 'Fixed amount',
-  RATE: (v) => `${Number(v)}% of its base`,
+  RATE: (v, base) => `${Number(v)}% of ${base ?? 'base'}`,
   BALANCE: () => 'Balance of gross',
 };

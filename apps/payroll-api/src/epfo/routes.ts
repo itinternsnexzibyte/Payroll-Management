@@ -1,15 +1,17 @@
-
 import { z } from 'zod';
 import {
   AppError,
   Dec,
   idParam,
+  money,
   notFound,
+  roundTo,
   type ApiRegistry,
 } from '@nexzi/server-core';
 
 import { prisma, Prisma } from '../db';
 import { getSettings } from '../settings';
+import { computePfBreakdown } from '../statutory/rules';
 import { sendReport } from '../output/report-export';
 import type { ReportData } from '../output/templates';
 
@@ -21,67 +23,52 @@ function jsonText(value: unknown): string | null {
   return null;
 }
 
-type PfRules = {
-  epsRatePercent?: number | null;
-  epsWageCeiling?: number | null;
-  edliRatePercent?: number | null;
-  edliWageCeiling?: number | null;
-  adminRatePercent?: number | null;
-  adminMinimumAmount?: number | null;
-};
+const r2 = (d: Dec) => roundTo(d, 2, 'HALF_UP');
 
-/**
- * Splits the employer PF contribution into EPF and EPS, and adds EDLI. The configured employer
- * rate is treated as the EPF + EPS total; EDLI is shown separately (it is not taken out of it).
- * Rates and wage ceilings come from Statutory settings. Missing values are reported, not guessed.
- */
-function employerBreakdown(epfWages: string | null, employerPf: string | null, rules: PfRules) {
-  const notes: string[] = [];
-  if (rules.epsRatePercent == null || rules.epsWageCeiling == null) notes.push('EPS rate or wage ceiling is not set in Statutory settings.');
-  if (rules.edliRatePercent == null || rules.edliWageCeiling == null) notes.push('EDLI rate or wage ceiling is not set in Statutory settings.');
-  if (epfWages === null || employerPf === null || notes.length) return { eps: null, employerEpf: null, edli: null, notes };
-  const wages = new Dec(epfWages);
-  const eps = Dec.min(wages, new Dec(String(rules.epsWageCeiling))).mul(new Dec(String(rules.epsRatePercent))).div(100);
-  const edli = Dec.min(wages, new Dec(String(rules.edliWageCeiling))).mul(new Dec(String(rules.edliRatePercent))).div(100);
-  return { eps: eps.toFixed(2), employerEpf: new Dec(employerPf).sub(eps).toFixed(2), edli: edli.toFixed(2), notes };
-}
-
-async function buildEpfoPreview(runId: string) {
+export async function buildEpfoPreview(runId: string) {
   const run = await prisma.payrollRun.findUnique({
     where: { id: runId },
   });
 
   if (!run) throw notFound('Payroll run');
 
-  if (run.status !== 'FINALISED') {
+  if (run.status === 'DRAFT') {
     throw new AppError(
       'INVALID_STATE',
-      'EPFO ECR preview is available only for finalised payroll runs.',
+      'Calculate the payroll run before previewing the EPFO ECR Challan.',
     );
   }
 
-  const members = await prisma.payrollRunEmployee.findMany({
-    where: { payrollRunId: run.id },
-    include: {
-      employee: {
-        select: {
-          id: true,
-          fullName: true,
-          uanNumber: true,
-          pfNumber: true,
-          joiningDate: true,
-          exitDate: true,
+  const [members, lines, settings] = await Promise.all([
+    prisma.payrollRunEmployee.findMany({
+      where: { payrollRunId: run.id },
+      include: {
+        employee: {
+          select: {
+            id: true,
+            fullName: true,
+            uanNumber: true,
+            pfNumber: true,
+            esiNumber: true,
+            joiningDate: true,
+            exitDate: true,
+          },
         },
       },
-    },
-    orderBy: { employeeCode: 'asc' },
-  });
+      orderBy: { employeeCode: 'asc' },
+    }),
+    prisma.payrollLine.findMany({
+      where: { payrollRunId: run.id },
+    }),
+    getSettings(),
+  ]);
 
-  const lines = await prisma.payrollLine.findMany({
-    where: { payrollRunId: run.id },
-  });
+  const pfRules = settings.statutory.pf;
+  const esiRules = settings.statutory.esi;
+  const wageBand = settings.statutory.wageBand;
+  const employerPfNumber = settings.branding.employerPfNumber ?? null;
 
-  const pfRules = (await getSettings()).statutory.pf;
+  let rateMismatchDetected = false;
 
   const records = members.map((member) => {
     const warnings: string[] = [];
@@ -113,12 +100,26 @@ async function buildEpfoPreview(runId: string) {
         : {};
 
     const uan = member.employee.uanNumber;
-    const grossWages = member.gross?.toString() ?? null;
+    const grossWages = member.gross !== null ? money(new Dec(member.gross.toString())) : null;
     const epfWages = jsonText(detail.pfWages);
-    const employeePf = pfLine?.amount.toString() ?? null;
+    const employeePf = pfLine ? money(new Dec(pfLine.amount.toString())) : null;
     const employerPf = jsonText(detail.employerContribution);
+    const storedRate = jsonText(detail.employerRatePercent);
+    const isPfApplicable = epfWages !== null && new Dec(epfWages).gt(0);
 
-    if (!uan) {
+    if (
+      isPfApplicable &&
+      storedRate !== null &&
+      pfRules.employerRatePercent !== null &&
+      !new Dec(storedRate).eq(new Dec(String(pfRules.employerRatePercent)))
+    ) {
+      rateMismatchDetected = true;
+      warnings.push(
+        `Calculated at ${storedRate}% employer PF; current statutory setting is ${pfRules.employerRatePercent}%. Recalculate open payroll runs to update.`,
+      );
+    }
+
+    if (isPfApplicable && !uan) {
       warnings.push('Employee UAN is missing.');
     }
 
@@ -145,20 +146,29 @@ async function buildEpfoPreview(runId: string) {
       warnings.push('Payroll employee result is incomplete.');
     }
 
-    warnings.push(
-      'Confirm employee name against the name registered with UAN.',
-    );
+    if (isPfApplicable) {
+      warnings.push(
+        'Confirm employee name against the name registered with UAN.',
+      );
+    }
+
+    const breakdown = computePfBreakdown(epfWages, employerPf, pfRules);
 
     return {
       employeeId: member.employeeId,
       employeeCode: member.employeeCode,
       uan,
+      pfNumber: member.employee.pfNumber,
+      esiNumber: member.employee.esiNumber,
       memberName: member.employee.fullName,
+      pfApplicable: isPfApplicable,
       grossWages,
-      epfWages,
+      epfWages: epfWages !== null ? money(new Dec(epfWages)) : null,
+      epsWages: breakdown.epsWages,
+      edliWages: breakdown.edliWages,
       employeePfContribution: employeePf,
-      employerPfContribution: employerPf,
-      contributionBreakdown: employerBreakdown(epfWages, employerPf, pfRules),
+      employerPfContribution: employerPf !== null ? money(new Dec(employerPf)) : null,
+      contributionBreakdown: breakdown,
       warnings,
       readyForGeneration: false,
     };
@@ -169,17 +179,55 @@ async function buildEpfoPreview(runId: string) {
     0,
   );
 
-  // Admin charges are paid per establishment on total EPF wages, so they are shown once for the run.
-  const adminCharges =
+  const sumField = (getVal: (r: (typeof records)[number]) => string | null) =>
+    r2(
+      records.reduce(
+        (acc, r) => {
+          const v = getVal(r);
+          return v !== null ? acc.add(new Dec(v)) : acc;
+        },
+        new Dec(0),
+      ),
+    );
+
+  const totalGrossWages = sumField((r) => r.grossWages);
+  const totalEpfWages = sumField((r) => r.epfWages);
+  const totalEpsWages = sumField((r) => r.epsWages);
+  const totalEdliWages = sumField((r) => r.edliWages);
+  const totalEmployeePf = sumField((r) => r.employeePfContribution);
+  const totalEmployerPf = sumField((r) => r.employerPfContribution);
+
+  const hasBreakdown = records.every((r) => r.contributionBreakdown.eps !== null);
+  const totalEps = hasBreakdown ? sumField((r) => r.contributionBreakdown.eps) : null;
+  const totalEmployerEpf = hasBreakdown ? sumField((r) => r.contributionBreakdown.employerEpf) : null;
+  const totalEdli = hasBreakdown ? sumField((r) => r.contributionBreakdown.edli) : null;
+
+  // Admin charges (A/c 2) apply per establishment on total EPF wages with statutory minimum ₹500 when total EPF wages > 0.
+  const adminMinimum = new Dec(String(pfRules.adminMinimumAmount ?? 500));
+  const adminChargesDec =
     pfRules.adminRatePercent == null
       ? null
-      : Dec.max(
-          records
-            .reduce((total, record) => total.add(new Dec(record.epfWages ?? '0')), new Dec(0))
-            .mul(new Dec(String(pfRules.adminRatePercent)))
-            .div(100),
-          new Dec(String(pfRules.adminMinimumAmount ?? 500)),
-        ).toFixed(2);
+      : totalEpfWages.gt(0)
+        ? Dec.max(
+            r2(totalEpfWages.mul(new Dec(String(pfRules.adminRatePercent))).div(100)),
+            adminMinimum,
+          )
+        : new Dec(0);
+  const adminCharges = adminChargesDec !== null ? adminChargesDec.toFixed(2) : null;
+
+  // Total EPFO challan remittance: Employee PF (A/c 1) + Employer EPF (A/c 1) + EPS (A/c 10) + EDLI (A/c 21) + Admin (A/c 2)
+  const totalRemittance =
+    totalEmployerEpf !== null && totalEps !== null && totalEdli !== null
+      ? r2(
+          totalEmployeePf
+            .add(totalEmployerEpf)
+            .add(totalEps)
+            .add(totalEdli)
+            .add(adminChargesDec ?? new Dec(0)),
+        ).toFixed(2)
+      : r2(totalEmployeePf.add(totalEmployerPf)).toFixed(2);
+
+  const pfEligibleCount = records.filter((r) => r.pfApplicable).length;
 
   return {
     payrollRun: {
@@ -188,27 +236,58 @@ async function buildEpfoPreview(runId: string) {
       month: run.month,
       status: run.status,
     },
+    employerPfNumber,
+    pfSettings: {
+      employeeRatePercent: pfRules.employeeRatePercent,
+      employerRatePercent: pfRules.employerRatePercent,
+      wageCeiling: pfRules.wageCeiling,
+      capAtCeiling: pfRules.capAtCeiling,
+      epsRatePercent: pfRules.epsRatePercent ?? null,
+      epsWageCeiling: pfRules.epsWageCeiling ?? null,
+      edliRatePercent: pfRules.edliRatePercent ?? null,
+      edliWageCeiling: pfRules.edliWageCeiling ?? null,
+      adminRatePercent: pfRules.adminRatePercent ?? null,
+      adminMinimumAmount: pfRules.adminMinimumAmount ?? 500,
+    },
+    esiThreshold: wageBand.enabled ? wageBand.threshold : esiRules.eligibilityLimit,
     recordCount: records.length,
+    pfEligibleCount,
     adminCharges,
+    rateMismatchDetected,
+    totals: {
+      grossWages: totalGrossWages.toFixed(2),
+      epfWages: totalEpfWages.toFixed(2),
+      epsWages: totalEpsWages.toFixed(2),
+      edliWages: totalEdliWages.toFixed(2),
+      employeePf: totalEmployeePf.toFixed(2),
+      employerPf: totalEmployerPf.toFixed(2),
+      employerEpf: totalEmployerEpf !== null ? totalEmployerEpf.toFixed(2) : null,
+      eps: totalEps !== null ? totalEps.toFixed(2) : null,
+      edli: totalEdli !== null ? totalEdli.toFixed(2) : null,
+      adminCharges,
+      totalRemittance,
+    },
     warningCount,
     readyForGeneration: false,
     message:
-      'Preview only. Complete and verify all statutory ECR mappings before generating the official file.',
+      run.status !== 'FINALISED'
+        ? `Payroll status is ${run.status.replace('_', ' ')} — finalise the run once verified before EPFO filing.`
+        : 'Preview matches internal payroll calculations. Verify UAN details before uploading to the EPFO portal.',
     records,
   };
 }
 
 export function registerEpfoRoutes(r: ApiRegistry) {
-  // List finalised payroll runs available for EPFO ECR.
+  // List calculated/finalised payroll runs available for EPFO ECR.
   r.add({
     method: 'get',
     path: '/epfo/payroll-runs',
     tag: 'EPFO',
-    summary: 'List finalised payroll runs available for EPFO ECR',
+    summary: 'List calculated and finalised payroll runs available for EPFO ECR',
     permission: 'epfo.view',
     handler: async () => {
       return prisma.payrollRun.findMany({
-        where: { status: 'FINALISED' },
+        where: { status: { not: 'DRAFT' } },
         select: {
           id: true,
           year: true,
@@ -255,16 +334,19 @@ export function registerEpfoRoutes(r: ApiRegistry) {
       ).padStart(2, '0')}`;
 
       const breakdownNotes = [...new Set(preview.records.flatMap((record) => record.contributionBreakdown.notes))];
+      const pfEstLabel = preview.employerPfNumber ? ` | Company PF No: ${preview.employerPfNumber}` : '';
 
       const report: ReportData = {
-        title: 'EPFO ECR Preview',
-        subtitle: `Payroll period: ${period} | Employees: ${preview.recordCount} | Warnings: ${preview.warningCount}`,
+        title: 'EPFO ECR Challan Preview',
+        subtitle: `Payroll period: ${period}${pfEstLabel} | Employees: ${preview.recordCount} (PF eligible: ${preview.pfEligibleCount}) | Warnings: ${preview.warningCount}`,
         banners: [
-          'PREVIEW — NOT AN OFFICIAL EPFO FILING',
-          'Only currently available payroll fields are included.',
+          ...(preview.payrollRun.status !== 'FINALISED' ? [`Payroll status: ${preview.payrollRun.status.replace('_', ' ')} — figures are not final.`] : []),
+          ...(preview.rateMismatchDetected ? ['Statutory employer PF rate changed after this payroll run was calculated. Recalculate open payroll runs to reflect the new rate.'] : []),
           preview.message,
           ...breakdownNotes,
-          ...(preview.adminCharges !== null ? [`Admin charges for the run (minimum 500 applied): ${preview.adminCharges}`] : []),
+          ...(preview.adminCharges !== null
+            ? [`EPF Admin Charges A/c 2 (minimum ₹${preview.pfSettings.adminMinimumAmount} when EPF wages > 0): ₹${preview.adminCharges} | Total Remittance: ₹${preview.totals.totalRemittance}`]
+            : []),
         ],
         columns: [
           { header: 'Employee Code', key: 'employeeCode' },
@@ -272,34 +354,39 @@ export function registerEpfoRoutes(r: ApiRegistry) {
           { header: 'UAN', key: 'uan' },
           { header: 'Gross Wages', key: 'grossWages', numeric: true },
           { header: 'EPF Wages', key: 'epfWages', numeric: true },
-          {
-            header: 'Employee PF Contribution',
-            key: 'employeePfContribution',
-            numeric: true,
-          },
-          {
-            header: 'Employer PF Contribution',
-            key: 'employerPfContribution',
-            numeric: true,
-          },
-          { header: 'EPS (within employer PF)', key: 'epsContribution', numeric: true },
-          { header: 'EDLI Contribution', key: 'edliContribution', numeric: true },
+          { header: 'Employee PF (A/c 1)', key: 'employeePfContribution', numeric: true },
+          { header: 'Employer PF Total', key: 'employerPfContribution', numeric: true },
+          { header: 'Employer EPF (A/c 1)', key: 'employerEpfContribution', numeric: true },
+          { header: 'EPS (A/c 10)', key: 'epsContribution', numeric: true },
+          { header: 'EDLI (A/c 21)', key: 'edliContribution', numeric: true },
           { header: 'Validation Warnings', key: 'warnings' },
-          { header: 'Ready for Generation', key: 'readyForGeneration' },
         ],
         rows: preview.records.map((record) => ({
           employeeCode: record.employeeCode,
           memberName: record.memberName,
-          uan: record.uan,
+          uan: record.uan ?? '',
           grossWages: record.grossWages,
           epfWages: record.epfWages,
           employeePfContribution: record.employeePfContribution,
           employerPfContribution: record.employerPfContribution,
+          employerEpfContribution: record.contributionBreakdown.employerEpf,
           epsContribution: record.contributionBreakdown.eps,
           edliContribution: record.contributionBreakdown.edli,
           warnings: record.warnings.join(' | '),
-          readyForGeneration: record.readyForGeneration ? 'Yes' : 'No',
         })),
+        totals: {
+          employeeCode: 'Total',
+          memberName: `${preview.recordCount} employee(s)`,
+          uan: '',
+          grossWages: preview.totals.grossWages,
+          epfWages: preview.totals.epfWages,
+          employeePfContribution: preview.totals.employeePf,
+          employerPfContribution: preview.totals.employerPf,
+          employerEpfContribution: preview.totals.employerEpf,
+          epsContribution: preview.totals.eps,
+          edliContribution: preview.totals.edli,
+          warnings: preview.adminCharges !== null ? `Admin A/c 2: ${preview.adminCharges} | Remittance: ${preview.totals.totalRemittance}` : '',
+        },
       };
 
       return sendReport(

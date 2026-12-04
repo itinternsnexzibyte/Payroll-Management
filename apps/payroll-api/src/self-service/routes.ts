@@ -51,6 +51,7 @@ const serializeMe = (e: MyEmployee) => ({
   panNumber: e.panNumber,
   uanNumber: e.uanNumber,
   pfNumber: e.pfNumber,
+  esiNumber: e.esiNumber,
 });
 
 export function registerSelfServiceRoutes(r: ApiRegistry) {

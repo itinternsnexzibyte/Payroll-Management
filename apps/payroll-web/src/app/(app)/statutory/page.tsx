@@ -50,12 +50,21 @@ function Editor() {
   useEffect(() => {
     if (q.data && !s) setS(q.data.settings);
   }, [q.data, s]);
+  const invalidateDependentViews = () => {
+    void qc.invalidateQueries({ queryKey: ['paysheet-summary'] });
+    void qc.invalidateQueries({ queryKey: ['report'] });
+    void qc.invalidateQueries({ queryKey: ['epfo'] });
+    void qc.invalidateQueries({ queryKey: ['run'] });
+    void qc.invalidateQueries({ queryKey: ['runs'] });
+    void qc.invalidateQueries({ queryKey: ['readiness'] });
+  };
   const save = useMutation({
     mutationFn: (body: Settings) => put<State>('/statutory', body),
     onSuccess: (d) => {
-      toast.success('Statutory settings saved. Recalculate open payroll months to apply them.');
+      toast.success('Statutory settings saved. Recalculate open payroll months to apply updated rates.');
       qc.setQueryData(['statutory'], d);
       setS(d.settings);
+      invalidateDependentViews();
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
@@ -69,12 +78,13 @@ function Editor() {
     onError: (e) => toast.error(errorMessage(e)),
   });
   const standard = useMutation({
-    mutationFn: () => post<State>('/statutory/standard-setup', { threshold: s?.wageBand.threshold ?? 20000 }),
+    mutationFn: () => post<State>('/statutory/standard-setup', { threshold: s?.wageBand.threshold ?? 21000 }),
     onSuccess: (d) => {
-      toast.success('Standard PF and ESI applied with the wage band. Recalculate open payroll months to apply them.');
+      toast.success('Standard PF (12% employee + 13% employer) and ESI (₹21,000 threshold) applied. Recalculate open payroll months to update figures.');
       qc.setQueryData(['statutory'], d);
       setS(d.settings);
       qc.invalidateQueries({ queryKey: ['salary-components'] });
+      invalidateDependentViews();
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
@@ -108,7 +118,7 @@ function Editor() {
   return (
     <div className="space-y-6">
       <Alert tone="info" title="How it works">
-        Each switched-on deduction is added for every employee who has a salary structure in the payroll month. Wages are the sum of the components you tick. Employer PF and ESI shares are not deducted from pay; they appear in the <Link href="/reports" className="underline">Statutory deductions report</Link>. Changing these settings makes calculated payroll months stale until they are recalculated.
+        Each switched-on deduction is added for every employee who has a salary structure in the payroll month. Wages are the sum of the components you tick. Employer PF and ESI shares are not deducted from pay; they appear in the <Link href="/reports" className="underline">Paysheet &amp; EPFO ECR Challan</Link>. Changing these settings makes calculated payroll months stale until they are recalculated.
       </Alert>
 
       <Card
@@ -118,14 +128,14 @@ function Editor() {
         <div className="grid gap-4 sm:grid-cols-[220px_1fr] sm:items-end">
           <NumField id="band" label="Monthly gross threshold (₹)" value={s.wageBand.threshold} onChange={(v) => setS({ ...s, wageBand: { ...s.wageBand, threshold: v } })} />
           <p className="pb-2 text-sm text-muted">
-            Gross (the ESI wage components) <strong>at or below ₹{s.wageBand.threshold ?? '—'}</strong>: ESI is deducted and PF is not. <strong>Above it</strong>: PF is deducted and ESI is not. The threshold replaces the ESI eligibility limit while the band is on.
+            Gross (the ESI wage components) <strong>at or below ₹{s.wageBand.threshold ?? '—'}</strong>: ESI is deducted and PF is not. <strong>Above it</strong>: PF is deducted and ESI is not. Default ESI wage threshold is ₹21,000.
           </p>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
           <Button variant="secondary" loading={standard.isPending} onClick={() => standard.mutate()}>
             Apply standard PF &amp; ESI with this band
           </Button>
-          <span className="text-xs text-muted">Sets PF 12% + 12% of basic (ceiling ₹15,000), ESI 0.75% + 3.25% of gross, records you as confirming them, and creates the PF / ESI deductions (an existing “12% of basic” PF component is switched to the statutory formula).</span>
+          <span className="text-xs text-muted">Sets PF 12% employee + 13% employer (editable, ceiling ₹15,000; EPS 8.33%, EDLI 0.5%, Admin 0.5% min ₹500), ESI 0.75% + 3.25% of gross (threshold ₹21,000), records you as confirming them, and creates the PF / ESI deductions.</span>
         </div>
       </Card>
 

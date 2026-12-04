@@ -1,8 +1,8 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Save, Undo2 } from 'lucide-react';
-import { Alert, Button, EmptyState, ErrorState, Input, Spinner, cn, errorMessage, get, put, useToast } from '@nexzi/ui';
+import { Calculator, Save, Undo2 } from 'lucide-react';
+import { Alert, Button, EmptyState, ErrorState, Input, Spinner, cn, errorMessage, get, post, put, useToast } from '@nexzi/ui';
 import type { InputDefinition } from '@/lib/types';
 import { InputTools } from './input-tools';
 
@@ -19,7 +19,7 @@ const NUM = /^-?\d{1,13}(\.\d{1,6})?$/;
  * Excel-like monthly input grid: arrow/Enter/Tab navigation, multi-cell paste from Excel,
  * client-side format hints and server validation per cell. Invalid cells keep the typed value.
  */
-export function InputGrid({ runId, editable, onSaved }: { runId: string; editable: boolean; onSaved: () => void }) {
+export function InputGrid({ runId, editable, canCalculate, onSaved, onCalculated }: { runId: string; editable: boolean; canCalculate?: boolean; onSaved: () => void; onCalculated?: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const q = useQuery({ queryKey: ['run-inputs', runId], queryFn: () => get<GridData>(`/payroll-runs/${runId}/inputs`) });
@@ -120,7 +120,7 @@ export function InputGrid({ runId, editable, onSaved }: { runId: string; editabl
     toast.info(`Pasted ${count} cell(s). Remember to save.`);
   };
 
-  const save = async () => {
+  const save = async (recalculate = false) => {
     if (!dirty.size) return;
     setSaving(true);
     try {
@@ -138,8 +138,25 @@ export function InputGrid({ runId, editable, onSaved }: { runId: string; editabl
       });
       // Keep failed cells dirty (with the typed value) so nothing is lost.
       setDirty(failed);
-      if (res.saved) toast.success(`${res.saved} cell(s) saved.${res.errors.length ? ` ${res.errors.length} need correction.` : ''}`);
-      else if (res.errors.length) toast.error(`${res.errors.length} cell(s) could not be saved — see the highlighted cells.`);
+      if (res.errors.length) {
+        if (res.saved) toast.success(`${res.saved} cell(s) saved. ${res.errors.length} need correction.`);
+        else toast.error(`${res.errors.length} cell(s) could not be saved — see the highlighted cells.`);
+      } else if (recalculate && canCalculate) {
+        const calc = await post<{ ok: number; warning: number; error: number }>(`/payroll-runs/${runId}/calculate`);
+        toast.success(`Saved ${res.saved} cell(s) and recalculated payroll: ${calc.ok} OK, ${calc.warning} warning(s), ${calc.error} error(s).`);
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: ['run', runId] }),
+          qc.invalidateQueries({ queryKey: ['runs'] }),
+          qc.invalidateQueries({ queryKey: ['paysheet-summary'] }),
+          qc.invalidateQueries({ queryKey: ['report'] }),
+          qc.invalidateQueries({ queryKey: ['epfo'] }),
+        ]);
+        onSaved();
+        onCalculated?.();
+        return;
+      } else if (res.saved) {
+        toast.success(`${res.saved} cell(s) saved.`);
+      }
       await qc.invalidateQueries({ queryKey: ['run', runId] });
       onSaved();
     } catch (e) {
@@ -180,9 +197,14 @@ export function InputGrid({ runId, editable, onSaved }: { runId: string; editabl
             <Button size="sm" variant="secondary" icon={<Undo2 className="h-4 w-4" />} disabled={!dirty.size || saving} onClick={discard}>
               Discard
             </Button>
-            <Button size="sm" icon={<Save className="h-4 w-4" />} disabled={!dirty.size} loading={saving} onClick={save}>
+            <Button size="sm" variant="secondary" icon={<Save className="h-4 w-4" />} disabled={!dirty.size} loading={saving} onClick={() => void save(false)}>
               Save inputs
             </Button>
+            {canCalculate && (
+              <Button size="sm" icon={<Calculator className="h-4 w-4" />} disabled={!dirty.size} loading={saving} onClick={() => void save(true)}>
+                Save &amp; recalculate
+              </Button>
+            )}
           </>
         )}
       </div>

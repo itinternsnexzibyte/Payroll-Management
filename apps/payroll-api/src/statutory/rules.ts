@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Dec, dec } from '@nexzi/server-core';
+import { Dec, dec, roundTo } from '@nexzi/server-core';
 import type { FormulaContext, FormulaRegistry } from '../payroll/formulas';
 
 /**
@@ -78,11 +78,119 @@ export const DEFAULT_STATUTORY: StatutorySettings = {
   confirmedBy: null,
   confirmedOn: null,
   reference: null,
-  pf: { enabled: false, employeeRatePercent: null, employerRatePercent: 13, wageComponents: [], wageCeiling: null, capAtCeiling: true, epsRatePercent: null, epsWageCeiling: null, edliRatePercent: null, edliWageCeiling: null, adminRatePercent: null },
-  esi: { enabled: false, employeeRatePercent: null, employerRatePercent: null, wageComponents: [], eligibilityLimit: null },
+  pf: { enabled: false, employeeRatePercent: null, employerRatePercent: 13, wageComponents: [], wageCeiling: null, capAtCeiling: true, epsRatePercent: null, epsWageCeiling: null, edliRatePercent: null, edliWageCeiling: null, adminRatePercent: null, adminMinimumAmount: 500 },
+  esi: { enabled: false, employeeRatePercent: null, employerRatePercent: null, wageComponents: [], eligibilityLimit: 21000 },
   wageBand: { enabled: true, threshold: 21000 },
   tds: { enabled: false, taxableComponents: [], standardDeduction: null, slabs: [], rebateLimit: null, cessPercent: null, overrideInputKey: null },
 };
+
+export interface PfContributionBreakdown {
+  epsWages: string;
+  edliWages: string;
+  employerPf: string;
+  eps: string | null;
+  employerEpf: string | null;
+  edli: string | null;
+  adminShare: string | null;
+  /** True when employerRatePercent > 12 and EDLI/admin are carved out of the all-inclusive rate (e.g. 13% = 3.67% EPF + 8.33% EPS + 0.5% EDLI + 0.5% admin). */
+  allInclusiveRate: boolean;
+  notes: string[];
+}
+
+/**
+ * Centralized EPFO employer PF breakdown used by both payroll calculations and EPFO ECR.
+ * Clearly distinguishes Employer EPF (A/c 1), EPS (A/c 10), EDLI (A/c 21) and Admin charges (A/c 2),
+ * validating ceilings and employee eligibility (zero wages produce zero across all components).
+ */
+export function computePfBreakdown(
+  epfWagesRaw: string | null,
+  employerPfRaw: string | null,
+  rules: Pick<
+    StatutorySettings['pf'],
+    'employerRatePercent' | 'epsRatePercent' | 'epsWageCeiling' | 'edliRatePercent' | 'edliWageCeiling' | 'adminRatePercent'
+  >,
+): PfContributionBreakdown {
+  const notes: string[] = [];
+  if (rules.epsRatePercent == null || rules.epsWageCeiling == null) {
+    notes.push('EPS rate or wage ceiling is not set in Statutory settings.');
+  }
+  if (rules.edliRatePercent == null || rules.edliWageCeiling == null) {
+    notes.push('EDLI rate or wage ceiling is not set in Statutory settings.');
+  }
+  const r2 = (d: Dec) => roundTo(d, 2, 'HALF_UP');
+  const wages = epfWagesRaw !== null ? new Dec(epfWagesRaw) : new Dec(0);
+  const employerPf = employerPfRaw !== null ? r2(new Dec(employerPfRaw)) : new Dec(0);
+
+  if (epfWagesRaw === null || employerPfRaw === null) {
+    return {
+      epsWages: '0.00',
+      edliWages: '0.00',
+      employerPf: employerPf.toFixed(2),
+      eps: null,
+      employerEpf: null,
+      edli: null,
+      adminShare: null,
+      allInclusiveRate: false,
+      notes,
+    };
+  }
+
+  // Zero EPF wages (e.g. employee in ESI band or exempt): every statutory liability is zero.
+  if (wages.lte(0)) {
+    return {
+      epsWages: '0.00',
+      edliWages: '0.00',
+      employerPf: '0.00',
+      eps: '0.00',
+      employerEpf: '0.00',
+      edli: '0.00',
+      adminShare: rules.adminRatePercent != null ? '0.00' : null,
+      allInclusiveRate: false,
+      notes,
+    };
+  }
+
+  const epsWages = rules.epsWageCeiling != null ? Dec.min(wages, new Dec(String(rules.epsWageCeiling))) : wages;
+  const edliWages = rules.edliWageCeiling != null ? Dec.min(wages, new Dec(String(rules.edliWageCeiling))) : wages;
+  const adminShare = rules.adminRatePercent != null ? r2(wages.mul(new Dec(String(rules.adminRatePercent))).div(100)) : null;
+
+  if (notes.length) {
+    return {
+      epsWages: epsWages.toFixed(2),
+      edliWages: edliWages.toFixed(2),
+      employerPf: employerPf.toFixed(2),
+      eps: null,
+      employerEpf: null,
+      edli: null,
+      adminShare: adminShare ? adminShare.toFixed(2) : null,
+      allInclusiveRate: false,
+      notes,
+    };
+  }
+
+  const eps = Dec.min(r2(epsWages.mul(new Dec(String(rules.epsRatePercent))).div(100)), employerPf);
+  const edli = r2(edliWages.mul(new Dec(String(rules.edliRatePercent))).div(100));
+
+  // When employer rate is configured above 12% (e.g. default 13% = 3.67% EPF + 8.33% EPS + 0.5% EDLI + 0.5% admin),
+  // EDLI and admin share are included within the configured employer PF rate so EPF + EPS + EDLI + Admin = Employer PF.
+  // When employer rate is <= 12% (pure EPF + EPS), Employer EPF = Employer PF - EPS, and EDLI/Admin are separate statutory charges.
+  const allInclusiveRate = (rules.employerRatePercent ?? 0) > 12 && adminShare !== null;
+  const employerEpf = allInclusiveRate
+    ? Dec.max(new Dec(0), employerPf.sub(eps).sub(edli).sub(adminShare))
+    : Dec.max(new Dec(0), employerPf.sub(eps));
+
+  return {
+    epsWages: epsWages.toFixed(2),
+    edliWages: edliWages.toFixed(2),
+    employerPf: employerPf.toFixed(2),
+    eps: eps.toFixed(2),
+    employerEpf: employerEpf.toFixed(2),
+    edli: edli.toFixed(2),
+    adminShare: adminShare ? adminShare.toFixed(2) : null,
+    allInclusiveRate,
+    notes,
+  };
+}
 
 export const STATUTORY_REFS = { PF: 'STATUTORY_PF', ESI: 'STATUTORY_ESI', TDS: 'STATUTORY_TDS' } as const;
 export type StatutoryKind = keyof typeof STATUTORY_REFS;
@@ -176,13 +284,16 @@ export function buildStatutoryFormulas(s: StatutorySettings): FormulaRegistry {
           ctx.note('wageBand', `gross ${band.gross.toFixed(2)} <= ${s.wageBand.threshold}: ESI applies instead of PF`);
           ctx.note('pfWages', '0.00');
           ctx.note('employerContribution', '0.00');
+          ctx.note('employerRatePercent', String(s.pf.employerRatePercent!));
           return new Dec(0);
         }
         if (band) ctx.note('wageBand', `gross ${band.gross.toFixed(2)} > ${s.wageBand.threshold}: PF applies`);
         const wages = sumOf(ctx, s.pf.wageComponents);
         const base = s.pf.capAtCeiling && s.pf.wageCeiling !== null ? Dec.min(wages, dec(String(s.pf.wageCeiling))) : wages;
-        ctx.note('pfWages', base.toFixed(2));
-        ctx.note('employerContribution', pctOf(base, s.pf.employerRatePercent!).toFixed(2));
+        const employerContrib = roundTo(pctOf(base, s.pf.employerRatePercent!), 2, 'HALF_UP');
+        ctx.note('pfWages', roundTo(base, 2, 'HALF_UP').toFixed(2));
+        ctx.note('employerContribution', employerContrib.toFixed(2));
+        ctx.note('employerRatePercent', String(s.pf.employerRatePercent!));
         return pctOf(base, s.pf.employeeRatePercent!);
       },
     },
@@ -199,9 +310,9 @@ export function buildStatutoryFormulas(s: StatutorySettings): FormulaRegistry {
         const band = inEsiBand(ctx, s);
         const covered = band ? band.esi : wages.lte(dec(String(s.esi.eligibilityLimit)));
         if (band) ctx.note('wageBand', band.esi ? `gross ${wages.toFixed(2)} <= ${s.wageBand.threshold}: ESI applies` : `gross ${wages.toFixed(2)} > ${s.wageBand.threshold}: PF applies instead of ESI`);
-        ctx.note('esiWages', wages.toFixed(2));
+        ctx.note('esiWages', roundTo(wages, 2, 'HALF_UP').toFixed(2));
         ctx.note('esiCovered', covered ? 'yes' : 'no');
-        ctx.note('employerContribution', covered ? pctOf(wages, s.esi.employerRatePercent!).toFixed(2) : '0.00');
+        ctx.note('employerContribution', covered ? roundTo(pctOf(wages, s.esi.employerRatePercent!), 2, 'HALF_UP').toFixed(2) : '0.00');
         return covered ? pctOf(wages, s.esi.employeeRatePercent!) : new Dec(0);
       },
     },

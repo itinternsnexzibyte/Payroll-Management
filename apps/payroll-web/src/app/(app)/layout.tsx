@@ -22,7 +22,7 @@ const NAV: NavItem[] = [
   { label: 'Paysheet', href: '/reports', icon: BarChart3, permission: 'reports.view', section: 'Payroll' },
   { label: 'Bank salary payments', href: '/bank', icon: Banknote, permission: ['bank.view', 'bank.manage', 'bank.export'], section: 'Payroll' },
   { label: 'Loans & advances', href: '/advances', icon: HandCoins, permission: 'loans.manage', section: 'Payroll' },
-  { label: 'Bonuses & incentives', href: '/bonuses', icon: Gift, permission: ['bonuses.manage', 'payroll.approve'], section: 'Payroll' },
+  { label: 'Bonuses', href: '/bonuses', icon: Gift, permission: ['bonuses.manage', 'payroll.approve'], section: 'Payroll' },
   { label: 'Employees', href: '/employees', icon: UsersRound, permission: 'employees.view', section: 'People' },
   { label: 'Organisation structure', href: '/organization', icon: Network, permission: 'employees.view', section: 'People' },
   { label: 'Clients', href: '/clients', icon: Building2, permission: 'clients.view', section: 'People' },

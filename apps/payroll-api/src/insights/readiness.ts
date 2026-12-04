@@ -79,6 +79,16 @@ export async function readiness(year: number, month: number) {
     const noUan = eligible.filter((e) => !e.uanNumber && (threshold === null || !lastGross.get(e.id) || dec(lastGross.get(e.id)!.toString()).gt(threshold)));
     add({ id: 'uan', area: 'Employees', title: 'UAN recorded for PF members', status: noUan.length ? 'WARN' : 'PASS', detail: noUan.length ? `${noUan.length} likely PF member(s) without a UAN.` : 'PF members have a UAN.', items: noUan.map(empLink) });
   }
+  const esiMap = new Map<string, typeof eligible>();
+  for (const e of eligible) {
+    if (!e.esiNumber) continue;
+    const key = e.esiNumber.trim().toUpperCase();
+    esiMap.set(key, [...(esiMap.get(key) ?? []), e]);
+  }
+  const dupEsi = [...esiMap.values()].filter((group) => group.length > 1).flat();
+  if (dupEsi.length) {
+    add({ id: 'esi-unique', area: 'Employees', title: 'Every employee has a unique ESI number', status: 'FAIL', detail: `${dupEsi.length} employee(s) share a duplicate ESI number. Assign unique ESI numbers on employee profiles.`, items: dupEsi.map(empLink) });
+  }
 
   // Attendance and approvals
   const withAttendance = new Set(attendance.map((a) => a.employeeId));

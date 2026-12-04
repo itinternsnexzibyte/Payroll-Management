@@ -262,7 +262,11 @@ export function registerOutputRoutes(r: ApiRegistry) {
     handler: async ({ query, res, user, ip }) => {
       if (!canSeeAmounts(user)) throw new AppError('FORBIDDEN', 'You do not have permission to view payroll amounts.');
       const run = await loadRun(query.runId);
-      const members = await prisma.payrollRunEmployee.findMany({ where: { payrollRunId: run.id }, orderBy: { employeeCode: 'asc' } });
+      const [members, settings] = await Promise.all([
+        prisma.payrollRunEmployee.findMany({ where: { payrollRunId: run.id }, orderBy: { employeeCode: 'asc' } }),
+        getSettings(),
+      ]);
+      const pfEst = settings.branding.employerPfNumber ? ` · Company PF No: ${settings.branding.employerPfNumber}` : '';
       const columns: ReportColumn[] = [
         { header: 'Employee ID', key: 'code' },
         { header: 'Employee Name', key: 'name' },
@@ -273,8 +277,8 @@ export function registerOutputRoutes(r: ApiRegistry) {
       ];
       const rows = members.map((m) => ({ code: m.employeeCode, name: m.employeeName, department: m.departmentName ?? '', gross: m.gross?.toString() ?? '', deductions: m.deductions?.toString() ?? '', net: m.net?.toString() ?? '' }));
       const report: ReportData = {
-        title: `Monthly Payroll Summary — ${periodLabel(run.year, run.month)}`,
-        subtitle: `${members.length} employees · generated ${fmtNow()}`,
+        title: `Paysheet Summary — ${periodLabel(run.year, run.month)}`,
+        subtitle: `${members.length} employees${pfEst} · generated ${fmtNow()}`,
         banners: runStatusNote(run),
         columns,
         rows,
@@ -300,9 +304,20 @@ export function registerOutputRoutes(r: ApiRegistry) {
         prisma.payrollRunEmployee.findMany({
           where: { payrollRunId: run.id },
           orderBy: { employeeCode: 'asc' },
-          select: { employeeId: true, employeeCode: true, employeeName: true, gross: true, deductions: true, net: true, calcSummary: true },
+          select: {
+            employeeId: true,
+            employeeCode: true,
+            employeeName: true,
+            departmentName: true,
+            designationName: true,
+            gross: true,
+            deductions: true,
+            net: true,
+            calcSummary: true,
+            employee: { select: { esiNumber: true, pfNumber: true, uanNumber: true } },
+          },
         }),
-        prisma.payrollLine.findMany({ where: { payrollRunId: run.id } }),
+        prisma.payrollLine.findMany({ where: { payrollRunId: run.id }, orderBy: [{ sortOrder: 'asc' }, { componentCode: 'asc' }] }),
         getSettings(),
       ]);
       const advanceKey = settings.inputMappings.advanceRecovery;
@@ -313,36 +328,91 @@ export function registerOutputRoutes(r: ApiRegistry) {
       const sumWhere = (subset: Line[], keep: (l: Line, d: Record<string, unknown>) => boolean, value: (l: Line) => Dec) =>
         subset.reduce((acc, l) => (keep(l, detailOf(l)) ? acc.add(value(l)) : acc), new Dec(0));
       const formula = (ref: string) => (_l: Line, d: Record<string, unknown>) => d.formulaRef === ref;
-      const figures = (subset: Line[]) => ({
-        employeePf: money(sumWhere(subset, formula('STATUTORY_PF'), amountOf)),
-        employerPf: money(sumWhere(subset, formula('STATUTORY_PF'), employerOf)),
-        employeeEsi: money(sumWhere(subset, formula('STATUTORY_ESI'), amountOf)),
-        employerEsi: money(sumWhere(subset, formula('STATUTORY_ESI'), employerOf)),
-        professionalTax: money(sumWhere(subset, (l) => l.componentCode === 'PT', amountOf)),
-        salaryAdvance: money(sumWhere(subset, (_l, d) => advanceKey !== null && d.inputKey === advanceKey, amountOf)),
-      });
+      const isPt = (l: Line) => l.componentType === 'DEDUCTION' && /^(PT|PROF_TAX|PROFESSIONAL_TAX)$/i.test(l.componentCode);
+      const isAdvance = (l: Line, d: Record<string, unknown>) =>
+        l.componentType === 'DEDUCTION' &&
+        ((advanceKey !== null && d.inputKey === advanceKey) || /^(SALARY_)?ADV(ANCE)?(_REC(OVERY)?)?$/i.test(l.componentCode));
+      const isLopDeduction = (l: Line) => l.componentType === 'DEDUCTION' && /^(LOP|LOSS_OF_PAY)$/i.test(l.componentCode);
+
+      /** Computes LOP monetary impact from explicit LOP deduction lines or proration reduction on FIXED earnings. */
+      const lopAmountFor = (subset: Line[], summary: Partial<CalcSummary> | null) => {
+        const explicitLop = sumWhere(subset, isLopDeduction, amountOf);
+        if (explicitLop.gt(0)) return explicitLop;
+        const lopDays = new Dec(summary?.lopDays ?? '0');
+        const daysInMonth = summary?.daysInMonth ?? 0;
+        if (!summary?.prorated || lopDays.lte(0) || daysInMonth <= 0) return new Dec(0);
+        // Prorated reduction attributable specifically to LOP days: configured fixed earning × (lopDays / daysInMonth)
+        return subset.reduce((acc, l) => {
+          const d = detailOf(l);
+          if (l.componentType === 'EARNING' && l.basis === 'FIXED' && typeof d.configuredValue === 'string' && d.prorated) {
+            return acc.add(new Dec(d.configuredValue).mul(lopDays).div(daysInMonth));
+          }
+          return acc;
+        }, new Dec(0));
+      };
+
+      const figures = (subset: Line[]) => {
+        const employeeEsiDec = sumWhere(subset, formula('STATUTORY_ESI'), amountOf);
+        const employerEsiDec = sumWhere(subset, formula('STATUTORY_ESI'), employerOf);
+        return {
+          employeePf: money(sumWhere(subset, formula('STATUTORY_PF'), amountOf)),
+          employerPf: money(sumWhere(subset, formula('STATUTORY_PF'), employerOf)),
+          employeeEsi: money(employeeEsiDec),
+          employerEsi: money(employerEsiDec),
+          totalEsi: money(employeeEsiDec.add(employerEsiDec)),
+          professionalTax: money(sumWhere(subset, isPt, amountOf)),
+          salaryAdvance: money(sumWhere(subset, isAdvance, amountOf)),
+        };
+      };
       const lopOf = (m: { calcSummary: unknown }) => (m.calcSummary as Partial<CalcSummary> | null)?.lopDays ?? '0';
       const linesByEmployee = new Map<string, Line[]>();
       for (const l of lines) linesByEmployee.set(l.employeeId, [...(linesByEmployee.get(l.employeeId) ?? []), l]);
 
-      return {
-        period: periodLabel(run.year, run.month),
-        status: run.status,
-        employees: members.length,
-        gross: money(new Dec((run.totalEarnings ?? 0).toString())),
-        ...figures(lines),
-        lossOfPayDays: members.reduce((acc, m) => acc.add(new Dec(lopOf(m))), new Dec(0)).toString(),
-        deductions: money(new Dec((run.totalDeductions ?? 0).toString())),
-        net: money(new Dec((run.totalNet ?? 0).toString())),
-        employeeRows: members.map((m) => ({
+      const earningColumns = [...new Map(lines.filter((l) => l.componentType === 'EARNING').map((l) => [l.componentCode, l.componentName])).entries()].map(([code, name]) => ({ code, name }));
+      const deductionColumns = [...new Map(lines.filter((l) => l.componentType === 'DEDUCTION').map((l) => [l.componentCode, l.componentName])).entries()].map(([code, name]) => ({ code, name }));
+
+      let totalLopAmount = new Dec(0);
+      const employeeRows = members.map((m) => {
+        const empLines = linesByEmployee.get(m.employeeId) ?? [];
+        const empSummary = (m.calcSummary ?? null) as Partial<CalcSummary> | null;
+        const empLopAmt = lopAmountFor(empLines, empSummary);
+        totalLopAmount = totalLopAmount.add(empLopAmt);
+        return {
+          employeeId: m.employeeId,
           employeeCode: m.employeeCode,
           employeeName: m.employeeName,
+          department: m.departmentName ?? null,
+          designation: m.designationName ?? null,
+          esiNumber: m.employee.esiNumber ?? null,
+          pfNumber: m.employee.pfNumber ?? null,
+          uanNumber: m.employee.uanNumber ?? null,
           gross: money(new Dec((m.gross ?? 0).toString())),
           deductions: money(new Dec((m.deductions ?? 0).toString())),
           net: money(new Dec((m.net ?? 0).toString())),
           lossOfPayDays: lopOf(m),
-          ...figures(linesByEmployee.get(m.employeeId) ?? []),
-        })),
+          lossOfPayAmount: money(empLopAmt),
+          earnings: Object.fromEntries(empLines.filter((l) => l.componentType === 'EARNING').map((l) => [l.componentCode, money(amountOf(l))])),
+          deductionsMap: Object.fromEntries(empLines.filter((l) => l.componentType === 'DEDUCTION').map((l) => [l.componentCode, money(amountOf(l))])),
+          ...figures(empLines),
+        };
+      });
+
+      return {
+        period: periodLabel(run.year, run.month),
+        year: run.year,
+        month: run.month,
+        status: run.status,
+        employerPfNumber: settings.branding.employerPfNumber ?? null,
+        employees: members.length,
+        gross: money(new Dec((run.totalEarnings ?? 0).toString())),
+        ...figures(lines),
+        lossOfPayDays: members.reduce((acc, m) => acc.add(new Dec(lopOf(m))), new Dec(0)).toString(),
+        lossOfPayAmount: money(totalLopAmount),
+        deductions: money(new Dec((run.totalDeductions ?? 0).toString())),
+        net: money(new Dec((run.totalNet ?? 0).toString())),
+        earningColumns,
+        deductionColumns,
+        employeeRows,
       };
     },
   });
@@ -405,10 +475,12 @@ export function registerOutputRoutes(r: ApiRegistry) {
     handler: async ({ query, res, user, ip }) => {
       if (!canSeeAmounts(user)) throw new AppError('FORBIDDEN', 'You do not have permission to view payroll amounts.');
       const run = await loadRun(query.runId);
-      const [members, lines] = await Promise.all([
+      const [members, lines, settings] = await Promise.all([
         prisma.payrollRunEmployee.findMany({ where: { payrollRunId: run.id }, orderBy: { employeeCode: 'asc' } }),
         prisma.payrollLine.findMany({ where: { payrollRunId: run.id }, orderBy: [{ sortOrder: 'asc' }, { componentCode: 'asc' }] }),
+        getSettings(),
       ]);
+      const pfEst = settings.branding.employerPfNumber ? ` · Company PF No: ${settings.branding.employerPfNumber}` : '';
       const comps = [...new Map(lines.map((l) => [l.componentCode, { name: l.componentName, type: l.componentType }])).entries()];
       const earnings = comps.filter(([, c]) => c.type === 'EARNING');
       const deductions = comps.filter(([, c]) => c.type === 'DEDUCTION');
@@ -438,8 +510,8 @@ export function registerOutputRoutes(r: ApiRegistry) {
         return row;
       });
       const report: ReportData = {
-        title: `Payroll Register — ${periodLabel(run.year, run.month)}`,
-        subtitle: `${members.length} employee(s) · generated ${fmtNow()}`,
+        title: `Paysheet Register — ${periodLabel(run.year, run.month)}`,
+        subtitle: `${members.length} employee(s)${pfEst} · generated ${fmtNow()}`,
         banners: runStatusNote(run),
         columns,
         rows,

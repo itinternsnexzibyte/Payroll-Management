@@ -1,16 +1,21 @@
 /**
  * Automatic salary structures. The salary structure template (Payroll settings) turns one monthly
- * gross figure into every component value of a salary version, so salaries are generated instead
- * of being typed component by component. Payroll runs then calculate from those versions.
+ * salary base figure into every component value of a salary version, with optional per-employee
+ * manual percentage overrides (e.g. Special Allowance, DA, HRA) and automated 2-decimal calculation.
+ * Payroll runs then calculate from those versions using the single centralized payroll engine.
  */
 import { z } from 'zod';
 import { AppError, Dec, dec, idParam, isoDate, money, roundTo, toIsoDate, type ApiRegistry } from '@nexzi/server-core';
-import { prisma, type Prisma } from '../db';
+import { prisma, Prisma } from '../db';
 import { audit } from '../audit';
 import { getSettings, type SalaryTemplate } from '../settings';
 import { createSalaryVersion } from './salary';
 
 type ComponentRow = Prisma.SalaryComponentGetPayload<object>;
+
+export function isIncentiveComponent(c: { code: string; name: string; type: string }): boolean {
+  return c.type === 'EARNING' && (/^INCENTIVES?(_|$)/i.test(c.code) || /^incentives?$/i.test(c.name.trim()));
+}
 
 export interface TemplateLine {
   componentId: string;
@@ -21,8 +26,19 @@ export interface TemplateLine {
   method: SalaryTemplate['lines'][number]['method'];
   /** What is stored in the salary version (an amount, or a rate for PERCENTAGE components) */
   value: string;
+  /** Percentage used for calculation when method is RATE or PERCENT_OF_GROSS */
+  percentage: string | null;
+  /** Base component code when method is RATE (e.g. BASIC), null when applied to salary base */
+  percentOfCode: string | null;
+  /** True when the user can manually edit the percentage for this component (Special Allowance, DA, HRA, etc.) */
+  editablePercentage: boolean;
   /** Monthly amount this line produces before proration */
   amount: string;
+}
+
+export interface TemplateOverrides {
+  percentages?: Record<string, number>;
+  amounts?: Record<string, number>;
 }
 
 export interface TemplateResult {
@@ -50,6 +66,10 @@ export function templateProblems(t: SalaryTemplate, components: ComponentRow[]):
       out.push(`Template component ${l.code} does not exist.`);
       continue;
     }
+    if (isIncentiveComponent(c)) {
+      out.push(`${c.name} (${c.code}): Incentives are not applicable and must not be included in the earnings structure.`);
+      continue;
+    }
     if (!c.active) out.push(`${c.name} (${c.code}) is inactive.`);
     if (l.method === 'RATE' && c.basis !== 'PERCENTAGE') out.push(`${c.name}: "rate" needs a percentage-based component.`);
     if (l.method !== 'RATE' && c.basis !== 'FIXED') out.push(`${c.name}: only fixed components can take an amount or a share of gross.`);
@@ -64,60 +84,133 @@ export function templateProblems(t: SalaryTemplate, components: ComponentRow[]):
   return out;
 }
 
-/** Splits a monthly gross into component values. Pure; amounts are rounded to 2 decimals and the
- * balancing component absorbs rounding so earnings add up to the gross exactly. */
-export function applyTemplate(t: SalaryTemplate, components: ComponentRow[], monthlyGross: Dec): TemplateResult {
+/**
+ * Splits a monthly salary base into component values using the template and any manual percentage
+ * overrides. Pure; all amounts are rounded to 2 decimal places (HALF_UP).
+ * - If a BALANCE line is present, it absorbs the remainder so earnings add up to monthlyGross.
+ * - Otherwise, Gross Earnings = sum of all applicable earning components.
+ */
+export function applyTemplate(
+  t: SalaryTemplate,
+  components: ComponentRow[],
+  monthlyGross: Dec,
+  overrides?: TemplateOverrides,
+): TemplateResult {
   const problems = templateProblems(t, components);
   const byCode = new Map(components.map((c) => [c.code, c]));
   const amounts = new Map<string, Dec>();
   const lines: TemplateLine[] = [];
   const r2 = (d: Dec) => roundTo(d, 2, 'HALF_UP');
-  const push = (l: SalaryTemplate['lines'][number], c: ComponentRow, value: Dec, amount: Dec) => {
+  const push = (
+    l: SalaryTemplate['lines'][number],
+    c: ComponentRow,
+    value: Dec,
+    amount: Dec,
+    percentage: Dec | null,
+    percentOfCode: string | null,
+  ) => {
     amounts.set(c.code, amount);
-    lines.push({ componentId: c.id, code: c.code, name: c.name, type: c.type, basis: c.basis, method: l.method, value: value.toString(), amount: money(amount) });
+    const editablePercentage =
+      c.type === 'EARNING' &&
+      (l.method === 'RATE' || (l.method === 'PERCENT_OF_GROSS' && c.code !== 'BASIC'));
+    lines.push({
+      componentId: c.id,
+      code: c.code,
+      name: c.name,
+      type: c.type,
+      basis: c.basis,
+      method: l.method,
+      value: value.toString(),
+      percentage: percentage !== null ? percentage.toString() : null,
+      percentOfCode,
+      editablePercentage,
+      amount: money(amount),
+    });
   };
   if (!problems.length) {
     for (const l of t.lines.filter((x) => x.method === 'PERCENT_OF_GROSS' || x.method === 'AMOUNT')) {
       const c = byCode.get(l.code)!;
-      const amount = r2(l.method === 'AMOUNT' ? dec(String(l.value)) : monthlyGross.mul(dec(String(l.value))).div(100));
-      push(l, c, amount, amount);
+      if (l.method === 'AMOUNT') {
+        const overrideAmt = overrides?.amounts?.[l.code];
+        const rawAmt = overrideAmt !== undefined ? overrideAmt : l.value!;
+        if (rawAmt < 0) {
+          problems.push(`${c.name}: amount cannot be negative.`);
+          continue;
+        }
+        const amount = r2(dec(String(rawAmt)));
+        push(l, c, amount, amount, null, null);
+      } else {
+        const overridePct = c.code !== 'BASIC' ? overrides?.percentages?.[l.code] : undefined;
+        const rawPct = overridePct !== undefined ? overridePct : l.value!;
+        if (rawPct < 0 || rawPct > 100) {
+          problems.push(`${c.name}: percentage must be between 0 and 100.`);
+          continue;
+        }
+        const pct = dec(String(rawPct));
+        const amount = r2(monthlyGross.mul(pct).div(100));
+        push(l, c, amount, amount, pct, null);
+      }
     }
     for (const l of t.lines.filter((x) => x.method === 'RATE')) {
       const c = byCode.get(l.code)!;
-      const rate = l.value !== null ? dec(String(l.value)) : c.defaultPercentage ? dec(c.defaultPercentage.toString()) : null;
+      const overridePct = overrides?.percentages?.[l.code];
+      const rate =
+        overridePct !== undefined
+          ? dec(String(overridePct))
+          : l.value !== null
+            ? dec(String(l.value))
+            : c.defaultPercentage
+              ? dec(c.defaultPercentage.toString())
+              : null;
       const base = c.percentOfCode ? amounts.get(c.percentOfCode) : undefined;
       if (rate === null) problems.push(`${c.name}: enter a rate (the component has no default).`);
+      else if (rate.lt(0) || rate.gt(100)) problems.push(`${c.name}: percentage must be between 0 and 100.`);
       else if (base === undefined) problems.push(`${c.name}: its base ${c.percentOfCode} must be an amount or share-of-gross line.`);
-      else push(l, c, rate, r2(base.mul(rate).div(100)));
+      else push(l, c, rate, r2(base.mul(rate).div(100)), rate, c.percentOfCode);
     }
     const earned = lines.filter((l) => l.type === 'EARNING').reduce((acc, l) => acc.add(dec(l.amount)), new Dec(0));
     const balance = t.lines.find((x) => x.method === 'BALANCE');
     if (balance) {
       const rest = monthlyGross.sub(earned);
       if (rest.isNegative()) problems.push(`The other earnings (${money(earned)}) exceed the gross of ${money(monthlyGross)}; lower their shares.`);
-      else push(balance, byCode.get(balance.code)!, rest, rest);
-    } else if (!earned.eq(monthlyGross)) {
-      problems.push(`The template's earnings add up to ${money(earned)}, not the gross of ${money(monthlyGross)}. Add a balancing component.`);
+      else push(balance, byCode.get(balance.code)!, rest, rest, null, null);
     }
   }
   const order = new Map(components.map((c) => [c.code, c.sortOrder]));
   lines.sort((a, b) => (order.get(a.code) ?? 0) - (order.get(b.code) ?? 0));
   const sum = (type: string) => lines.filter((l) => l.type === type).reduce((acc, l) => acc.add(dec(l.amount)), new Dec(0));
-  return { monthlyGross: money(monthlyGross), lines, earnings: money(sum('EARNING')), deductions: money(sum('DEDUCTION')), net: money(sum('EARNING').sub(sum('DEDUCTION'))), problems };
+  const totalEarnings = r2(sum('EARNING'));
+  const totalDeductions = r2(sum('DEDUCTION'));
+  return {
+    monthlyGross: money(monthlyGross),
+    lines,
+    earnings: money(totalEarnings),
+    deductions: money(totalDeductions),
+    net: money(r2(totalEarnings.sub(totalDeductions))),
+    problems,
+  };
 }
+
+const overridesSchema = z
+  .object({
+    percentages: z.record(z.string().max(40), z.number().min(0).max(100)).optional(),
+    amounts: z.record(z.string().max(40), z.number().min(0).max(100_000_000)).optional(),
+  })
+  .optional();
 
 const grossInput = z
   .object({
     monthlyGross: z.number().positive().max(100_000_000).optional(),
     annualCtc: z.number().positive().max(1_200_000_000).optional(),
+    overrides: overridesSchema,
   })
   .refine((v) => v.monthlyGross !== undefined || v.annualCtc !== undefined, { message: 'Enter the monthly gross or the annual CTC.', path: ['monthlyGross'] });
 
 const toMonthly = (v: { monthlyGross?: number; annualCtc?: number }) => roundTo(v.monthlyGross !== undefined ? dec(String(v.monthlyGross)) : dec(String(v.annualCtc)).div(12), 2, 'HALF_UP');
 
-async function generate(monthly: Dec) {
+async function generate(monthly: Dec, overrides?: TemplateOverrides) {
   const [settings, components] = await Promise.all([getSettings(), prisma.salaryComponent.findMany({ orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }] })]);
-  return applyTemplate(settings.salaryTemplate, components, monthly);
+  return applyTemplate(settings.salaryTemplate, components, monthly, overrides);
 }
 
 function assertUsable(result: TemplateResult) {
@@ -139,27 +232,138 @@ export function registerSalaryTemplateRoutes(r: ApiRegistry) {
 
   r.add({
     method: 'post',
+    path: '/salary-template/standard-setup',
+    tag: 'Salary',
+    summary: 'Configure standard earnings components (Basic 50%, Special Allowance 20%, DA 20%, HRA 30%, retain Conveyance, exclude Incentives) and update the salary template',
+    permission: 'settings.manage',
+    handler: async ({ user, ip }) => {
+      const result = await prisma.$transaction(async (tx) => {
+        const ensureFixed = async (code: string, name: string, type: 'EARNING' | 'DEDUCTION', sortOrder: number) => {
+          const existing = await tx.salaryComponent.findUnique({ where: { code } });
+          if (existing) {
+            if (!existing.active) {
+              return tx.salaryComponent.update({ where: { id: existing.id }, data: { active: true, updatedById: user.id } });
+            }
+            return existing;
+          }
+          return tx.salaryComponent.create({
+            data: { code, name, type, basis: 'FIXED', sortOrder, active: true, showOnPayslip: true, createdById: user.id, updatedById: user.id },
+          });
+        };
+
+        const ensurePercentageOfBasic = async (code: string, name: string, defaultPct: number, sortOrder: number) => {
+          const existing = await tx.salaryComponent.findUnique({ where: { code } });
+          if (existing) {
+            return tx.salaryComponent.update({
+              where: { id: existing.id },
+              data: {
+                basis: 'PERCENTAGE',
+                percentOfCode: 'BASIC',
+                defaultPercentage: new Prisma.Decimal(defaultPct),
+                active: true,
+                showOnPayslip: true,
+                updatedById: user.id,
+              },
+            });
+          }
+          return tx.salaryComponent.create({
+            data: {
+              code,
+              name,
+              type: 'EARNING',
+              basis: 'PERCENTAGE',
+              percentOfCode: 'BASIC',
+              defaultPercentage: new Prisma.Decimal(defaultPct),
+              sortOrder,
+              active: true,
+              showOnPayslip: true,
+              createdById: user.id,
+              updatedById: user.id,
+            },
+          });
+        };
+
+        await ensureFixed('BASIC', 'Basic Salary', 'EARNING', 10);
+        await ensurePercentageOfBasic('SPECIAL', 'Special Allowance', 20, 20);
+        await ensurePercentageOfBasic('DA', 'Dearness Allowance (DA)', 20, 30);
+        await ensurePercentageOfBasic('HRA', 'House Rent Allowance (HRA)', 30, 40);
+        await ensureFixed('PT', 'Professional Tax', 'DEDUCTION', 200);
+
+        // Retain existing Conveyance if configured (never alter or delete its configuration).
+        const conveyance = await tx.salaryComponent.findFirst({
+          where: { type: 'EARNING', active: true, OR: [{ code: 'CONVEYANCE' }, { code: 'CONV' }, { name: { contains: 'conveyance', mode: 'insensitive' } }] },
+        });
+
+        // Deactivate any Incentive earning component so it is excluded from earnings & gross (never delete historical data).
+        const allComps = await tx.salaryComponent.findMany();
+        for (const c of allComps) {
+          if (c.active && isIncentiveComponent(c)) {
+            await tx.salaryComponent.update({ where: { id: c.id }, data: { active: false, updatedById: user.id } });
+          }
+        }
+
+        const currentTemplate = (await getSettings(tx)).salaryTemplate;
+        const existingConvLine = conveyance ? currentTemplate.lines.find((l) => l.code === conveyance.code) : null;
+        const nextTemplate: SalaryTemplate = {
+          enabled: true,
+          lines: [
+            { code: 'BASIC', method: 'PERCENT_OF_GROSS', value: 50 },
+            { code: 'SPECIAL', method: 'RATE', value: 20 },
+            { code: 'DA', method: 'RATE', value: 20 },
+            { code: 'HRA', method: 'RATE', value: 30 },
+            ...(conveyance
+              ? [
+                  existingConvLine ??
+                    (conveyance.basis === 'PERCENTAGE'
+                      ? { code: conveyance.code, method: 'RATE' as const, value: conveyance.defaultPercentage ? Number(conveyance.defaultPercentage) : null }
+                      : { code: conveyance.code, method: 'AMOUNT' as const, value: 0 }),
+                ]
+              : []),
+            { code: 'PT', method: 'AMOUNT', value: 200 },
+          ],
+        };
+
+        await tx.payrollSetting.upsert({
+          where: { key: 'salaryTemplate' },
+          create: { key: 'salaryTemplate', value: nextTemplate as unknown as Prisma.InputJsonValue, updatedById: user.id },
+          update: { value: nextTemplate as unknown as Prisma.InputJsonValue, updatedById: user.id },
+        });
+        const updatedComps = await tx.salaryComponent.findMany({ orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }] });
+        return { template: nextTemplate, problems: templateProblems(nextTemplate, updatedComps) };
+      });
+      await audit.write({ actorId: user.id, action: 'salary.standard_structure_applied', entity: 'salary_template', entityId: null, after: result.template, ip });
+      return result;
+    },
+  });
+
+  r.add({
+    method: 'post',
     path: '/salary-template/preview',
     tag: 'Salary',
-    summary: 'Preview the component split for a monthly gross or annual CTC (nothing is saved)',
+    summary: 'Preview the component split for a monthly gross or annual CTC with optional manual percentage overrides (nothing is saved)',
     permission: ['salary.view', 'settings.manage'],
     body: grossInput,
-    handler: async ({ body }) => generate(toMonthly(body)),
+    handler: async ({ body }) => generate(toMonthly(body), body.overrides),
   });
 
   r.add({
     method: 'post',
     path: '/employees/:id/salary/auto',
     tag: 'Salary',
-    summary: 'Create a salary version generated by the template from a monthly gross or annual CTC',
+    summary: 'Create a salary version generated by the template from a monthly gross or annual CTC, with optional manual percentage overrides',
     permission: 'salary.manage',
     status: 201,
     params: idParam,
     body: z.intersection(grossInput, z.object({ effectiveFrom: isoDate, changeReason: z.string().trim().min(3, 'Describe the reason for this change.').max(500) })),
     handler: async ({ params, body, user, ip }) => {
-      const result = await generate(toMonthly(body));
+      const result = await generate(toMonthly(body), body.overrides);
       assertUsable(result);
-      return createSalaryVersion(params.id, { effectiveFrom: body.effectiveFrom, changeReason: body.changeReason, monthlyGross: result.monthlyGross, values: result.lines.map((l) => ({ componentId: l.componentId, value: l.value })) }, user.id, ip);
+      return createSalaryVersion(
+        params.id,
+        { effectiveFrom: body.effectiveFrom, changeReason: body.changeReason, monthlyGross: result.monthlyGross, values: result.lines.map((l) => ({ componentId: l.componentId, value: l.value })) },
+        user.id,
+        ip,
+      );
     },
   });
 
@@ -201,16 +405,21 @@ export function registerSalaryTemplateRoutes(r: ApiRegistry) {
     body: z.object({
       effectiveFrom: isoDate,
       changeReason: z.string().trim().min(3).max(500),
-      items: z.array(z.object({ employeeId: z.string().uuid(), monthlyGross: z.number().positive().max(100_000_000) })).min(1).max(1000),
+      items: z.array(z.object({ employeeId: z.string().uuid(), monthlyGross: z.number().positive().max(100_000_000), overrides: overridesSchema })).min(1).max(1000),
     }),
     handler: async ({ body, user, ip }) => {
       const created: string[] = [];
       const failed: { employeeId: string; message: string }[] = [];
       for (const item of body.items) {
         try {
-          const result = await generate(roundTo(dec(String(item.monthlyGross)), 2, 'HALF_UP'));
+          const result = await generate(roundTo(dec(String(item.monthlyGross)), 2, 'HALF_UP'), item.overrides);
           assertUsable(result);
-          await createSalaryVersion(item.employeeId, { effectiveFrom: body.effectiveFrom, changeReason: body.changeReason, monthlyGross: result.monthlyGross, values: result.lines.map((l) => ({ componentId: l.componentId, value: l.value })) }, user.id, ip);
+          await createSalaryVersion(
+            item.employeeId,
+            { effectiveFrom: body.effectiveFrom, changeReason: body.changeReason, monthlyGross: result.monthlyGross, values: result.lines.map((l) => ({ componentId: l.componentId, value: l.value })) },
+            user.id,
+            ip,
+          );
           created.push(item.employeeId);
         } catch (e) {
           failed.push({ employeeId: item.employeeId, message: e instanceof AppError ? e.message : 'Could not create the salary version.' });

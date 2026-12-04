@@ -63,10 +63,9 @@ const ALERT_FIELDS: { key: Exclude<keyof AnomalyRules, 'enabled'>; label: string
 ];
 
 const MAPPINGS: { key: keyof Settings['inputMappings']; label: string; hint: string }[] = [
-  { key: 'unpaidLeaveDays', label: 'Unpaid leave days', hint: 'Approved leave of unpaid leave types in the payroll month.' },
-  { key: 'advanceRecovery', label: 'Advance / loan recovery', hint: 'The monthly instalment of the employee’s active loan or advance.' },
+  { key: 'unpaidLeaveDays', label: 'Unpaid leave days (LOP)', hint: 'Approved leave of unpaid leave types in the payroll month.' },
+  { key: 'advanceRecovery', label: 'Salary advance / loan recovery', hint: 'The monthly instalment of the employee’s active salary advance or loan.' },
   { key: 'bonus', label: 'Bonus', hint: 'Approved bonuses for the payroll month.' },
-  { key: 'incentive', label: 'Incentive', hint: 'Approved incentives for the payroll month.' },
 ];
 const EMAILS: { key: keyof Settings['emailNotifications']; label: string }[] = [
   { key: 'reviewRequests', label: 'Email approvers when payroll is submitted for review' },

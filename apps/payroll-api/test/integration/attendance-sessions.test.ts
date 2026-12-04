@@ -3,7 +3,7 @@ import type { Agent } from 'supertest';
 import { prisma } from '../../src/db';
 import { runAttendanceWatchdog } from '../../src/attendance/sessions';
 import { createUser } from '../../src/bootstrap';
-import { app, login, ORIGIN, PASSWORD, resetDb } from '../helpers';
+import { login, ORIGIN, PASSWORD, resetDb } from '../helpers';
 
 let admin: Agent;
 let employee: Agent;
@@ -63,12 +63,19 @@ describe('integrated attendance sessions', () => {
   });
 
   it('lists attendance for a calendar month and rejects oversized date ranges', async () => {
-    const result = await admin.get('/attendance-sessions?start=2026-10-01&end=2026-10-31');
+    const now = new Date();
+    const y = now.getUTCFullYear();
+    const m = String(now.getUTCMonth() + 1).padStart(2, '0');
+    const lastDay = String(new Date(Date.UTC(y, now.getUTCMonth() + 1, 0)).getUTCDate()).padStart(2, '0');
+    const nextMonth = new Date(Date.UTC(y, now.getUTCMonth() + 1, 1));
+    const ny = nextMonth.getUTCFullYear();
+    const nm = String(nextMonth.getUTCMonth() + 1).padStart(2, '0');
+    const result = await admin.get(`/attendance-sessions?start=${y}-${m}-01&end=${y}-${m}-${lastDay}`);
     expect(result.status).toBe(200);
     expect(result.body).toHaveLength(1);
     expect(result.body[0]).toMatchObject({ employeeId, checkInCount: 1 });
-    expect(result.body[0].attendanceDate).toMatch(/^2026-10-/);
-    expect((await admin.get('/attendance-sessions?start=2026-10-01&end=2026-11-01')).status).toBe(400);
+    expect(result.body[0].attendanceDate).toMatch(new RegExp(`^${y}-${m}-`));
+    expect((await admin.get(`/attendance-sessions?start=${y}-${m}-01&end=${ny}-${nm}-01`)).status).toBe(400);
   });
 
   it('forces stale sessions out and requires administrator approval to reactivate', async () => {

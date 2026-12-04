@@ -56,7 +56,7 @@ export function registerStatutoryRoutes(r: ApiRegistry) {
     tag: 'Statutory',
     summary: 'Apply standard PF / ESI figures with the wage band (ESI at or below the threshold, PF above) and create or convert the PF and ESI components',
     permission: 'settings.manage',
-    body: z.object({ threshold: z.number().positive().max(10_000_000).default(20000) }),
+    body: z.object({ threshold: z.number().positive().max(10_000_000).default(21000) }),
     handler: async ({ body, user, ip }) => {
       const before = (await getSettings()).statutory;
       const earnings = await prisma.salaryComponent.findMany({ where: { type: 'EARNING', active: true }, orderBy: { sortOrder: 'asc' } });
@@ -66,8 +66,21 @@ export function registerStatutoryRoutes(r: ApiRegistry) {
         ...before,
         confirmedBy: user.name,
         confirmedOn: new Date().toISOString().slice(0, 10),
-        reference: 'Standard setup: EPF 12% + 12% on basic (ceiling 15,000); ESI 0.75% + 3.25% of gross; ESI at or below the wage band, PF above.',
-        pf: { enabled: true, employeeRatePercent: 12, employerRatePercent: 12, wageComponents: [basic.code], wageCeiling: 15000, capAtCeiling: true },
+        reference: 'Standard setup: EPF 12% employee + 13% employer (editable; ceiling 15,000; EPS 8.33%, EDLI 0.5%, Admin 0.5% min 500); ESI 0.75% + 3.25% of gross (eligibility limit 21,000).',
+        pf: {
+          enabled: true,
+          employeeRatePercent: 12,
+          employerRatePercent: before.pf.employerRatePercent ?? 13,
+          wageComponents: [basic.code],
+          wageCeiling: 15000,
+          capAtCeiling: true,
+          epsRatePercent: before.pf.epsRatePercent ?? 8.33,
+          epsWageCeiling: before.pf.epsWageCeiling ?? 15000,
+          edliRatePercent: before.pf.edliRatePercent ?? 0.5,
+          edliWageCeiling: before.pf.edliWageCeiling ?? 15000,
+          adminRatePercent: before.pf.adminRatePercent ?? 0.5,
+          adminMinimumAmount: before.pf.adminMinimumAmount ?? 500,
+        },
         esi: { enabled: true, employeeRatePercent: 0.75, employerRatePercent: 3.25, wageComponents: earnings.map((c) => c.code), eligibilityLimit: 21000 },
         wageBand: { enabled: true, threshold: body.threshold },
       };
@@ -129,7 +142,11 @@ export function registerStatutoryRoutes(r: ApiRegistry) {
       const run = await prisma.payrollRun.findUnique({ where: { id: query.runId } });
       if (!run) throw notFound('Payroll run');
       if (run.status === 'DRAFT') throw new AppError('INVALID_STATE', 'This payroll has not been calculated yet.');
-      const members = await prisma.payrollRunEmployee.findMany({ where: { payrollRunId: run.id }, orderBy: { employeeCode: 'asc' } });
+      const members = await prisma.payrollRunEmployee.findMany({
+        where: { payrollRunId: run.id },
+        include: { employee: { select: { esiNumber: true, pfNumber: true } } },
+        orderBy: { employeeCode: 'asc' },
+      });
       const lines = await prisma.payrollLine.findMany({ where: { payrollRunId: run.id, basis: 'FORMULA' } });
       const refs = new Set<string>(Object.values(STATUTORY_REFS));
       const byEmp = new Map<string, Record<string, string>>();
@@ -148,18 +165,21 @@ export function registerStatutoryRoutes(r: ApiRegistry) {
       const rows = members.map((m) => {
         const v = byEmp.get(m.employeeId) ?? {};
         for (const k of keys) if (v[k]) totals[k] = totals[k].add(dec(v[k]));
-        return { code: m.employeeCode, name: m.employeeName, ...Object.fromEntries(keys.map((k) => [k, v[k] ?? ''])), tdsMethod: v.tdsMethod ?? '' };
+        return { code: m.employeeCode, name: m.employeeName, esiNumber: m.employee.esiNumber ?? '', ...Object.fromEntries(keys.map((k) => [k, v[k] ?? ''])), tdsMethod: v.tdsMethod ?? '' };
       });
-      const settings = (await getSettings()).statutory;
+      const allSettings = await getSettings();
+      const settings = allSettings.statutory;
+      const pfEst = allSettings.branding.employerPfNumber ? ` · Company PF No: ${allSettings.branding.employerPfNumber}` : '';
       const report: ReportData = {
         title: `Statutory Deductions — ${periodLabel(run.year, run.month)}`,
-        subtitle: `${members.length} employees · ${settings.confirmedBy ? `figures confirmed by ${settings.confirmedBy} on ${settings.confirmedOn}` : 'statutory figures not confirmed'}`,
+        subtitle: `${members.length} employees${pfEst} · ${settings.confirmedBy ? `figures confirmed by ${settings.confirmedBy} on ${settings.confirmedOn}` : 'statutory figures not confirmed'}`,
         banners: [
           ...(run.status !== 'FINALISED' ? [`Payroll status: ${run.status.replace('_', ' ')} — figures are not final.`] : []),
         ],
         columns: [
           { header: 'Employee ID', key: 'code' },
           { header: 'Employee Name', key: 'name' },
+          { header: 'ESI Number', key: 'esiNumber' },
           { header: 'PF Wages', key: 'pfWages', numeric: true },
           { header: 'PF Employee', key: 'pfEmployee', numeric: true },
           { header: 'PF Employer', key: 'pfEmployer', numeric: true },
@@ -170,7 +190,7 @@ export function registerStatutoryRoutes(r: ApiRegistry) {
           { header: 'TDS Basis', key: 'tdsMethod' },
         ],
         rows,
-        totals: { code: 'Total', name: '', ...Object.fromEntries(keys.map((k) => [k, money(totals[k])])), tdsMethod: '' },
+        totals: { code: 'Total', name: '', esiNumber: '', ...Object.fromEntries(keys.map((k) => [k, money(totals[k])])), tdsMethod: '' },
       };
       if (query.format !== 'json') await audit.write({ actorId: user.id, action: 'report.exported', entity: 'payroll_run', entityId: run.id, metadata: { report: 'statutory', format: query.format }, ip });
       return sendReport(res, query.format, report, `statutory-${run.year}-${String(run.month).padStart(2, '0')}`);

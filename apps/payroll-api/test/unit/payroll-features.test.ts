@@ -3,7 +3,7 @@ import { dec } from '@nexzi/server-core';
 import { calculateEmployee, employedDaysInMonth, type CalcSettings, type ComponentDef, type EmployeeCalcInput } from '../../src/payroll/engine';
 import { buildStatutoryFormulas, DEFAULT_STATUTORY, type StatutorySettings } from '../../src/statutory/rules';
 import { applyTemplate, templateProblems } from '../../src/modules/salary-template';
-import { amountInWords } from '../../src/output/templates';
+import { amountInWords, renderPayslipHtml, type PayslipData } from '../../src/output/templates';
 import type { SalaryTemplate } from '../../src/settings';
 
 const comp = (o: Partial<ComponentDef> & Pick<ComponentDef, 'code' | 'type' | 'basis'>): ComponentDef => ({
@@ -120,6 +120,107 @@ describe('salary structure template', () => {
     expect(templateProblems({ enabled: true, lines: [{ code: 'HRA', method: 'AMOUNT', value: 1 }] }, rows).join(' ')).toMatch(/only fixed components/);
     const over = applyTemplate({ enabled: true, lines: [{ code: 'BASIC', method: 'AMOUNT', value: 200000 }, { code: 'SPECIAL', method: 'BALANCE', value: null }] }, rows, dec('100000'));
     expect(over.problems[0]).toMatch(/exceed the gross/);
+  });
+
+  it('calculates Basic 50%, editable Special 20%, DA 20%, HRA 30%, retains Conveyance, and excludes Incentives', () => {
+    const stdRows = [
+      { id: 'b', code: 'BASIC', name: 'Basic Salary', type: 'EARNING', basis: 'FIXED', percentOfCode: null, defaultPercentage: null, active: true, sortOrder: 1 },
+      { id: 'sp', code: 'SPECIAL', name: 'Special Allowance', type: 'EARNING', basis: 'PERCENTAGE', percentOfCode: 'BASIC', defaultPercentage: dec(20), active: true, sortOrder: 2 },
+      { id: 'da', code: 'DA', name: 'Dearness Allowance', type: 'EARNING', basis: 'PERCENTAGE', percentOfCode: 'BASIC', defaultPercentage: dec(20), active: true, sortOrder: 3 },
+      { id: 'hr', code: 'HRA', name: 'HRA', type: 'EARNING', basis: 'PERCENTAGE', percentOfCode: 'BASIC', defaultPercentage: dec(30), active: true, sortOrder: 4 },
+      { id: 'cv', code: 'CONVEYANCE', name: 'Conveyance', type: 'EARNING', basis: 'FIXED', percentOfCode: null, defaultPercentage: null, active: true, sortOrder: 5 },
+      { id: 'inc', code: 'INCENTIVES', name: 'Incentives', type: 'EARNING', basis: 'FIXED', percentOfCode: null, defaultPercentage: null, active: true, sortOrder: 6 },
+      { id: 'pt', code: 'PT', name: 'Professional Tax', type: 'DEDUCTION', basis: 'FIXED', percentOfCode: null, defaultPercentage: null, active: true, sortOrder: 9 },
+    ] as unknown as Parameters<typeof applyTemplate>[1];
+    const stdTpl: SalaryTemplate = {
+      enabled: true,
+      lines: [
+        { code: 'BASIC', method: 'PERCENT_OF_GROSS', value: 50 },
+        { code: 'SPECIAL', method: 'RATE', value: 20 },
+        { code: 'DA', method: 'RATE', value: 20 },
+        { code: 'HRA', method: 'RATE', value: 30 },
+        { code: 'CONVEYANCE', method: 'AMOUNT', value: 1600 },
+        { code: 'PT', method: 'AMOUNT', value: 200 },
+      ],
+    };
+    const r1 = applyTemplate(stdTpl, stdRows, dec('50000'));
+    expect(r1.problems).toEqual([]);
+    // Basic = 25000, Special = 5000, DA = 5000, HRA = 7500, Conveyance = 1600 -> Gross = 44100.00
+    expect(r1.lines.map((l) => [l.code, l.percentage, l.amount, l.editablePercentage])).toEqual([
+      ['BASIC', '50', '25000.00', false],
+      ['SPECIAL', '20', '5000.00', true],
+      ['DA', '20', '5000.00', true],
+      ['HRA', '30', '7500.00', true],
+      ['CONVEYANCE', null, '1600.00', false],
+      ['PT', null, '200.00', false],
+    ]);
+    expect(r1.earnings).toBe('44100.00');
+    expect(r1.net).toBe('43900.00');
+
+    // Manual percentage overrides automatically recalculate amounts & gross earnings
+    const r2 = applyTemplate(stdTpl, stdRows, dec('50000'), { percentages: { SPECIAL: 25, DA: 15, HRA: 40 } });
+    expect(r2.problems).toEqual([]);
+    expect(r2.lines.find((l) => l.code === 'SPECIAL')?.amount).toBe('6250.00');
+    expect(r2.lines.find((l) => l.code === 'DA')?.amount).toBe('3750.00');
+    expect(r2.lines.find((l) => l.code === 'HRA')?.amount).toBe('10000.00');
+    expect(r2.earnings).toBe('46600.00');
+
+    // Incentives cannot be included in the salary structure template
+    const badTpl: SalaryTemplate = { enabled: true, lines: [...stdTpl.lines, { code: 'INCENTIVES', method: 'AMOUNT', value: 500 }] };
+    expect(templateProblems(badTpl, stdRows).join(' ')).toMatch(/Incentives are not applicable/);
+  });
+});
+
+describe('payslip HTML rendering', () => {
+  it('prints company PF number, individual ESI number, and omits generated timestamp from notes and footer', () => {
+    const data: PayslipData = {
+      companyName: 'NexziByte Solutions Pvt Ltd',
+      companyAddress: 'Gachibowli, Hyderabad',
+      logoDataUrl: null,
+      primaryColor: '#23205f',
+      accentColor: '#6a4cf5',
+      employerPfNumber: 'TSHYD1234567000',
+      period: 'October 2026',
+      periodShort: 'OCT 2026',
+      runStatus: 'FINALISED',
+      generatedAt: '2026-10-31 12:34 UTC',
+      watermark: null,
+      banners: [],
+      slips: [
+        {
+          employeeCode: 'E-001',
+          employeeName: 'Radhakrishna',
+          department: 'Engineering',
+          designation: 'Developer',
+          dateJoined: '01 Jan 2025',
+          manager: 'Lead',
+          paymentMode: 'Bank Transfer',
+          bankName: 'HDFC',
+          ifsc: 'HDFC0001234',
+          bankAccount: 'XXXXXXXX1234',
+          uan: '102242295762',
+          pfNumber: 'TSHYD123456700000001',
+          esiNumber: 'ESI002',
+          pan: 'ABCDE1234F',
+          days: { daysInMonth: '31', employedDays: '31', lopDays: '0', payableDays: '31' },
+          earnings: [{ name: 'Basic Salary', amount: '25000.00' }],
+          contributions: [{ name: 'Provident Fund', amount: '1800.00' }],
+          deductions: [{ name: 'Professional Tax', amount: '200.00' }],
+          gross: '25000.00',
+          totalContributions: '1800.00',
+          totalOtherDeductions: '200.00',
+          totalDeductions: '2000.00',
+          net: '23000.00',
+          netInWords: 'Twenty Three Thousand Rupees only',
+          employer: { pf: '1950.00', esi: '0.00', gratuity: '1202.50', ctc: '28152.50' },
+        },
+      ],
+    };
+    const html = renderPayslipHtml(data);
+    expect(html).toContain('PF Establishment No: TSHYD1234567000');
+    expect(html).toContain('ESI002');
+    expect(html).not.toContain('2026-10-31 12:34 UTC');
+    expect(html).not.toMatch(/Generated\s+on|Generated\s+at/i);
   });
 });
 

@@ -146,7 +146,19 @@ export interface SalaryTemplate {
 }
 export interface TemplatePreview {
   monthlyGross: string;
-  lines: { componentId: string; code: string; name: string; type: 'EARNING' | 'DEDUCTION'; basis: string; method: TemplateMethod; value: string; amount: string }[];
+  lines: {
+    componentId: string;
+    code: string;
+    name: string;
+    type: 'EARNING' | 'DEDUCTION';
+    basis: string;
+    method: TemplateMethod;
+    value: string;
+    percentage: string | null;
+    percentOfCode: string | null;
+    editablePercentage: boolean;
+    amount: string;
+  }[];
   earnings: string;
   deductions: string;
   net: string;

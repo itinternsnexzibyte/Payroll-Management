@@ -100,13 +100,13 @@ export function createApp() {
       registerSelfServiceRoutes(r);
       registerStatutoryRoutes(r);
       registerBankRoutes(r);
+      registerAnalyticsRoutes(r);
       registerAttendanceRoutes(r);
       registerAttendanceSessionRoutes(r);
       registerWorkforceRoutes(r);
       registerEmployeeWorkforceDetailsRoutes(r);
       registerClientRoutes(r);
       registerCalendarNotificationRoutes(r);
-      registerAnalyticsRoutes(r);
       registerOrganizationRoutes(r);
       registerSimulatorRoutes(r);
       registerExplainerRoutes(r);

@@ -21,6 +21,7 @@ interface Me {
   panNumber: string | null;
   uanNumber: string | null;
   pfNumber: string | null;
+  esiNumber: string | null;
 }
 
 type Form = Pick<Me, 'fullName' | 'departmentId' | 'designationId' | 'contactEmail' | 'contactPhone' | 'panNumber' | 'uanNumber' | 'pfNumber'>;
@@ -70,6 +71,7 @@ function MyDetailsCard({ me }: { me: Me }) {
         <Field label="PAN number"><Input value={form.panNumber ?? ''} onChange={(e) => set('panNumber', e.target.value.toUpperCase())} maxLength={10} placeholder="ABCDE1234F" /></Field>
         <Field label="UAN"><Input inputMode="numeric" value={form.uanNumber ?? ''} onChange={(e) => set('uanNumber', e.target.value)} maxLength={12} /></Field>
         <Field label="PF number"><Input value={form.pfNumber ?? ''} onChange={(e) => set('pfNumber', e.target.value.toUpperCase())} maxLength={30} /></Field>
+        <Field label="ESI number" locked="Set by the payroll team"><Input value={me.esiNumber ?? 'Not assigned'} disabled /></Field>
         <div className="flex justify-end sm:col-span-2">
           <Button type="submit" loading={save.isPending}>Save my details</Button>
         </div>

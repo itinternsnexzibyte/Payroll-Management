@@ -149,9 +149,10 @@ export const DEFAULT_SETTINGS: PayrollSettings = {
     enabled: true,
     lines: [
       { code: 'BASIC', method: 'PERCENT_OF_GROSS', value: 50 },
-      { code: 'HRA', method: 'RATE', value: 40 },
+      { code: 'SPECIAL', method: 'RATE', value: 20 },
+      { code: 'DA', method: 'RATE', value: 20 },
+      { code: 'HRA', method: 'RATE', value: 30 },
       { code: 'PT', method: 'AMOUNT', value: 200 },
-      { code: 'SPECIAL', method: 'BALANCE', value: null },
     ],
   },
   // Off by default so existing calculations do not change; switch on in Payroll settings → Salary structure.
