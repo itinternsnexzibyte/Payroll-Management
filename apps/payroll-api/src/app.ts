@@ -17,6 +17,7 @@ import { registerKnowledgeRoutes } from './knowledge/routes';
 import { registerInputToolRoutes } from './payroll/input-tools';
 import { registerLeaveRoutes } from './leave/routes';
 import { registerLoanRoutes } from './loans/routes';
+import { registerHealthInsuranceRoutes } from './health-insurance/routes';
 import { registerBonusRoutes } from './bonuses/routes';
 import { registerSelfServiceRoutes } from './self-service/routes';
 import { registerStatutoryRoutes } from './statutory/routes';
@@ -100,6 +101,7 @@ export function createApp() {
       registerInputToolRoutes(r);
       registerLeaveRoutes(r);
       registerLoanRoutes(r);
+      registerHealthInsuranceRoutes(r);
       registerBonusRoutes(r);
       registerSelfServiceRoutes(r);
       registerStatutoryRoutes(r);

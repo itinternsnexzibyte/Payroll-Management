@@ -1,6 +1,6 @@
 'use client';
 import { Suspense } from 'react';
-import { Activity, ArrowLeftRight, Banknote, BarChart3, Beaker, Bell, BookOpen, Building2, CalendarCheck2, CalendarDays, CalendarRange, ClipboardList, FileText, Fingerprint, FlaskConical, Gift, HandCoins, Landmark, LayoutDashboard, LineChart, Microscope, Network, ScrollText, Settings2, ShieldAlert, ShieldCheck, Upload, UserRound, Users, UsersRound, Wallet } from 'lucide-react';
+import { Activity, ArrowLeftRight, Banknote, BarChart3, Beaker, Bell, BookOpen, Building2, CalendarCheck2, CalendarDays, CalendarRange, ClipboardList, FileText, Fingerprint, FlaskConical, Gift, HandCoins, HeartPulse, Landmark, LayoutDashboard, LineChart, Microscope, Network, ScrollText, Settings2, ShieldAlert, ShieldCheck, Upload, UserRound, Users, UsersRound, Wallet } from 'lucide-react';
 import { SearchPalette } from '@/components/search-palette';
 import { AppShell, BrandMark, Spinner, type NavItem } from '@nexzi/ui';
 
@@ -10,6 +10,8 @@ const NAV: NavItem[] = [
   { label: 'My Form 16', href: '/my/form16', icon: FileText, permission: 'self.service', section: 'Employee dashboard', when: (u) => Boolean(u.employeeLinked) },
   { label: 'My profile', href: '/my/account', icon: UserRound, permission: 'self.service', section: 'Employee dashboard', when: (u) => Boolean(u.employeeLinked) },
   { label: 'My leave', href: '/my/leave', icon: CalendarDays, permission: 'self.service', section: 'Employee dashboard', when: (u) => Boolean(u.employeeLinked) },
+  { label: 'My health insurance', href: '/my/health-insurance', icon: HeartPulse, permission: 'self.service', section: 'Employee dashboard', when: (u) => Boolean(u.employeeLinked) },
+  { label: 'My salary advances', href: '/my/advances', icon: HandCoins, permission: 'self.service', section: 'Employee dashboard', when: (u) => Boolean(u.employeeLinked) },
   { label: 'My attendance', href: '/my/attendance', icon: CalendarCheck2, permission: 'self.service', section: 'Employee dashboard', when: (u) => Boolean(u.employeeLinked) },
   { label: 'Notifications', href: '/notifications', icon: Bell, permission: 'notifications.view', section: 'Employee dashboard', when: (u) => Boolean(u.employeeLinked) },
   { label: 'Payroll runs', href: '/payroll', icon: CalendarCheck2, permission: 'payroll.view', section: 'Payroll' },
@@ -23,7 +25,8 @@ const NAV: NavItem[] = [
   { label: 'Paysheet', href: '/reports', icon: BarChart3, permission: 'reports.view', section: 'Payroll' },
   { label: 'Form 16', href: '/form16', icon: FileText, permission: 'reports.view', section: 'Payroll' },
   { label: 'Bank salary payments', href: '/bank', icon: Banknote, permission: ['bank.view', 'bank.manage', 'bank.export'], section: 'Payroll' },
-  { label: 'Loans & advances', href: '/advances', icon: HandCoins, permission: 'loans.manage', section: 'Payroll' },
+  { label: 'Loans & advances', href: '/advances', icon: HandCoins, permission: ['loans.manage', 'payroll.approve'], section: 'Payroll' },
+  { label: 'Health insurance', href: '/health-insurance', icon: HeartPulse, permission: ['employees.manage', 'payroll.input', 'payroll.approve', 'leave.approve'], section: 'People' },
   { label: 'Bonuses', href: '/bonuses', icon: Gift, permission: ['bonuses.manage', 'payroll.approve'], section: 'Payroll' },
   { label: 'Employees', href: '/employees', icon: UsersRound, permission: 'employees.view', section: 'People' },
   { label: 'Organisation structure', href: '/organization', icon: Network, permission: 'employees.view', section: 'People' },

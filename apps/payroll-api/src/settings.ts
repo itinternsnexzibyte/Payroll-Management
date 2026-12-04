@@ -66,6 +66,7 @@ export const settingsSchema = z.object({
     advanceRecovery: z.string().max(40).nullable(),
     bonus: z.string().max(40).nullable(),
     incentive: z.string().max(40).nullable(),
+    healthInsurance: z.string().max(40).nullable().default(null),
   }),
   /** Email notifications (no amounts are ever included in emails). */
   emailNotifications: z.object({
@@ -178,7 +179,7 @@ export const DEFAULT_SETTINGS: PayrollSettings = {
     employerLin: '1543417503',
     employerEsiCode: '52000526380001099',
   },
-  inputMappings: { unpaidLeaveDays: null, advanceRecovery: null, bonus: null, incentive: null },
+  inputMappings: { unpaidLeaveDays: null, advanceRecovery: null, bonus: null, incentive: null, healthInsurance: null },
   emailNotifications: { reviewRequests: true, readyToFinalise: true, payslipsAvailable: true, leaveDecisions: true, attendanceAlerts: false },
 };
 

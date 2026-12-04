@@ -14,6 +14,7 @@ import { periodLabel, saveInputs, type InputEntry } from './service';
 import { unpaidLeaveDays } from '../leave/routes';
 import { advanceInstalments } from '../loans/routes';
 import { approvedBonuses } from '../bonuses/routes';
+import { activeHealthInsuranceDeductions } from '../health-insurance/routes';
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
 
@@ -43,6 +44,7 @@ export async function fillFromModules(runId: string, user: AuthUser, ip: string 
     advanceRecovery: () => advanceInstalments(run.year, run.month, ids),
     bonus: async () => (await approvedBonuses(run.year, run.month, ids)).bonus,
     incentive: async () => (await approvedBonuses(run.year, run.month, ids)).incentive,
+    healthInsurance: () => activeHealthInsuranceDeductions(run.year, run.month, ids),
   };
   const entries: InputEntry[] = [];
   const summary: Record<string, { inputKey: string; employees: number; total: string }> = {};

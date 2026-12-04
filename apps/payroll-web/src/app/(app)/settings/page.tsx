@@ -65,6 +65,7 @@ const ALERT_FIELDS: { key: Exclude<keyof AnomalyRules, 'enabled'>; label: string
 const MAPPINGS: { key: keyof Settings['inputMappings']; label: string; hint: string }[] = [
   { key: 'unpaidLeaveDays', label: 'Unpaid leave days (LOP)', hint: 'Approved leave of unpaid leave types in the payroll month.' },
   { key: 'advanceRecovery', label: 'Salary advance / loan recovery', hint: 'The monthly instalment of the employee’s active salary advance or loan.' },
+  { key: 'healthInsurance', label: 'Health insurance deduction', hint: 'Approved employee health insurance monthly premium (separate from statutory PF/ESI/TDS).' },
   { key: 'bonus', label: 'Bonus', hint: 'Approved bonuses for the payroll month.' },
 ];
 const EMAILS: { key: keyof Settings['emailNotifications']; label: string }[] = [

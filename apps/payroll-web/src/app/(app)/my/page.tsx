@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { Download, FileText, UserRound } from 'lucide-react';
+import { Download, FileText, HandCoins, HeartPulse, UserRound } from 'lucide-react';
 import { Alert, Button, Card, DataTable, EmptyState, ErrorState, PageHeader, RequirePermission, Spinner, download, errorMessage, formatDateTime, get, useToast } from '@nexzi/ui';
 
 interface Me {
@@ -19,7 +19,7 @@ export default function MyPage() {
   const slips = useQuery({ queryKey: ['me-payslips'], queryFn: () => get<Slip[]>('/me/payslips'), retry: false, enabled: me.isSuccess });
   return (
     <RequirePermission permission="self.service">
-      <PageHeader title="Employee dashboard" description="Your issued payslips and annual Form 16 — download each document in the approved format once payroll is finalised." breadcrumbs={[{ label: 'Employee dashboard' }]} actions={<div className="flex gap-4"><Link href="/my/form16" className="inline-flex items-center gap-2 text-sm font-medium text-cobalt hover:underline"><FileText className="h-4 w-4" /> My Form 16</Link><Link href="/my/account" className="inline-flex items-center gap-2 text-sm font-medium text-cobalt hover:underline"><UserRound className="h-4 w-4" /> My profile</Link></div>} />
+      <PageHeader title="Employee dashboard" description="Your issued payslips, Form 16, health insurance enrolments, and salary advance applications." breadcrumbs={[{ label: 'Employee dashboard' }]} actions={<div className="flex flex-wrap gap-4"><Link href="/my/form16" className="inline-flex items-center gap-2 text-sm font-medium text-cobalt hover:underline"><FileText className="h-4 w-4" /> My Form 16</Link><Link href="/my/health-insurance" className="inline-flex items-center gap-2 text-sm font-medium text-cobalt hover:underline"><HeartPulse className="h-4 w-4" /> Health insurance</Link><Link href="/my/advances" className="inline-flex items-center gap-2 text-sm font-medium text-cobalt hover:underline"><HandCoins className="h-4 w-4" /> Salary advances</Link><Link href="/my/account" className="inline-flex items-center gap-2 text-sm font-medium text-cobalt hover:underline"><UserRound className="h-4 w-4" /> My profile</Link></div>} />
       {me.isLoading ? (
         <Spinner />
       ) : me.error ? (

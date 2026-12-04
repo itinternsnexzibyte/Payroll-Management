@@ -215,6 +215,8 @@ model Employee {
   entitlements   LeaveEntitlement[]
   bankAccount    EmployeeBankAccount?
   loans          Loan[]
+  advanceRequests SalaryAdvanceRequest[]
+  healthInsuranceApplications HealthInsuranceApplication[]
   bonuses        BonusEntry[]
   attendanceRecords AttendanceRecord[]
   attendanceWorkSessions AttendanceWorkSession[]
@@ -996,6 +998,7 @@ model Loan {
   createdById   String?    @db.Uuid
   createdByName String?
   updatedAt     DateTime   @updatedAt
+  advanceRequest SalaryAdvanceRequest?
 
   @@index([employeeId, status])
   @@map("loans")
@@ -1241,4 +1244,91 @@ model EpfoEcrReturn {
   @@index([payrollRunId, generatedAt])
   @@index([status])
   @@map("epfo_ecr_returns")
+}
+
+// ---------------------------------------------------------------- Employee health insurance applications
+
+enum HealthInsuranceStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum HealthInsuranceCoverage {
+  INDIVIDUAL
+  FAMILY
+  PARENTS
+  FAMILY_AND_PARENTS
+}
+
+/// Employee health insurance enrolment applications. Kept strictly separate from statutory PF/ESI/TDS;
+/// approved monthly premiums feed the payroll input column mapped to "healthInsurance".
+model HealthInsuranceApplication {
+  id               String                  @id @default(uuid()) @db.Uuid
+  employeeId       String                  @db.Uuid
+  employee         Employee                @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  planName         String                  @db.VarChar(120)
+  coverageType     HealthInsuranceCoverage @default(INDIVIDUAL)
+  sumInsured       Decimal                 @db.Decimal(18, 2)
+  monthlyPremium   Decimal                 @db.Decimal(18, 4)
+  dependentsCount  Int                     @default(0)
+  dependentsDetail String?
+  policyNumber     String?                 @db.VarChar(80)
+  effectiveYear    Int
+  effectiveMonth   Int
+  endYear          Int?
+  endMonth         Int?
+  reason           String?
+  status           HealthInsuranceStatus   @default(REQUESTED)
+  requestedById    String?                 @db.Uuid
+  requestedByName  String?
+  decidedById      String?                 @db.Uuid
+  decidedByName    String?
+  decidedAt        DateTime?
+  decisionNote     String?
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+
+  @@index([employeeId, status])
+  @@index([status, createdAt])
+  @@map("health_insurance_applications")
+}
+
+// ---------------------------------------------------------------- Employee salary advance applications
+
+enum AdvanceRequestStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+/// Employee self-service salary advance application. Once approved, creates an active Loan (kind = ADVANCE)
+/// whose monthly repayment schedule feeds the mapped "advanceRecovery" payroll input.
+model SalaryAdvanceRequest {
+  id                String               @id @default(uuid()) @db.Uuid
+  employeeId        String               @db.Uuid
+  employee          Employee             @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  amount            Decimal              @db.Decimal(18, 4)
+  repaymentMonths   Int
+  monthlyInstalment Decimal              @db.Decimal(18, 4)
+  startYear         Int
+  startMonth        Int
+  reason            String
+  status            AdvanceRequestStatus @default(REQUESTED)
+  loanId            String?              @unique @db.Uuid
+  loan              Loan?                @relation(fields: [loanId], references: [id], onDelete: SetNull)
+  requestedById     String?              @db.Uuid
+  requestedByName   String?
+  decidedById       String?              @db.Uuid
+  decidedByName     String?
+  decidedAt         DateTime?
+  decisionNote      String?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  @@index([employeeId, status])
+  @@index([status, createdAt])
+  @@map("salary_advance_requests")
 }

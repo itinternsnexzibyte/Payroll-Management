@@ -1,13 +1,16 @@
-# Roadmap — planned modules
+# Roadmap — delivered modules
 
-These modules are planned and are **not implemented**. No screens, routes or buttons exist for them yet, by design: incomplete forms would be confusing in production.
+All previously planned self-service and statutory modules are now implemented:
 
 ## Employee health insurance application
-- Status: planned.
-- Expected integration: employee self-service request, approval by HR, and a deduction component fed through the existing input mappings.
-- Keep it separate from statutory PF/ESI/TDS settings.
+- Status: **implemented**.
+- Self-service application (`/my/health-insurance`), HR review & approval workflow (`/health-insurance`), and payroll deduction fed through `inputMappings.healthInsurance` (`POST /health-insurance/setup-mapping` configures `HEALTH_INS`).
+- Kept strictly separate from statutory PF / ESI / TDS settings.
 
 ## Employee salary advance application
-- Status: planned.
-- Today the advance is entered by authorised users as a monthly input (Salary advance / advance recovery mapping). It is not requested by employees.
-- Expected integration: employee request, approval workflow, repayment schedule that writes the monthly advance recovery input.
+- Status: **implemented**.
+- Self-service request with live repayment schedule preview (`/my/advances`), HR approval workflow (`/advances`), and automatic creation of an active monthly recovery schedule that feeds `inputMappings.advanceRecovery` on payroll fill and auto-payroll.
+
+## Form 16 generation
+- Status: **implemented**.
+- Annual Form 16 Part A/B certificates (UI + PDF) for HR (`/form16`) and employee self-service (`/my/form16`), built strictly from finalised payroll runs.

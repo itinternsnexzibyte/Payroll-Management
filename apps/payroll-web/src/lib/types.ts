@@ -128,7 +128,7 @@ export interface Settings {
   separateApprover: boolean;
   unusualChangeThresholdPercent: number | null;
   anomalyRules: AnomalyRules;
-  inputMappings: { unpaidLeaveDays: string | null; advanceRecovery: string | null; bonus: string | null; incentive: string | null };
+  inputMappings: { unpaidLeaveDays: string | null; advanceRecovery: string | null; bonus: string | null; incentive: string | null; healthInsurance: string | null };
   emailNotifications: { reviewRequests: boolean; readyToFinalise: boolean; payslipsAvailable: boolean; leaveDecisions: boolean; attendanceAlerts: boolean };
   salaryTemplate: SalaryTemplate;
   proration: { enabled: boolean };
