@@ -13,6 +13,7 @@
     "db:migrate": "prisma migrate deploy",
     "db:migrate:dev": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
+    "db:seed:team": "tsx scripts/seed-team-3months.ts",
     "bootstrap:admin": "node dist/bootstrap-admin.js",
     "test": "vitest run",
     "test:unit": "vitest run test/unit"
