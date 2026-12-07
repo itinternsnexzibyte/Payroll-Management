@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   AppError,
   Dec,
+  attachment,
   idParam,
   money,
   notFound,
@@ -304,6 +305,31 @@ export async function buildEpfoPreview(runId: string) {
   };
 }
 
+/**
+ * Formats PF-eligible members into the official EPFO Unified Portal ECR 2.0 `#~#`-delimited text file.
+ * Columns (11 fields, whole rupees per EPFO portal spec):
+ * UAN#~#MEMBER_NAME#~#GROSS_WAGES#~#EPF_WAGES#~#EPS_WAGES#~#EDLI_WAGES#~#EPF_CONTRI_REMITTED#~#EPS_CONTRI_REMITTED#~#EPF_EPS_DIFF_REMITTED#~#NCP_DAYS#~#REFUND_OF_ADVANCES
+ */
+export function buildEpfoEcrText(preview: Awaited<ReturnType<typeof buildEpfoPreview>>): string {
+  const whole = (v: string | null | undefined) => Math.round(Number(v ?? 0));
+  const cleanName = (name: string) => name.replace(/#~#/g, ' ').replace(/\r?\n/g, ' ').trim().toUpperCase();
+  const lines = preview.records
+    .filter((rec) => rec.pfApplicable)
+    .map((rec) => {
+      const uan = (rec.uan ?? '').replace(/\D/g, '');
+      const gross = whole(rec.grossWages);
+      const epfW = whole(rec.epfWages);
+      const epsW = whole(rec.epsWages);
+      const edliW = whole(rec.edliWages);
+      const eePf = whole(rec.employeePfContribution);
+      const eps = whole(rec.contributionBreakdown.eps);
+      const diff = whole(rec.contributionBreakdown.employerEpf);
+      const ncp = Math.max(0, Math.round(Number(rec.ncpDays ?? 0)));
+      return [uan, cleanName(rec.memberName), gross, epfW, epsW, edliW, eePf, eps, diff, ncp, 0].join('#~#');
+    });
+  return lines.join('\r\n') + (lines.length ? '\r\n' : '');
+}
+
 export function registerEpfoRoutes(r: ApiRegistry) {
   // List calculated/finalised payroll runs available for EPFO ECR.
   r.add({
@@ -346,12 +372,12 @@ export function registerEpfoRoutes(r: ApiRegistry) {
     method: 'get',
     path: '/epfo/payroll-runs/:id/export',
     tag: 'EPFO',
-    summary: 'Download EPFO ECR preview as PDF or Excel',
+    summary: 'Download EPFO ECR as official PDF, Excel, or EPFO Unified Portal #~# .txt file',
     permission: 'epfo.view',
     produces: 'xlsx',
     params: idParam,
     query: z.object({
-      format: z.enum(['pdf', 'xlsx']),
+      format: z.enum(['pdf', 'xlsx', 'txt']),
     }),
     handler: async ({ params, query, res }) => {
       const preview = await buildEpfoPreview(params.id);
@@ -359,6 +385,15 @@ export function registerEpfoRoutes(r: ApiRegistry) {
       const period = `${preview.payrollRun.year}-${String(
         preview.payrollRun.month,
       ).padStart(2, '0')}`;
+
+      if (query.format === 'txt') {
+        const text = buildEpfoEcrText(preview);
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        res.setHeader('Content-Disposition', attachment(`epfo-ecr-portal-${period}.txt`));
+        res.setHeader('Cache-Control', 'no-store');
+        res.send(text);
+        return;
+      }
 
       const breakdownNotes = [...new Set(preview.records.flatMap((record) => record.contributionBreakdown.notes))];
       const banners = [

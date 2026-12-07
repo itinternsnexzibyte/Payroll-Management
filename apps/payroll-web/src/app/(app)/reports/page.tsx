@@ -643,7 +643,7 @@ function EpfoEcrChallan() {
   const { can } = useAuth();
   const [year, setYear] = useState('');
   const [runId, setRunId] = useState('');
-  const [exporting, setExporting] = useState<'pdf' | 'xlsx' | null>(null);
+  const [exporting, setExporting] = useState<'pdf' | 'xlsx' | 'txt' | null>(null);
   const toast = useToast();
 
   const runs = useQuery({
@@ -667,12 +667,13 @@ function EpfoEcrChallan() {
     enabled: Boolean(runId),
   });
 
-  const exportPreview = async (format: 'pdf' | 'xlsx') => {
+  const exportPreview = async (format: 'pdf' | 'xlsx' | 'txt') => {
     if (!runId || !preview.data || exporting !== null) return;
     setExporting(format);
     try {
       const period = `${preview.data.payrollRun.year}-${String(preview.data.payrollRun.month).padStart(2, '0')}`;
-      await download(`/epfo/payroll-runs/${runId}/export?format=${format}`, `epfo-ecr-${period}.${format}`);
+      const filename = format === 'txt' ? `epfo-ecr-portal-${period}.txt` : `epfo-ecr-${period}.${format}`;
+      await download(`/epfo/payroll-runs/${runId}/export?format=${format}`, filename);
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {
@@ -763,6 +764,16 @@ function EpfoEcrChallan() {
                     <Button
                       size="sm"
                       variant="secondary"
+                      icon={<FileText className="h-4 w-4" />}
+                      loading={exporting === 'txt'}
+                      disabled={exporting !== null || p.pfEligibleCount === 0}
+                      onClick={() => void exportPreview('txt')}
+                    >
+                      EPFO Portal (.txt)
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
                       icon={<FileSpreadsheet className="h-4 w-4" />}
                       loading={exporting === 'xlsx'}
                       disabled={exporting !== null || p.records.length === 0}
@@ -980,16 +991,18 @@ function EsicContributions() {
     enabled: Boolean(runId),
   });
 
-  const exportDoc = async (type: 'contractor' | 'history', format: 'pdf' | 'xlsx') => {
+  const exportDoc = async (type: 'contractor' | 'history' | 'portal', format: 'pdf' | 'xlsx') => {
     if (!runId || !preview.data || exporting !== null) return;
     const key = `${type}-${format}`;
     setExporting(key);
     try {
       const period = `${preview.data.payrollRun.year}-${String(preview.data.payrollRun.month).padStart(2, '0')}`;
       const filename =
-        type === 'contractor'
-          ? `esic-monthly-contribution-${period}.${format}`
-          : `esic-contribution-history-${period}.${format}`;
+        type === 'portal'
+          ? `esic-portal-upload-${period}.xlsx`
+          : type === 'contractor'
+            ? `esic-monthly-contribution-${period}.${format}`
+            : `esic-contribution-history-${period}.${format}`;
       await download(`/esic/payroll-runs/${runId}/export${qs({ type, format })}`, filename);
     } catch (e) {
       toast.error(errorMessage(e));
@@ -1051,6 +1064,16 @@ function EsicContributions() {
                 onClick={() => void exportDoc('history', 'pdf')}
               >
                 ESIC History PDF
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<FileSpreadsheet className="h-4 w-4" />}
+                loading={exporting === 'portal-xlsx'}
+                disabled={exporting !== null || d.records.length === 0}
+                onClick={() => void exportDoc('portal', 'xlsx')}
+              >
+                ESIC Portal (.xlsx)
               </Button>
               <Button
                 size="sm"

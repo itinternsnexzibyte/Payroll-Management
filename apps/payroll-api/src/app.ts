@@ -40,6 +40,7 @@ import { registerReadinessRoutes } from './insights/readiness';
 import { registerEpfoRoutes } from './epfo/routes';
 import { registerEsicRoutes } from './esic/routes';
 import { registerForm16Routes } from './form16/routes';
+import { registerFnfRoutes } from './fnf/routes';
 
 export const logger = createLogger('payroll-api', config.LOG_LEVEL);
 
@@ -95,6 +96,7 @@ export function createApp() {
       registerEpfoRoutes(r);
       registerEsicRoutes(r);
       registerForm16Routes(r);
+      registerFnfRoutes(r);
       registerAnomalyRoutes(r);
       registerReconciliationRoutes(r);
       registerKnowledgeRoutes(r);

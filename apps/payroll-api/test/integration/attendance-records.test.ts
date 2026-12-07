@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Agent } from 'supertest';
 import { prisma } from '../../src/db';
-import { app, login, ORIGIN, resetDb } from '../helpers';
+import { login, ORIGIN, resetDb } from '../helpers';
 
 let admin: Agent;
 let user: Agent;

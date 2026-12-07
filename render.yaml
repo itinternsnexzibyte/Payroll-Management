@@ -45,9 +45,9 @@ services:
       - key: PAYSLIP_COMPANY_NAME
         value: NexziByte Solutions
       - key: PAYROLL_RULES_APPROVED
-        value: false
+        value: true
       - key: PAYSLIP_FORMAT_APPROVED
-        value: false
+        value: true
       - key: VIEWER_ROLE_ENABLED
         value: false
       - key: SIGNUP_ENABLED

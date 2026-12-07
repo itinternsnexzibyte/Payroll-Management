@@ -982,7 +982,7 @@ export function registerOutputRoutes(r: ApiRegistry) {
     summary: 'Dashboard figures from live data (amounts only with permission)',
     handler: async ({ user }) => {
       const now = new Date();
-      const [activeEmployees, drafts, awaitingReview, awaitingApproval, recentFinalised, current, recentEvents, trend] = await Promise.all([
+      const [activeEmployees, drafts, awaitingReview, awaitingApproval, recentFinalised, current, recentEvents, trend, pendingLeave, pendingHealthInsurance, pendingSalaryAdvances, pendingBonuses] = await Promise.all([
         user.permissions.has('employees.view') ? prisma.employee.count({ where: { status: 'ACTIVE' } }) : Promise.resolve(null),
         prisma.payrollRun.count({ where: { status: { in: ['DRAFT', 'CALCULATED'] } } }),
         prisma.payrollRun.count({ where: { status: 'UNDER_REVIEW' } }),
@@ -991,6 +991,16 @@ export function registerOutputRoutes(r: ApiRegistry) {
         prisma.payrollRun.findUnique({ where: { year_month: { year: now.getUTCFullYear(), month: now.getUTCMonth() + 1 } } }),
         user.permissions.has('payroll.view') ? prisma.payrollRunEvent.findMany({ orderBy: { occurredAt: 'desc' }, take: 8, include: { payrollRun: { select: { year: true, month: true } } } }) : Promise.resolve([]),
         prisma.payrollRun.findMany({ where: { status: 'FINALISED' }, orderBy: [{ year: 'desc' }, { month: 'desc' }], take: 6 }),
+        user.permissions.has('leave.approve') || user.permissions.has('leave.view') ? prisma.leaveRequest.count({ where: { status: 'REQUESTED' } }) : Promise.resolve(0),
+        user.permissions.has('employees.manage') || user.permissions.has('payroll.approve') || user.permissions.has('payroll.input')
+          ? prisma.healthInsuranceApplication.count({ where: { status: 'REQUESTED' } })
+          : Promise.resolve(0),
+        user.permissions.has('loans.manage') || user.permissions.has('payroll.approve')
+          ? prisma.salaryAdvanceRequest.count({ where: { status: 'REQUESTED' } })
+          : Promise.resolve(0),
+        user.permissions.has('bonuses.manage') || user.permissions.has('payroll.approve')
+          ? prisma.bonusEntry.count({ where: { status: 'PROPOSED' } })
+          : Promise.resolve(0),
       ]);
       const show = canSeeAmounts(user);
       return {
@@ -999,6 +1009,13 @@ export function registerOutputRoutes(r: ApiRegistry) {
         draftRuns: drafts,
         awaitingReview,
         awaitingApproval,
+        pendingApprovals: {
+          leave: pendingLeave,
+          healthInsurance: pendingHealthInsurance,
+          salaryAdvances: pendingSalaryAdvances,
+          bonuses: pendingBonuses,
+          total: pendingLeave + pendingHealthInsurance + pendingSalaryAdvances + pendingBonuses,
+        },
         rulesApproved: config.PAYROLL_RULES_APPROVED,
         recentFinalised: recentFinalised.map((r) => ({ id: r.id, period: periodLabel(r.year, r.month), finalisedAt: r.finalisedAt, employeeCount: r.employeeCount, totalNet: show ? r.totalNet?.toString() ?? null : null })),
         netTrend: show ? trend.reverse().map((r) => ({ period: `${r.year}-${String(r.month).padStart(2, '0')}`, label: periodLabel(r.year, r.month).slice(0, 3) + ' ' + r.year, totalNet: r.totalNet?.toString() ?? '0', totalEarnings: r.totalEarnings?.toString() ?? '0', totalDeductions: r.totalDeductions?.toString() ?? '0' })) : null,

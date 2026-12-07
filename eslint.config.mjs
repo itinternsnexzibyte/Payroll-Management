@@ -4,7 +4,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 
 export default tseslint.config(
   {
-    ignores: ['**/node_modules/**', '**/.next/**', '**/.next-e2e/**', '**/dist/**', '**/generated/**', 'e2e/report/**', 'e2e/test-results/**', '.data/**', '**/next-env.d.ts'],
+    ignores: ['**/node_modules/**', '**/.next/**', '**/.next-build/**', '**/.next-e2e/**', '**/dist/**', '**/generated/**', 'e2e/report/**', 'e2e/test-results/**', '.data/**', '**/next-env.d.ts'],
   },
   ...tseslint.configs.recommended,
   {

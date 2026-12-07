@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AppError, idParam, isoDate, notFound, toIsoDate, type ApiRegistry, type AuthUser } from '@nexzi/server-core';
+import { AppError, idParam, isoDate, notFound, toIsoDate, type ApiRegistry } from '@nexzi/server-core';
 import { prisma, Prisma } from '../db';
 import { audit } from '../audit';
 import { notifyEmployees } from '../notifications';

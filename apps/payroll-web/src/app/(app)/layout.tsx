@@ -1,6 +1,6 @@
 'use client';
 import { Suspense } from 'react';
-import { Activity, ArrowLeftRight, Banknote, BarChart3, Beaker, Bell, BookOpen, Building2, CalendarCheck2, CalendarDays, CalendarRange, ClipboardList, FileText, Fingerprint, FlaskConical, Gift, HandCoins, HeartPulse, Landmark, LayoutDashboard, LineChart, Microscope, Network, ScrollText, Settings2, ShieldAlert, ShieldCheck, Upload, UserRound, Users, UsersRound, Wallet } from 'lucide-react';
+import { Activity, ArrowLeftRight, Banknote, BarChart3, Beaker, Bell, BookOpen, Building2, CalendarCheck2, CalendarDays, CalendarRange, ClipboardList, FileCheck2, FileText, Fingerprint, FlaskConical, Gift, HandCoins, HeartPulse, Landmark, LayoutDashboard, LineChart, Microscope, Network, ScrollText, Settings2, ShieldAlert, ShieldCheck, Upload, UserRound, Users, UsersRound, Wallet } from 'lucide-react';
 import { SearchPalette } from '@/components/search-palette';
 import { AppShell, BrandMark, Spinner, type NavItem } from '@nexzi/ui';
 
@@ -24,6 +24,7 @@ const NAV: NavItem[] = [
   { label: 'Digital twin', href: '/simulator', icon: FlaskConical, permission: 'payroll.view_amounts', section: 'Payroll' },
   { label: 'Paysheet', href: '/reports', icon: BarChart3, permission: 'reports.view', section: 'Payroll' },
   { label: 'Form 16', href: '/form16', icon: FileText, permission: 'reports.view', section: 'Payroll' },
+  { label: 'Full & Final settlement', href: '/fnf', icon: FileCheck2, permission: ['reports.view', 'employees.manage'], section: 'Payroll' },
   { label: 'Bank salary payments', href: '/bank', icon: Banknote, permission: ['bank.view', 'bank.manage', 'bank.export'], section: 'Payroll' },
   { label: 'Loans & advances', href: '/advances', icon: HandCoins, permission: ['loans.manage', 'payroll.approve'], section: 'Payroll' },
   { label: 'Health insurance', href: '/health-insurance', icon: HeartPulse, permission: ['employees.manage', 'payroll.input', 'payroll.approve', 'leave.approve'], section: 'People' },

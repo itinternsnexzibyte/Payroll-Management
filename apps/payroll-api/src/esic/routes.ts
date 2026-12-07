@@ -2,6 +2,9 @@ import { z } from 'zod';
 import {
   AppError,
   Dec,
+  XLSX_MIME,
+  attachment,
+  buildXlsx,
   idParam,
   money,
   notFound,
@@ -196,12 +199,12 @@ export function registerEsicRoutes(r: ApiRegistry) {
     method: 'get',
     path: '/esic/payroll-runs/:id/export',
     tag: 'ESIC',
-    summary: 'Download ESIC Monthly Contribution Details (Contractor-wise) or ESIC Contribution History as PDF or XLSX',
+    summary: 'Download ESIC Contractor-wise statement, Contribution History (PDF/XLSX), or ESIC Portal Upload Excel',
     permission: 'reports.view',
     produces: 'pdf',
     params: idParam,
     query: z.object({
-      type: z.enum(['contractor', 'history']).default('contractor'),
+      type: z.enum(['contractor', 'history', 'portal']).default('contractor'),
       format: z.enum(['pdf', 'xlsx']).default('pdf'),
     }),
     handler: async ({ params, query, res, user, ip }) => {
@@ -210,6 +213,37 @@ export function registerEsicRoutes(r: ApiRegistry) {
       }
       const data = await buildEsicData(params.id);
       const period = `${data.payrollRun.year}-${String(data.payrollRun.month).padStart(2, '0')}`;
+
+      if (query.type === 'portal') {
+        const buf = await buildXlsx([
+          {
+            name: 'ESIC_Monthly_Contribution',
+            columns: [
+              { header: 'IP Number (10 Digits)', key: 'ipNumber', width: 22 },
+              { header: 'IP Name ( Only alphabets and space )', key: 'ipName', width: 32 },
+              { header: 'No of Days for which wages paid/payable during the month', key: 'daysWorked', width: 22 },
+              { header: 'Total Monthly Wages', key: 'monthlyWages', width: 20 },
+              { header: 'Reason Code for Zero workings days(numeric only; provide 0 for all other reasons)', key: 'reasonCode', width: 24 },
+              { header: 'Last Working Day ( Format DD/MM/YYYY  or DD-MM-YYYY)', key: 'lastWorkingDay', width: 22 },
+            ],
+            rows: data.records.map((rec) => ({
+              ipNumber: rec.ipNumber === 'NOT ASSIGNED' ? '' : rec.ipNumber,
+              ipName: rec.employeeName.replace(/[^A-Za-z ]+/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase(),
+              daysWorked: Math.round(Number(rec.daysWorked)),
+              monthlyWages: Math.ceil(Number(rec.monthlyWages)),
+              reasonCode: Number(rec.daysWorked) > 0 ? 0 : 1,
+              lastWorkingDay: '',
+            })),
+          },
+        ]);
+        await audit.write({ actorId: user.id, action: 'report.exported', entity: 'payroll_run', entityId: params.id, metadata: { report: 'esic-portal', format: 'xlsx' }, ip });
+        res.setHeader('Content-Type', XLSX_MIME);
+        res.setHeader('Content-Disposition', attachment(`esic-portal-upload-${period}.xlsx`));
+        res.setHeader('Cache-Control', 'no-store');
+        res.send(buf);
+        return;
+      }
+
       const baseName = query.type === 'contractor' ? `esic-monthly-contribution-${period}` : `esic-contribution-history-${period}`;
 
       if (query.format === 'pdf') {

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Agent } from 'supertest';
 import { prisma } from '../../src/db';
 import { createUser } from '../../src/bootstrap';
-import { app, login, ORIGIN, PASSWORD, resetDb } from '../helpers';
+import { login, ORIGIN, PASSWORD, resetDb } from '../helpers';
 
 let admin: Agent;
 let employee: Agent;

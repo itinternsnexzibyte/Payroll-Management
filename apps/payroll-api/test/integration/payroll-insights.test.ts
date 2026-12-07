@@ -388,5 +388,49 @@ describe('all 7 statutory & payroll PDF document generations', () => {
     // 7. ESIC Contribution History PDF
     const esicHistoryPdf = await getPdf(`/esic/payroll-runs/${runId}/export?type=history&format=pdf`);
     expectValidPdf(esicHistoryPdf);
+
+    // 8. EPFO Unified Portal #~# .txt export & ESIC Portal Upload .xlsx export
+    const ecrTxt = await admin.get(`/epfo/payroll-runs/${runId}/export?format=txt`);
+    expect(ecrTxt.status).toBe(200);
+    expect(ecrTxt.headers['content-type']).toMatch(/text\/plain/);
+    const ecrLines = ecrTxt.text.trim().split(/\r?\n/);
+    expect(ecrLines.length).toBe(2); // 2 PF-eligible employees
+    expect(ecrLines[0].split('#~#')).toHaveLength(11);
+
+    const esicPortalXlsx = await admin.get(`/esic/payroll-runs/${runId}/export?type=portal&format=xlsx`).buffer(true);
+    expect(esicPortalXlsx.status).toBe(200);
+
+    // 9. Admin Dashboard pending approvals summary
+    const dash = await admin.get('/dashboard');
+    expect(dash.status).toBe(200);
+    expect(dash.body.pendingApprovals).toMatchObject({ leave: 0, healthInsurance: 0, salaryAdvances: 0, bonuses: 0, total: 0 });
+
+    // 10. Full & Final (F&F) Settlement preview & branded PDF
+    const fnfPrev = await post(admin, '/fnf/preview', {
+      employeeId: emp.high,
+      lastWorkingDate: '2026-09-15',
+      includeFinalMonthSalary: true,
+      leaveEncashmentDays: 5,
+      includeGratuity: true,
+      noticeShortfallDays: 0,
+      otherEarnings: '2500',
+      otherDeductions: '500',
+      remarks: 'Standard F&F clearance',
+    });
+    expect(fnfPrev.status).toBe(200);
+    expect(fnfPrev.body.employee.employeeCode).toBe('T-3');
+    expect(Number(fnfPrev.body.totals.netSettlement)).toBeGreaterThan(0);
+
+    const fnfPdf = await admin
+      .post('/fnf/pdf')
+      .set('Origin', ORIGIN)
+      .send({ employeeId: emp.high, lastWorkingDate: '2026-09-15', leaveEncashmentDays: 5 })
+      .buffer(true)
+      .parse((r, cb) => {
+        const chunks: Buffer[] = [];
+        r.on('data', (c: Buffer) => chunks.push(c));
+        r.on('end', () => cb(null, Buffer.concat(chunks)));
+      });
+    expectValidPdf(fnfPdf);
   }, 60_000);
 });

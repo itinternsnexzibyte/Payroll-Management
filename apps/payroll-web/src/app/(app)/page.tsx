@@ -3,8 +3,8 @@ import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, CalendarClock, CheckCircle2, ClipboardCheck, FilePen, FileText, Sparkles, Upload, UsersRound, Wallet } from 'lucide-react';
-import { Card, EmptyState, ErrorState, Spinner, StatCard, StatusBadge, errorMessage, formatDateTime, formatMoney, get, humanize, useAuth } from '@nexzi/ui';
+import { ArrowRight, CalendarClock, CalendarRange, CheckCircle2, ClipboardCheck, FileBadge, FileCheck2, FilePen, FileText, Gift, HandCoins, HeartPulse, Sparkles, UsersRound } from 'lucide-react';
+import { Badge, Card, EmptyState, ErrorState, Spinner, StatCard, StatusBadge, errorMessage, formatDateTime, formatMoney, get, humanize, useAuth } from '@nexzi/ui';
 import { SimpleBarChart } from '@/components/bar-chart';
 import { OVERALL, ScoreRing, type Readiness } from '@/components/readiness-score';
 
@@ -14,6 +14,7 @@ interface Dashboard {
   draftRuns: number;
   awaitingReview: number;
   awaitingApproval: number;
+  pendingApprovals?: { leave: number; healthInsurance: number; salaryAdvances: number; bonuses: number; total: number };
   rulesApproved: boolean;
   recentFinalised: { id: string; period: string; finalisedAt: string; employeeCount: number; totalNet: string | null }[];
   netTrend: { label: string; totalNet: string }[] | null;
@@ -33,11 +34,22 @@ export default function DashboardPage() {
 
   const quick = [
     { label: 'Employees', href: '/employees', icon: UsersRound, show: can('employees.view') },
-    { label: 'Salary components', href: '/salary-components', icon: Wallet, show: can('salary.view') },
     { label: 'Payroll runs', href: '/payroll', icon: CalendarClock, show: can('payroll.view') },
-    { label: 'Payslips & paysheet', href: '/reports', icon: FileText, show: can('reports.view') },
-    { label: 'Import employees', href: '/employees/import', icon: Upload, show: can('employees.manage') },
+    { label: 'Paysheet, EPFO ECR & ESIC', href: '/reports', icon: FileText, show: can('reports.view') },
+    { label: 'Form 16 certificates', href: '/form16', icon: FileBadge, show: can('reports.view') },
+    { label: 'Health insurance', href: '/health-insurance', icon: HeartPulse, show: can('employees.manage') || can('payroll.approve') || can('payroll.input') },
+    { label: 'Loans & salary advances', href: '/advances', icon: HandCoins, show: can('loans.manage') || can('payroll.approve') },
+    { label: 'Full & Final settlement', href: '/fnf', icon: FileCheck2, show: can('payroll.view_amounts') && can('employees.view') },
   ].filter((x) => x.show);
+
+  const pendingItems = d?.pendingApprovals
+    ? [
+        { label: 'Health insurance applications', count: d.pendingApprovals.healthInsurance, href: '/health-insurance', icon: HeartPulse, show: can('employees.manage') || can('payroll.approve') || can('payroll.input') },
+        { label: 'Salary advance applications', count: d.pendingApprovals.salaryAdvances, href: '/advances', icon: HandCoins, show: can('loans.manage') || can('payroll.approve') },
+        { label: 'Leave requests', count: d.pendingApprovals.leave, href: '/leave', icon: CalendarRange, show: can('leave.approve') || can('leave.view') },
+        { label: 'Bonus proposals', count: d.pendingApprovals.bonuses, href: '/bonuses', icon: Gift, show: can('bonuses.manage') || can('payroll.approve') },
+      ].filter((x) => x.show)
+    : [];
 
   return (
     <>
@@ -66,6 +78,26 @@ export default function DashboardPage() {
             />
           </div>
           {can('payroll.view') && <ReadinessCard />}
+
+          {pendingItems.length > 0 && (
+            <Card title="Pending HR & payroll approvals">
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                {pendingItems.map((item) => (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface/50 px-4 py-3 transition hover:border-secondary/50 hover:bg-mist/30"
+                  >
+                    <span className="flex items-center gap-2.5 text-sm font-medium text-ink">
+                      <item.icon className="h-4 w-4 text-cobalt" />
+                      {item.label}
+                    </span>
+                    <Badge tone={item.count > 0 ? 'warning' : 'neutral'}>{item.count}</Badge>
+                  </Link>
+                ))}
+              </div>
+            </Card>
+          )}
 
           <div className="grid gap-6 xl:grid-cols-3">
             <Card title="Net pay — last finalised months" className="xl:col-span-2">
