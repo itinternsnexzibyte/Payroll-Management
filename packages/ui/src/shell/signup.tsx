@@ -45,15 +45,15 @@ function Stepper({ step }: { step: Step }) {
 }
 
 /** Split-screen sign-up: email → 6-digit code sent by email → name and password. */
-export function SignupScreen({ appName, tagline, company, logo, brandLogo, features }: { appName: string; tagline: string; company: string; logo: ReactNode; brandLogo?: BrandLogo; features: string[] }) {
+export function SignupScreen({ appName, tagline, company, logo, brandLogo, features, hideEmployeePortal = false }: { appName: string; tagline: string; company: string; logo: ReactNode; brandLogo?: BrandLogo; features: string[]; hideEmployeePortal?: boolean }) {
   const router = useRouter();
   const params = useSearchParams();
   const cfg = useSignupConfig();
-  const [accountType, setAccountType] = useState<Portal>(params.get('as') === 'admin' ? 'ADMIN' : 'USER');
+  const [accountType, setAccountType] = useState<Portal>(hideEmployeePortal || params.get('as') === 'admin' ? 'ADMIN' : 'USER');
   const adminAllowed = cfg.data?.adminSignup !== 'off';
   useEffect(() => {
-    if (cfg.data && cfg.data.adminSignup === 'off') setAccountType('USER');
-  }, [cfg.data]);
+    if (!hideEmployeePortal && cfg.data && cfg.data.adminSignup === 'off') setAccountType('USER');
+  }, [cfg.data, hideEmployeePortal]);
   const [step, setStep] = useState<Step>('email');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -155,7 +155,7 @@ export function SignupScreen({ appName, tagline, company, logo, brandLogo, featu
     }
   };
 
-  const disabled = cfg.data && !cfg.data.enabled;
+  const disabled = cfg.data && (!cfg.data.enabled || (hideEmployeePortal && cfg.data.adminSignup === 'off'));
 
   return (
     <div className="grid min-h-screen lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
@@ -215,12 +215,12 @@ export function SignupScreen({ appName, tagline, company, logo, brandLogo, featu
 
               {step === 'email' && (
                 <div className="space-y-3">
-                  <PortalSwitch value={accountType} onChange={setAccountType} label="Create account as" adminDisabled={!adminAllowed} />
+                  {!hideEmployeePortal && <PortalSwitch value={accountType} onChange={setAccountType} label="Create account as" adminDisabled={!adminAllowed} />}
                   <p className="text-xs text-muted">
                     {accountType === 'ADMIN'
                       ? 'Administrator accounts can manage users, settings and approvals. Your request is activated only after an existing Administrator approves it.'
                       : 'Employee accounts open the Employee dashboard: your payslips, profile, leave and attendance.'}
-                    {!adminAllowed && ' Administrator sign-up is turned off.'}
+                    {!hideEmployeePortal && !adminAllowed && ' Administrator sign-up is turned off.'}
                   </p>
                 </div>
               )}
@@ -299,12 +299,14 @@ export function SignupScreen({ appName, tagline, company, logo, brandLogo, featu
                   <h3 className="text-lg font-semibold text-primary">{accountType === 'ADMIN' ? 'Request sent' : 'Account created'}</h3>
                   <p className="text-sm text-muted">
                     {accountType === 'ADMIN'
-                      ? 'An existing Administrator must approve your Administrator account. Once approved, use “Sign in as Administrator”.'
+                      ? hideEmployeePortal
+                        ? 'An existing Administrator must approve your Administrator account before you can sign in.'
+                        : 'An existing Administrator must approve your Administrator account. Once approved, use “Sign in as Administrator”.'
                       : requiresApproval
                         ? 'An administrator must approve your account before you can sign in.'
                         : 'Your account is ready. Sign in with your email and password.'}
                   </p>
-                  <Button className="w-full" onClick={() => router.replace(accountType === 'ADMIN' ? '/login?as=admin' : '/login')}>
+                  <Button className="w-full" onClick={() => router.replace(!hideEmployeePortal && accountType === 'ADMIN' ? '/login?as=admin' : '/login')}>
                     Go to sign in
                   </Button>
                 </div>
@@ -315,7 +317,7 @@ export function SignupScreen({ appName, tagline, company, logo, brandLogo, featu
           {step !== 'done' && (
             <p className="text-center text-sm text-muted">
               Already have an account?{' '}
-              <Link href={accountType === 'ADMIN' ? '/login?as=admin' : '/login'} className="font-medium text-cobalt hover:underline">
+              <Link href={!hideEmployeePortal && accountType === 'ADMIN' ? '/login?as=admin' : '/login'} className="font-medium text-cobalt hover:underline">
                 Sign in
               </Link>
             </p>

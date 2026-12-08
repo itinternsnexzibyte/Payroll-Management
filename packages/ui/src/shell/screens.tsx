@@ -55,8 +55,8 @@ export function PortalSwitch({ value, onChange, label, adminDisabled }: { value:
   );
 }
 
-/** Sign-in screen with lockout / expiry messaging, and an Employee / Administrator sign-in choice. */
-export function LoginScreen({ appName, tagline, company, logo, brandLogo, features }: { appName: string; tagline: string; company: string; logo: ReactNode; brandLogo?: BrandLogo; features: string[] }) {
+/** Sign-in screen with lockout / expiry messaging, and optional Employee / Administrator sign-in choice. */
+export function LoginScreen({ appName, tagline, company, logo, brandLogo, features, hideEmployeePortal = false }: { appName: string; tagline: string; company: string; logo: ReactNode; brandLogo?: BrandLogo; features: string[]; hideEmployeePortal?: boolean }) {
   const router = useRouter();
   const params = useSearchParams();
   const qc = useQueryClient();
@@ -74,7 +74,7 @@ export function LoginScreen({ appName, tagline, company, logo, brandLogo, featur
     return () => ctl.abort();
   }, []);
   const signupCfg = useSignupConfig();
-  const [portal, setPortal] = useState<Portal>(params.get('as') === 'admin' ? 'ADMIN' : 'USER');
+  const [portal, setPortal] = useState<Portal>(hideEmployeePortal || params.get('as') === 'admin' ? 'ADMIN' : 'USER');
   const choosePortal = (p: Portal) => {
     setPortal(p);
     setFormError(null);
@@ -93,7 +93,8 @@ export function LoginScreen({ appName, tagline, company, logo, brandLogo, featur
     setFormError(null);
     if (Object.keys(fe).length) return;
     setBusy(true);
-    const signIn = () => post<{ user: { mustChangePassword: boolean } }>('/auth/login', { email: email.trim(), password, portal });
+    const payload = hideEmployeePortal ? { email: email.trim(), password } : { email: email.trim(), password, portal };
+    const signIn = () => post<{ user: { mustChangePassword: boolean } }>('/auth/login', payload);
     try {
       let res;
       try {
@@ -158,10 +159,10 @@ export function LoginScreen({ appName, tagline, company, logo, brandLogo, featur
             )}
             <h2 className="mt-1 text-[28px] font-semibold tracking-[-0.02em] text-ink">Sign in</h2>
             <p className="mt-1 text-sm text-muted">
-              {portal === 'ADMIN' ? 'as an Administrator' : 'as an Employee'} to {appName}
+              {hideEmployeePortal ? `to ${appName}` : `${portal === 'ADMIN' ? 'as an Administrator' : 'as an Employee'} to ${appName}`}
             </p>
           </div>
-          <PortalSwitch value={portal} onChange={choosePortal} label="Sign in as" />
+          {!hideEmployeePortal && <PortalSwitch value={portal} onChange={choosePortal} label="Sign in as" />}
           {expired && <Alert tone="warning">Your session expired. Please sign in again.</Alert>}
           {waking && <Alert tone="info" title="Starting the server…">It was asleep after a quiet period. This usually takes under a minute — you will be signed in automatically.</Alert>}
           {formError && <Alert tone="danger">{formError}</Alert>}
@@ -172,14 +173,14 @@ export function LoginScreen({ appName, tagline, company, logo, brandLogo, featur
             <Input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} invalid={!!errors.password} />
           </Field>
           <Button type="submit" className="w-full" loading={busy}>
-            {portal === 'ADMIN' ? 'Sign in as Administrator' : 'Sign in as Employee'}
+            {hideEmployeePortal ? 'Sign in' : portal === 'ADMIN' ? 'Sign in as Administrator' : 'Sign in as Employee'}
           </Button>
           <p className="text-center text-xs text-muted">Forgotten your password? Ask an administrator to reset it.</p>
-          {signupCfg.data?.enabled && (
+          {signupCfg.data?.enabled && (!hideEmployeePortal || signupCfg.data.adminSignup !== 'off') && (
             <p className="border-t border-line pt-4 text-center text-sm text-muted">
               New here?{' '}
-              <Link href={portal === 'ADMIN' && signupCfg.data.adminSignup !== 'off' ? '/signup?as=admin' : '/signup'} className="font-medium text-cobalt hover:underline">
-                {portal === 'ADMIN' && signupCfg.data.adminSignup !== 'off' ? 'Request an Administrator account' : 'Create an account'}
+              <Link href={(hideEmployeePortal || portal === 'ADMIN') && signupCfg.data.adminSignup !== 'off' ? '/signup?as=admin' : '/signup'} className="font-medium text-cobalt hover:underline">
+                {(hideEmployeePortal || portal === 'ADMIN') && signupCfg.data.adminSignup !== 'off' ? 'Request an Administrator account' : 'Create an account'}
               </Link>
             </p>
           )}

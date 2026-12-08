@@ -1,6 +1,6 @@
 'use client';
 import { Suspense } from 'react';
-import { Activity, ArrowLeftRight, Banknote, BarChart3, Beaker, Bell, BookOpen, Building2, CalendarCheck2, CalendarDays, CalendarRange, ClipboardList, FileCheck2, FileText, Fingerprint, FlaskConical, Gift, HandCoins, HeartPulse, Landmark, LayoutDashboard, LineChart, Microscope, Network, ScrollText, Settings2, ShieldAlert, ShieldCheck, Upload, UserRound, Users, UsersRound, Wallet } from 'lucide-react';
+import { Activity, ArrowLeftRight, Banknote, BarChart3, Beaker, BookOpen, Building2, CalendarCheck2, CalendarDays, CalendarRange, ClipboardList, FileCheck2, FileText, Fingerprint, FlaskConical, Gift, HandCoins, HeartPulse, Landmark, LayoutDashboard, LineChart, Microscope, Network, ScrollText, Settings2, ShieldAlert, ShieldCheck, Upload, Users, UsersRound, Wallet } from 'lucide-react';
 import { SearchPalette } from '@/components/search-palette';
 import { AppShell, BrandMark, Spinner, type NavItem } from '@nexzi/ui';
 
