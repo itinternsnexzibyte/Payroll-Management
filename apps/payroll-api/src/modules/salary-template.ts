@@ -110,9 +110,7 @@ export function applyTemplate(
     percentOfCode: string | null,
   ) => {
     amounts.set(c.code, amount);
-    const editablePercentage =
-      c.type === 'EARNING' &&
-      (l.method === 'RATE' || (l.method === 'PERCENT_OF_GROSS' && c.code !== 'BASIC'));
+    const editablePercentage = l.method === 'RATE' || l.method === 'PERCENT_OF_GROSS';
     lines.push({
       componentId: c.id,
       code: c.code,
@@ -140,7 +138,18 @@ export function applyTemplate(
         const amount = r2(dec(String(rawAmt)));
         push(l, c, amount, amount, null, null);
       } else {
-        const overridePct = c.code !== 'BASIC' ? overrides?.percentages?.[l.code] : undefined;
+        const overrideAmt = overrides?.amounts?.[l.code];
+        if (overrideAmt !== undefined) {
+          if (overrideAmt < 0) {
+            problems.push(`${c.name}: amount cannot be negative.`);
+            continue;
+          }
+          const amount = r2(dec(String(overrideAmt)));
+          const pct = monthlyGross.gt(0) ? r2(amount.mul(100).div(monthlyGross)) : dec('0');
+          push(l, c, amount, amount, pct, null);
+          continue;
+        }
+        const overridePct = overrides?.percentages?.[l.code];
         const rawPct = overridePct !== undefined ? overridePct : l.value!;
         if (rawPct < 0 || rawPct > 100) {
           problems.push(`${c.name}: percentage must be between 0 and 100.`);
@@ -284,9 +293,24 @@ export function registerSalaryTemplateRoutes(r: ApiRegistry) {
         };
 
         await ensureFixed('BASIC', 'Basic Salary', 'EARNING', 10);
-        await ensurePercentageOfBasic('SPECIAL', 'Special Allowance', 20, 20);
-        await ensurePercentageOfBasic('DA', 'Dearness Allowance (DA)', 20, 30);
-        await ensurePercentageOfBasic('HRA', 'House Rent Allowance (HRA)', 30, 40);
+        // Special Salary combines DA and HRA together (20% total, not separate components).
+        const specialExisting = await tx.salaryComponent.findUnique({ where: { code: 'SPECIAL' } });
+        if (specialExisting) {
+          await tx.salaryComponent.update({
+            where: { id: specialExisting.id },
+            data: {
+              name: 'Special Salary (DA & HRA)',
+              basis: 'PERCENTAGE',
+              percentOfCode: 'BASIC',
+              defaultPercentage: new Prisma.Decimal(20),
+              active: true,
+              showOnPayslip: true,
+              updatedById: user.id,
+            },
+          });
+        } else {
+          await ensurePercentageOfBasic('SPECIAL', 'Special Salary (DA & HRA)', 20, 20);
+        }
         await ensureFixed('PT', 'Professional Tax', 'DEDUCTION', 200);
 
         // Retain existing Conveyance if configured, or create it so Conveyance is always available in Earnings.
@@ -295,10 +319,14 @@ export function registerSalaryTemplateRoutes(r: ApiRegistry) {
             where: { type: 'EARNING', active: true, OR: [{ code: 'CONVEYANCE' }, { code: 'CONV' }, { name: { contains: 'conveyance', mode: 'insensitive' } }] },
           })) ?? (await ensureFixed('CONVEYANCE', 'Conveyance Allowance', 'EARNING', 50));
 
-        // Deactivate any Incentive earning component so it is excluded from earnings & gross (never delete historical data).
+        // Deactivate Incentive components and separate DA / HRA components (DA & HRA are combined into Special Salary 20%).
         const allComps = await tx.salaryComponent.findMany();
         for (const c of allComps) {
-          if (c.active && isIncentiveComponent(c)) {
+          if (
+            c.active &&
+            (isIncentiveComponent(c) ||
+              (c.type === 'EARNING' && (/^(DA|HRA)$/i.test(c.code) || /^(dearness allowance|house rent allowance)/i.test(c.name.trim()))))
+          ) {
             await tx.salaryComponent.update({ where: { id: c.id }, data: { active: false, updatedById: user.id } });
           }
         }
@@ -310,8 +338,6 @@ export function registerSalaryTemplateRoutes(r: ApiRegistry) {
           lines: [
             { code: 'BASIC', method: 'PERCENT_OF_GROSS', value: 50 },
             { code: 'SPECIAL', method: 'RATE', value: 20 },
-            { code: 'DA', method: 'RATE', value: 20 },
-            { code: 'HRA', method: 'RATE', value: 30 },
             ...(conveyance
               ? [
                   existingConvLine ??

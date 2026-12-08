@@ -66,9 +66,9 @@ export const ROLE_DEFAULTS: Record<string, { name: string; description: string; 
   },
   EMPLOYEE: {
     name: 'Employee',
-    description: 'Employee self-service: sees only their own payslips and details, and requests their own leave. The account must be linked to an employee record.',
+    description: 'Employee self-service login is disabled (Admin-only payroll management).',
     permissions: ['self.service', 'workforce.submit', 'calendar.view', 'notifications.view'],
-    enabledByDefault: true,
+    enabledByDefault: false,
   },
   VIEWER: {
     name: 'Viewer / Management',

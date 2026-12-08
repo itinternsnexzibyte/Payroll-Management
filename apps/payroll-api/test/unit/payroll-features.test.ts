@@ -154,7 +154,7 @@ describe('salary structure template', () => {
     expect(r1.problems).toEqual([]);
     // Basic = 25000, Special = 5000, DA = 5000, HRA = 7500, Conveyance = 1600 -> Gross = 44100.00
     expect(r1.lines.map((l) => [l.code, l.percentage, l.amount, l.editablePercentage])).toEqual([
-      ['BASIC', '50', '25000.00', false],
+      ['BASIC', '50', '25000.00', true],
       ['SPECIAL', '20', '5000.00', true],
       ['DA', '20', '5000.00', true],
       ['HRA', '30', '7500.00', true],
@@ -316,7 +316,8 @@ describe('statutory PDF HTML templates', () => {
     expect(html).toContain('Radhakrishna');
     expect(html).toContain('ESI002');
     expect(html).toContain('TOTAL (1 EMPLOYEES)');
-    expect(html).toContain('SUMMARY');
+    expect(html).toContain('PAYSLIP SUMMARY');
+    expect(html).toContain('STATUTORY SUMMARY');
     expect(html).toContain('NET WAGES PAID');
   });
 

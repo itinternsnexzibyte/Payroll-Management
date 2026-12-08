@@ -11,6 +11,13 @@ export function middleware(req: NextRequest) {
     url.search = req.nextUrl.pathname === '/' ? '' : `?next=${encodeURIComponent(req.nextUrl.pathname + req.nextUrl.search)}`;
     return NextResponse.redirect(url);
   }
+  // Employee dashboard routes are disabled; redirect to the Admin dashboard.
+  if (req.nextUrl.pathname === '/my' || req.nextUrl.pathname.startsWith('/my/')) {
+    const url = req.nextUrl.clone();
+    url.pathname = '/';
+    url.search = '';
+    return NextResponse.redirect(url);
+  }
   return NextResponse.next();
 }
 

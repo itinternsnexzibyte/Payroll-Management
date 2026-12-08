@@ -23,13 +23,7 @@ interface Dashboard {
 
 export default function DashboardPage() {
   const { user, can } = useAuth();
-  const router = useRouter();
-  // Employee self-service accounts have their own home page.
-  const selfOnly = !can('payroll.view') && can('self.service');
-  useEffect(() => {
-    if (selfOnly) router.replace('/my');
-  }, [selfOnly, router]);
-  const q = useQuery({ queryKey: ['dashboard'], queryFn: () => get<Dashboard>('/dashboard'), enabled: !selfOnly });
+  const q = useQuery({ queryKey: ['dashboard'], queryFn: () => get<Dashboard>('/dashboard') });
   const d = q.data;
 
   const quick = [

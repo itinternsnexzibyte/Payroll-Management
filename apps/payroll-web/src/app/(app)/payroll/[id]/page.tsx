@@ -469,11 +469,8 @@ function Payslips({ run }: { run: RunDetail }) {
             Generate &amp; store all
           </Button>
         )}
-        <Button size="sm" variant="secondary" icon={<Printer className="h-4 w-4" />} loading={busy === 'compact-bulk'} disabled={!valid.length} onClick={() => run1('compact-bulk', () => download(`/payroll-runs/${run.id}/payslips/individual-register`, `payslips-individual-${run.year}-${String(run.month).padStart(2, '0')}.pdf`))}>
-          Individual slips PDF (3/page)
-        </Button>
-        <Button size="sm" icon={<Printer className="h-4 w-4" />} loading={busy === 'bulk'} disabled={!valid.length} onClick={() => run1('bulk', () => download(`/payroll-runs/${run.id}/payslips/bulk`, `payslips-${run.year}-${String(run.month).padStart(2, '0')}.pdf`))}>
-          Bulk PDF (print-ready)
+        <Button size="sm" icon={<Printer className="h-4 w-4" />} loading={busy === 'paysheet-pdf'} disabled={!valid.length} onClick={() => run1('paysheet-pdf', () => download(`/reports/paysheet-register/pdf?runId=${run.id}`, `paysheet-all-employees-${run.year}-${String(run.month).padStart(2, '0')}.pdf`))}>
+          Pay Sheet PDF (with Payslip Summary)
         </Button>
       </div>
       <DataTable
@@ -497,9 +494,6 @@ function Payslips({ run }: { run: RunDetail }) {
                 <span className="inline-flex gap-1">
                   <Button size="sm" variant="ghost" icon={<Eye className="h-3.5 w-3.5" />} loading={busy === `v${i.employeeId}`} onClick={() => run1(`v${i.employeeId}`, () => openPdf(`/payroll-runs/${run.id}/employees/${i.employeeId}/payslip?disposition=inline`))}>
                     View / print
-                  </Button>
-                  <Button size="sm" variant="ghost" icon={<Download className="h-3.5 w-3.5" />} loading={busy === `d${i.employeeId}`} onClick={() => run1(`d${i.employeeId}`, () => download(`/payroll-runs/${run.id}/employees/${i.employeeId}/payslip`, 'payslip.pdf'))}>
-                    Download
                   </Button>
                 </span>
               ),

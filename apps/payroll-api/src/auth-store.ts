@@ -9,6 +9,7 @@ const findUser = (where: { id: string } | { email: string }) => prisma.user.find
 
 function roleEnabled(code: string, enabled: boolean) {
   if (code === 'VIEWER') return enabled && config.VIEWER_ROLE_ENABLED;
+  if (code === 'EMPLOYEE') return false;
   return enabled;
 }
 

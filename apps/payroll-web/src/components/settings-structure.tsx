@@ -49,7 +49,7 @@ export function StructureForm() {
         qc.invalidateQueries({ queryKey: ['salary-template'] }),
         qc.invalidateQueries({ queryKey: ['salary-components'] }),
       ]);
-      toast.success('Standard earnings structure applied (Basic 50%, Special Allowance 20%, DA 20%, HRA 30%, Conveyance retained, Incentives excluded).');
+      toast.success('Standard earnings structure applied (Basic 50%, Special Salary [DA & HRA] 20% combined, Conveyance retained, Incentives excluded).');
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
@@ -137,7 +137,7 @@ export function StructureForm() {
           <Button variant="secondary" size="sm" loading={applyingStandard} onClick={applyStandardStructure}>
             Apply standard earnings structure
           </Button>
-          <span className="text-xs text-muted">Standard: Basic 50% (auto) · Special Allowance 20% · DA 20% · HRA 30% · Conveyance retained · Incentives excluded · PT ₹200.</span>
+          <span className="text-xs text-muted">Standard: Basic 50% · Special Salary (DA &amp; HRA) 20% combined · Conveyance retained · Incentives excluded · PT ₹200.</span>
         </div>
         {tq.data && tq.data.problems.length > 0 && (
           <Alert tone="warning" className="mt-4" title="Saved template has problems">

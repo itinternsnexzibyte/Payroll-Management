@@ -424,32 +424,6 @@ function UnifiedPaysheet() {
               </Button>
               <Button
                 size="sm"
-                variant="secondary"
-                icon={<FileDown className="h-4 w-4" />}
-                loading={exporting === 'compact-pdf'}
-                disabled={exporting !== null}
-                onClick={() =>
-                  void runDownload('compact-pdf', `/payroll-runs/${runId}/payslips/individual-register`, `payslips-individual-${periodSlug}.pdf`)
-                }
-              >
-                Individual Payslips PDF
-              </Button>
-              {can('payslips.generate') && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  icon={<FileDown className="h-4 w-4" />}
-                  loading={exporting === 'bulk-slips'}
-                  disabled={exporting !== null}
-                  onClick={() =>
-                    void runDownload('bulk-slips', `/payroll-runs/${runId}/payslips/bulk`, `payslips-standard-${periodSlug}.pdf`)
-                  }
-                >
-                  Standard Payslips PDF
-                </Button>
-              )}
-              <Button
-                size="sm"
                 variant="ghost"
                 icon={<FileSpreadsheet className="h-4 w-4" />}
                 loading={exporting === 'register-xlsx'}
@@ -581,7 +555,6 @@ function UnifiedPaysheet() {
                       <th className="px-3 py-2.5 text-right">LOP</th>
                       <th className="px-3 py-2.5 text-right font-bold">Deductions</th>
                       <th className="px-3 py-2.5 text-right font-bold">Net Salary</th>
-                      <th className="px-3 py-2.5 text-right">Payslips</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -613,42 +586,6 @@ function UnifiedPaysheet() {
                         </td>
                         <td className="px-3 py-2 text-right font-semibold tabular-nums">{inr(r.deductions)}</td>
                         <td className="px-3 py-2 text-right font-bold tabular-nums text-primary">{inr(r.net)}</td>
-                        <td className="px-3 py-2 text-right">
-                          <div className="inline-flex gap-1">
-                            {can('payslips.generate') && (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                loading={exporting === `std-${r.employeeId}`}
-                                disabled={exporting !== null}
-                                onClick={() =>
-                                  void runDownload(
-                                    `std-${r.employeeId}`,
-                                    `/payroll-runs/${runId}/employees/${r.employeeId}/payslip`,
-                                    `payslip-${r.employeeCode}-${periodSlug}.pdf`,
-                                  )
-                                }
-                              >
-                                Slip
-                              </Button>
-                            )}
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              loading={exporting === `cmp-${r.employeeId}`}
-                              disabled={exporting !== null}
-                              onClick={() =>
-                                void runDownload(
-                                  `cmp-${r.employeeId}`,
-                                  `/payroll-runs/${runId}/employees/${r.employeeId}/payslip-compact`,
-                                  `payslip-compact-${r.employeeCode}-${periodSlug}.pdf`,
-                                )
-                              }
-                            >
-                              Compact
-                            </Button>
-                          </div>
-                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -677,7 +614,6 @@ function UnifiedPaysheet() {
                       </td>
                       <td className="px-3 py-2.5 text-right tabular-nums">{inr(s.deductions)}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums text-primary">{inr(s.net)}</td>
-                      <td className="px-3 py-2.5" />
                     </tr>
                   </tfoot>
                 </table>

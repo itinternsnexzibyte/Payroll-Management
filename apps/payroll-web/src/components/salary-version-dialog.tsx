@@ -34,8 +34,8 @@ export function SalaryVersionDialog({ open, onClose, employeeId, current }: { op
     const initialPcts: Record<string, string> = {};
     const initialAmts: Record<string, string> = {};
     for (const v of current?.values ?? []) {
-      if (v.basis === 'PERCENTAGE' && v.type === 'EARNING') initialPcts[v.code] = String(Number(v.value));
-      else if (v.basis === 'FIXED' && v.type === 'EARNING' && /CONV/i.test(v.code)) initialAmts[v.code] = String(Number(v.value));
+      if (v.basis === 'PERCENTAGE') initialPcts[v.code] = String(Number(v.value));
+      else if (v.basis === 'FIXED') initialAmts[v.code] = String(Number(v.value));
     }
     setPctInputs(initialPcts);
     setAmtInputs(initialAmts);
@@ -148,7 +148,7 @@ export function SalaryVersionDialog({ open, onClose, employeeId, current }: { op
     >
       <div className="space-y-4">
         <Alert tone="info">
-          Basic Salary defaults to 50% of the salary base (automated). You can manually adjust percentages for allowances (Special Allowance, DA, HRA) below — amounts and gross earnings recalculate automatically from the{' '}
+          Basic Salary defaults to 50% and Special Salary (DA &amp; HRA combined) defaults to 20%. All pay values and percentages below are editable in Admin login — amounts and gross earnings recalculate automatically from the{' '}
           <Link href="/settings" className="font-medium underline">
             salary structure template
           </Link>
@@ -194,8 +194,8 @@ export function SalaryVersionDialog({ open, onClose, employeeId, current }: { op
               <tbody>
                 {preview.lines.map((l) => {
                   const pctText = pctInputs[l.code] ?? l.percentage ?? '';
-                  const amtText = amtInputs[l.code] ?? l.value;
-                  const isEditableConveyance = l.type === 'EARNING' && l.method === 'AMOUNT';
+                  const amtText = amtInputs[l.code] ?? l.amount;
+                  const isEditableAmount = l.method === 'AMOUNT' || l.method === 'BALANCE';
                   return (
                     <tr key={l.code} className="border-t border-line">
                       <td className="px-3 py-2">
@@ -206,19 +206,42 @@ export function SalaryVersionDialog({ open, onClose, employeeId, current }: { op
                       </td>
                       <td className="px-3 py-2 text-muted">
                         {l.editablePercentage ? (
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <Input
                               aria-label={`${l.name} percentage`}
                               inputMode="decimal"
                               className="h-8 w-20 text-right tabular-nums"
                               value={pctText}
-                              onChange={(e) => setPctInputs((prev) => ({ ...prev, [l.code]: e.target.value.replace(/[^\d.]/g, '') }))}
+                              onChange={(e) => {
+                                const next = e.target.value.replace(/[^\d.]/g, '');
+                                setPctInputs((prev) => ({ ...prev, [l.code]: next }));
+                                if (l.method === 'PERCENT_OF_GROSS') {
+                                  setAmtInputs((prev) => {
+                                    const copy = { ...prev };
+                                    delete copy[l.code];
+                                    return copy;
+                                  });
+                                }
+                              }}
                             />
                             <span className="text-xs text-muted">
                               % {l.percentOfCode ? `of ${l.percentOfCode}` : 'of salary base'}
                             </span>
+                            {l.method === 'PERCENT_OF_GROSS' && (
+                              <>
+                                <span className="text-xs text-muted">or ₹</span>
+                                <Input
+                                  aria-label={`${l.name} amount`}
+                                  inputMode="decimal"
+                                  className="h-8 w-24 text-right tabular-nums"
+                                  value={amtInputs[l.code] ?? ''}
+                                  placeholder={l.amount}
+                                  onChange={(e) => setAmtInputs((prev) => ({ ...prev, [l.code]: e.target.value.replace(/[^\d.]/g, '') }))}
+                                />
+                              </>
+                            )}
                           </div>
-                        ) : isEditableConveyance ? (
+                        ) : isEditableAmount ? (
                           <div className="flex items-center gap-2">
                             <span className="text-xs text-muted">₹</span>
                             <Input

@@ -319,7 +319,42 @@ const paySheetRegisterTemplate = hb.compile(`<!doctype html><html><head><meta ch
 </table>
 
 <div class="summary-wrap">
-  <div class="summary-title">SUMMARY</div>
+  <div class="summary-title">PAYSLIP SUMMARY — {{periodUpper}}</div>
+  <table class="summary-tbl">
+    <tr>
+      <td class="lbl" style="width:16%">EARNINGS</td>
+      <td class="lbl" style="width:17%">Basic Salary: {{money totals.earnedBasic}}</td>
+      <td class="lbl" style="width:21%">Special Salary (DA &amp; HRA): {{money totals.earnedSpecial}}</td>
+      <td class="lbl" style="width:16%">Conveyance: {{money totals.earnedConveyance}}</td>
+      <td class="lbl" style="width:15%">TOTAL EARNINGS</td>
+      <td class="val" style="width:15%">{{money totals.gross}}</td>
+    </tr>
+    <tr>
+      <td class="lbl">CONTRIBUTIONS</td>
+      <td class="lbl" colspan="3">Employee Provident Fund (EPF): {{money totals.epf}}</td>
+      <td class="lbl">TOTAL CONTRIBUTIONS</td>
+      <td class="val">{{money totals.epf}}</td>
+    </tr>
+    <tr>
+      <td class="lbl">TAXES &amp; DEDUCTIONS</td>
+      <td class="lbl">ESI: {{money totals.esi}}</td>
+      <td class="lbl">Prof. Tax: {{money totals.pt}} &nbsp;|&nbsp; Advance: {{money totals.advance}}</td>
+      <td class="lbl">LOP: {{money totals.lop}} &nbsp;|&nbsp; TDS: {{money totals.tds}}</td>
+      <td class="lbl">TOTAL DEDUCTIONS</td>
+      <td class="val">{{money totals.totalDeductions}}</td>
+    </tr>
+    <tr>
+      <td class="lbl">EMPLOYER SHARE</td>
+      <td class="lbl">Employer PF: {{money summary.employerPf}}</td>
+      <td class="lbl" colspan="2">Employer ESI: {{money summary.employerEsi}}</td>
+      <td class="lbl">NET SALARY PAYABLE</td>
+      <td class="net-hi">{{money totals.netPay}}</td>
+    </tr>
+  </table>
+</div>
+
+<div class="summary-wrap">
+  <div class="summary-title">STATUTORY SUMMARY</div>
   <table class="summary-tbl">
     <tr>
       <td class="lbl" style="width:15%">Total No of Employees</td><td class="val" style="width:7%">{{summary.totalEmployees}}</td>
