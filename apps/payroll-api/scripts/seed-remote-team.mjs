@@ -209,14 +209,12 @@ async function main() {
     }
   }
 
-  // 3. Salary Components (Basic 50%, Special 20%, DA 20%, HRA 30%, Conveyance, Bonus, PT, PF, ESI — no Incentives)
+  // 3. Salary Components (Basic 50%, Special Allowance [DA & HRA] 20%, Conveyance, Bonus, PT, PF, ESI — no separate DA/HRA, no Incentives)
   const existingComps = toList(await admin.get('/salary-components'));
   const compsByCode = new Map(existingComps.map((c) => [c.code, c]));
   const desiredComps = [
     { code: 'BASIC', name: 'Basic Salary', type: 'EARNING', basis: 'FIXED', sortOrder: 1, active: true, showOnPayslip: true },
-    { code: 'SPECIAL', name: 'Special Allowance', type: 'EARNING', basis: 'PERCENTAGE', percentOfCode: 'BASIC', defaultPercentage: '20', sortOrder: 2, active: true, showOnPayslip: true },
-    { code: 'DA', name: 'Dearness Allowance', type: 'EARNING', basis: 'PERCENTAGE', percentOfCode: 'BASIC', defaultPercentage: '20', sortOrder: 3, active: true, showOnPayslip: true },
-    { code: 'HRA', name: 'House Rent Allowance', type: 'EARNING', basis: 'PERCENTAGE', percentOfCode: 'BASIC', defaultPercentage: '30', sortOrder: 4, active: true, showOnPayslip: true },
+    { code: 'SPECIAL', name: 'Special Allowance (DA & HRA)', type: 'EARNING', basis: 'PERCENTAGE', percentOfCode: 'BASIC', defaultPercentage: '20', sortOrder: 2, active: true, showOnPayslip: true },
     { code: 'CONVEYANCE', name: 'Conveyance Allowance', type: 'EARNING', basis: 'FIXED', sortOrder: 5, active: true, showOnPayslip: true },
     { code: 'BONUS', name: 'Performance Bonus', type: 'EARNING', basis: 'INPUT', inputKey: 'BONUS_INPUT', sortOrder: 6, active: true, showOnPayslip: true },
     { code: 'PF', name: 'Provident Fund', type: 'DEDUCTION', basis: 'PERCENTAGE', percentOfCode: 'BASIC', defaultPercentage: '12', sortOrder: 10, active: true, showOnPayslip: true },
@@ -237,8 +235,8 @@ async function main() {
 
   await admin.put('/settings', {
     branding: {
-      companyName: 'NexziByte Solutions Pvt Ltd',
-      address: 'Plot No. 29, Phase II, Paigha Colony\nS.P. Road, Secunderabad, 500003 Telangana',
+      companyName: 'ALCADE ENGINEERS PRIVATE LIMITED',
+      address: 'PLOT NO: 29, IInd FLOOR, PHASE II, PAIGHA COLONY,\nS.P ROAD, SECUNDERABAD. 500003 TELANGANA.',
       logoDataUrl: null,
       primaryColor: '#23205f',
       accentColor: '#6a4cf5',
@@ -247,15 +245,13 @@ async function main() {
       employerPfNumber: 'AP/HYD/1358124',
       epfoEstablishmentId: 'APHYD1358498000',
       employerLin: '1543417503',
-      employerEsiCode: '52000526380001099',
+      employerEsiCode: '52-00-052639-000-1099',
     },
     salaryTemplate: {
       enabled: true,
       lines: [
         { code: 'BASIC', method: 'PERCENT_OF_GROSS', value: 50 },
         { code: 'SPECIAL', method: 'RATE', value: 20 },
-        { code: 'DA', method: 'RATE', value: 20 },
-        { code: 'HRA', method: 'RATE', value: 30 },
         { code: 'CONVEYANCE', method: 'AMOUNT', value: 1600 },
         { code: 'PT', method: 'AMOUNT', value: 200 },
       ],

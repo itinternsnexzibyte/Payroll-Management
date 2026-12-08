@@ -186,5 +186,13 @@ export async function getSettings(db: Tx | typeof prisma = prisma): Promise<Payr
   const merged: Record<string, unknown> = { ...DEFAULT_SETTINGS };
   for (const r of rows) merged[r.key] = r.value;
   const parsed = settingsSchema.safeParse(merged);
-  return parsed.success ? (parsed.data as PayrollSettings) : DEFAULT_SETTINGS;
+  const out = parsed.success ? (parsed.data as PayrollSettings) : DEFAULT_SETTINGS;
+  // Replace legacy placeholder company name with the client company name from the payslips.
+  if (!out.branding.companyName || /^nexzibyte\s+solutions/i.test(out.branding.companyName.trim())) {
+    out.branding = {
+      ...out.branding,
+      companyName: 'ALCADE ENGINEERS PRIVATE LIMITED',
+    };
+  }
+  return out;
 }

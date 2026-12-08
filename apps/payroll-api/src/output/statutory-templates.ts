@@ -198,11 +198,11 @@ const paySheetRegisterTemplate = hb.compile(`<!doctype html><html><head><meta ch
       <th>EMP ID</th>
       <th>NAME / DESIG / PF / UAN / DOJ / ESI</th>
       <th>PRE / LOP / PAYABLE</th>
-      <th>BASIC / DA / (B+DA)</th>
-      <th>HRA / CONV / SPL</th>
+      <th>BASIC</th>
+      <th>SPECIAL (DA &amp; HRA) / CONV</th>
       <th>OTHER / TOTAL</th>
-      <th>BASIC / DA / (B+DA)</th>
-      <th>HRA / CONV / SPL</th>
+      <th>BASIC</th>
+      <th>SPECIAL (DA &amp; HRA) / CONV</th>
       <th>OTHER / GROSS</th>
       <th>EPF / P.TAX / ADV</th>
       <th>ESI / LOP / TDS</th>
@@ -234,16 +234,13 @@ const paySheetRegisterTemplate = hb.compile(`<!doctype html><html><head><meta ch
       </td>
       <td class="num">
         <div class="stack">
-          <div>{{money rate.basic}}</div>
-          <div>{{dash rate.da}}</div>
-          <div class="bold">{{money rate.basicDaTotal}}</div>
+          <div class="bold">{{money rate.basic}}</div>
         </div>
       </td>
       <td class="num">
         <div class="stack">
-          <div>{{dash rate.hra}}</div>
-          <div>{{dash rate.conveyance}}</div>
           <div>{{dash rate.special}}</div>
+          <div>{{dash rate.conveyance}}</div>
         </div>
       </td>
       <td class="num">
@@ -254,16 +251,13 @@ const paySheetRegisterTemplate = hb.compile(`<!doctype html><html><head><meta ch
       </td>
       <td class="num">
         <div class="stack">
-          <div>{{money earned.basic}}</div>
-          <div>{{dash earned.da}}</div>
-          <div class="bold">{{money earned.basicDaTotal}}</div>
+          <div class="bold">{{money earned.basic}}</div>
         </div>
       </td>
       <td class="num">
         <div class="stack">
-          <div>{{dash earned.hra}}</div>
-          <div>{{dash earned.conveyance}}</div>
           <div>{{dash earned.special}}</div>
+          <div>{{dash earned.conveyance}}</div>
         </div>
       </td>
       <td class="num">
@@ -307,8 +301,8 @@ const paySheetRegisterTemplate = hb.compile(`<!doctype html><html><head><meta ch
     <tr>
       <td colspan="4" class="ctr">TOTAL ({{rows.length}} EMPLOYEES)</td>
       <td colspan="3" class="num">Rate Total: {{money totals.rateTotal}}</td>
-      <td class="num">Basic: {{money totals.earnedBasic}}<br>DA: {{money totals.earnedDa}}</td>
-      <td class="num">HRA: {{money totals.earnedHra}}<br>Spl: {{money totals.earnedSpecial}}</td>
+      <td class="num">Basic:<br>{{money totals.earnedBasic}}</td>
+      <td class="num">Special (DA &amp; HRA):<br>{{money totals.earnedSpecial}}</td>
       <td class="num">Conv: {{money totals.earnedConveyance}}<br>Gross: {{money totals.gross}}</td>
       <td class="num">EPF: {{money totals.epf}}<br>PT: {{money totals.pt}}<br>Adv: {{money totals.advance}}</td>
       <td class="num">ESI: {{money totals.esi}}<br>LOP: {{money totals.lop}}<br>TDS: {{money totals.tds}}</td>
@@ -324,7 +318,7 @@ const paySheetRegisterTemplate = hb.compile(`<!doctype html><html><head><meta ch
     <tr>
       <td class="lbl" style="width:16%">EARNINGS</td>
       <td class="lbl" style="width:17%">Basic Salary: {{money totals.earnedBasic}}</td>
-      <td class="lbl" style="width:21%">Special Salary (DA &amp; HRA): {{money totals.earnedSpecial}}</td>
+      <td class="lbl" style="width:21%">Special Allowance (DA &amp; HRA): {{money totals.earnedSpecial}}</td>
       <td class="lbl" style="width:16%">Conveyance: {{money totals.earnedConveyance}}</td>
       <td class="lbl" style="width:15%">TOTAL EARNINGS</td>
       <td class="val" style="width:15%">{{money totals.gross}}</td>
