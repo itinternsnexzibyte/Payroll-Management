@@ -2,13 +2,16 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Download, FileBadge } from 'lucide-react';
-import { Button, EmptyState, ErrorState, Field, PageHeader, RequirePermission, Select, Spinner, download, errorMessage, get, useToast } from '@nexzi/ui';
+import { Alert, Button, EmptyState, ErrorState, Field, PageHeader, RequirePermission, Select, Spinner, download, errorMessage, get, useToast } from '@nexzi/ui';
 import { Form16View, type Form16 } from '@/components/form16-view';
 
 export default function MyForm16Page() {
   return (
     <RequirePermission permission="self.service">
       <PageHeader title="My Form 16" description="Your annual certificate of salary and tax deducted, from finalised payroll." breadcrumbs={[{ label: 'My payslips', href: '/my' }, { label: 'My Form 16' }]} />
+      <Alert tone="info" title="Planned for future phase" className="mb-6">
+        Form 16 is scheduled for future rollout. Your annual tax certificate will be enabled here in a future phase.
+      </Alert>
       <Mine />
     </RequirePermission>
   );

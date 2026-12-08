@@ -2,8 +2,8 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { FileDown, FileSpreadsheet, FileText, Settings2 } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Calculator, FileDown, FileSpreadsheet, FileText, Settings2 } from 'lucide-react';
 import {
   Alert,
   Badge,
@@ -23,6 +23,7 @@ import {
   errorMessage,
   formatMoney,
   get,
+  post,
   qs,
   useAuth,
   useToast,
@@ -44,6 +45,8 @@ type PaysheetEmployeeRow = {
   gross: string;
   deductions: string;
   net: string;
+  epfWages: string;
+  esiWages: string;
   lossOfPayDays: string;
   lossOfPayAmount: string;
   employeePf: string;
@@ -58,6 +61,8 @@ type PaysheetEmployeeRow = {
 };
 
 type PaysheetSummary = {
+  companyName: string;
+  companyAddress: string | null;
   period: string;
   year: number;
   month: number;
@@ -65,6 +70,14 @@ type PaysheetSummary = {
   employerPfNumber: string | null;
   employerEsiCode: string | null;
   employees: number;
+  epfCoveredEmployees: number;
+  epfExemptEmployees: number;
+  epfExemptGross: string;
+  esiCoveredEmployees: number;
+  esiExemptEmployees: number;
+  esiExemptWages: string;
+  epfWages: string;
+  esiWages: string;
   gross: string;
   employeePf: string;
   employerPf: string;
@@ -291,7 +304,6 @@ function UnifiedPaysheet() {
   const toast = useToast();
   const [year, setYear] = useState('');
   const [runId, setRunId] = useState('');
-  const [view, setView] = useState<'consolidated' | 'employee'>('consolidated');
   const [exporting, setExporting] = useState<string | null>(null);
 
   const runs = useQuery({
@@ -464,32 +476,19 @@ function UnifiedPaysheet() {
             </Alert>
           )}
 
-          {/* Prominent Paysheet Summary */}
+          {/* Company Header + Prominent Paysheet Summary (Client Pay Sheet format) */}
           <Card
-            title={`Paysheet Summary — ${s.period}`}
+            title={`${s.companyName} — PAY SHEET (${s.period})`}
             actions={
               <div className="flex flex-wrap items-center gap-2">
-                {s.employerPfNumber && <Badge tone="neutral">PF Code: {s.employerPfNumber}</Badge>}
-                {s.employerEsiCode && <Badge tone="neutral">ESI Code: {s.employerEsiCode}</Badge>}
-                <div className="inline-flex rounded-md border border-line p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setView('consolidated')}
-                    className={`rounded px-3 py-1 text-xs font-medium ${view === 'consolidated' ? 'bg-primary text-white' : 'text-ink hover:bg-mist/40'}`}
-                  >
-                    Consolidated
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setView('employee')}
-                    className={`rounded px-3 py-1 text-xs font-medium ${view === 'employee' ? 'bg-primary text-white' : 'text-ink hover:bg-mist/40'}`}
-                  >
-                    Employee-wise
-                  </button>
-                </div>
+                {s.employerPfNumber && <Badge tone="neutral">PF CODE NO: {s.employerPfNumber}</Badge>}
+                {s.employerEsiCode && <Badge tone="neutral">ESI CODE NO: {s.employerEsiCode}</Badge>}
               </div>
             }
           >
+            {s.companyAddress && (
+              <p className="mb-4 whitespace-pre-line text-xs uppercase text-muted">{s.companyAddress}</p>
+            )}
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
               {summaryItems.map((item) => (
                 <div key={item.label} className="rounded-md border border-line bg-canvas/40 p-3">
@@ -499,11 +498,63 @@ function UnifiedPaysheet() {
                 </div>
               ))}
             </div>
+
+            <div className="mt-4 overflow-x-auto rounded-md border border-line">
+              <div className="border-b border-line bg-mist/40 px-3 py-1.5 text-center text-xs font-bold uppercase tracking-widest text-primary">
+                Summary
+              </div>
+              <table className="w-full text-xs">
+                <tbody>
+                  <tr className="border-b border-line">
+                    <td className="border-r border-line bg-surface px-3 py-2 font-semibold">Total No of Employees</td>
+                    <td className="border-r border-line px-3 py-2 text-right font-semibold tabular-nums">{s.employees}</td>
+                    <td className="border-r border-line bg-surface px-3 py-2 font-semibold">Gross Wages</td>
+                    <td className="border-r border-line px-3 py-2 text-right font-semibold tabular-nums">{inr(s.gross)}</td>
+                    <td className="border-r border-line bg-surface px-3 py-2 font-semibold">Prof. Tax Ded</td>
+                    <td className="border-r border-line px-3 py-2 text-right font-semibold tabular-nums">{inr(s.professionalTax)}</td>
+                    <td className="border-r border-line bg-surface px-3 py-2 font-semibold">Advance Ded</td>
+                    <td className="px-3 py-2 text-right font-semibold tabular-nums">{inr(s.salaryAdvance)}</td>
+                  </tr>
+                  <tr className="border-b border-line">
+                    <td className="border-r border-line bg-surface px-3 py-2 font-semibold">No of EPF Covered Employees</td>
+                    <td className="border-r border-line px-3 py-2 text-right font-semibold tabular-nums">{s.epfCoveredEmployees}</td>
+                    <td className="border-r border-line bg-surface px-3 py-2 font-semibold">EPF Wages</td>
+                    <td className="border-r border-line px-3 py-2 text-right font-semibold tabular-nums">{inr(s.epfWages)}</td>
+                    <td className="border-r border-line bg-surface px-3 py-2 font-semibold">EPF Ded (EE)</td>
+                    <td className="border-r border-line px-3 py-2 text-right font-semibold tabular-nums">{inr(s.employeePf)}</td>
+                    <td className="border-r border-line bg-surface px-3 py-2 font-semibold">Employer PF</td>
+                    <td className="px-3 py-2 text-right font-semibold tabular-nums">{inr(s.employerPf)}</td>
+                  </tr>
+                  <tr className="border-b border-line">
+                    <td className="border-r border-line bg-surface px-3 py-2 font-semibold">No of ESI Covered Employees</td>
+                    <td className="border-r border-line px-3 py-2 text-right font-semibold tabular-nums">{s.esiCoveredEmployees}</td>
+                    <td className="border-r border-line bg-surface px-3 py-2 font-semibold">ESI Wages</td>
+                    <td className="border-r border-line px-3 py-2 text-right font-semibold tabular-nums">{inr(s.esiWages)}</td>
+                    <td className="border-r border-line bg-surface px-3 py-2 font-semibold">ESI Ded (EE)</td>
+                    <td className="border-r border-line px-3 py-2 text-right font-semibold tabular-nums">{inr(s.employeeEsi)}</td>
+                    <td className="border-r border-line bg-surface px-3 py-2 font-semibold">Employer ESI</td>
+                    <td className="px-3 py-2 text-right font-semibold tabular-nums">{inr(s.employerEsi)}</td>
+                  </tr>
+                  <tr>
+                    <td className="border-r border-line bg-surface px-3 py-2 font-semibold">EPF Exempt / ESI Exempt</td>
+                    <td className="border-r border-line px-3 py-2 text-right font-semibold tabular-nums">
+                      {s.epfExemptEmployees} / {s.esiExemptEmployees}
+                    </td>
+                    <td className="border-r border-line bg-surface px-3 py-2 font-semibold">ESI Exempt Wages</td>
+                    <td className="border-r border-line px-3 py-2 text-right font-semibold tabular-nums">{inr(s.esiExemptWages)}</td>
+                    <td className="border-r border-line bg-surface px-3 py-2 font-semibold">Total Deductions</td>
+                    <td className="border-r border-line px-3 py-2 text-right font-semibold tabular-nums">{inr(s.deductions)}</td>
+                    <td className="border-r border-line bg-mist/40 px-3 py-2 font-bold text-primary">NET WAGES PAID</td>
+                    <td className="bg-mist/40 px-3 py-2 text-right font-bold tabular-nums text-primary">{inr(s.net)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </Card>
 
-          {/* Unified Employee-wise Paysheet Table */}
+          {/* Unified Employee-wise Paysheet Table (All Components, No Dropdown) */}
           <Card
-            title={view === 'employee' ? `Employee-wise Paysheet — ${s.period}` : `Employee-wise Payroll Register — ${s.period}`}
+            title={`Paysheet — All Components (${s.period})`}
             padded={false}
           >
             {!s.employeeRows.length ? (
@@ -641,8 +692,10 @@ function UnifiedPaysheet() {
 
 function EpfoEcrChallan() {
   const { can } = useAuth();
+  const qc = useQueryClient();
   const [year, setYear] = useState('');
   const [runId, setRunId] = useState('');
+  const [employerRateText, setEmployerRateText] = useState('13');
   const [exporting, setExporting] = useState<'pdf' | 'xlsx' | 'txt' | null>(null);
   const toast = useToast();
 
@@ -666,6 +719,42 @@ function EpfoEcrChallan() {
     queryFn: () => get<EpfoPreview>(`/epfo/payroll-runs/${runId}/preview`),
     enabled: Boolean(runId),
   });
+
+  useEffect(() => {
+    if (preview.data) {
+      setEmployerRateText(String(preview.data.pfSettings.employerRatePercent ?? 13));
+    }
+  }, [preview.data]);
+
+  const recalcPf = useMutation({
+    mutationFn: (rate: number) =>
+      post<{ recalculated: boolean; preview: EpfoPreview }>(`/epfo/payroll-runs/${runId}/recalculate-pf`, {
+        employerRatePercent: rate,
+      }),
+    onSuccess: (res) => {
+      qc.setQueryData(['epfo', 'preview', runId], res.preview);
+      void qc.invalidateQueries({ queryKey: ['epfo'] });
+      void qc.invalidateQueries({ queryKey: ['paysheet-summary'] });
+      void qc.invalidateQueries({ queryKey: ['statutory'] });
+      void qc.invalidateQueries({ queryKey: ['run', runId] });
+      void qc.invalidateQueries({ queryKey: ['runs'] });
+      if (res.recalculated) {
+        toast.success(`Employer PF updated to ${res.preview.pfSettings.employerRatePercent}% and all payroll & ECR components recalculated.`);
+      } else {
+        toast.info(`Employer PF setting updated to ${res.preview.pfSettings.employerRatePercent}%. Re-open finalised runs to recalculate their stored amounts.`);
+      }
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
+  const applyEmployerRate = () => {
+    const rate = Number(employerRateText);
+    if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
+      toast.error('Enter a valid Employer PF percentage between 0 and 100.');
+      return;
+    }
+    recalcPf.mutate(rate);
+  };
 
   const exportPreview = async (format: 'pdf' | 'xlsx' | 'txt') => {
     if (!runId || !preview.data || exporting !== null) return;
@@ -703,28 +792,52 @@ function EpfoEcrChallan() {
           Official EPFO Electronic Challan Cum Return layout calculated from the centralized payroll engine. Employer PF defaults to 13% (editable in Statutory deductions) and matches the Paysheet totals.
         </p>
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:max-w-xl">
-          <Field label="Year" htmlFor="epfo-year">
-            <Select id="epfo-year" value={year} onChange={(e) => setYear(e.target.value)}>
-              <option value="">All years</option>
-              {years.map((y) => (
-                <option key={y} value={String(y)}>
-                  {y}
-                </option>
-              ))}
-            </Select>
-          </Field>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="grid flex-1 gap-4 sm:grid-cols-2 lg:max-w-xl">
+            <Field label="Year" htmlFor="epfo-year">
+              <Select id="epfo-year" value={year} onChange={(e) => setYear(e.target.value)}>
+                <option value="">All years</option>
+                {years.map((y) => (
+                  <option key={y} value={String(y)}>
+                    {y}
+                  </option>
+                ))}
+              </Select>
+            </Field>
 
-          <Field label="Payroll month" htmlFor="epfo-run">
-            <Select id="epfo-run" value={runId} onChange={(e) => setRunId(e.target.value)}>
-              {!usableRuns.length && <option value="">No calculated payroll runs available</option>}
-              {usableRuns.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {new Date(r.year, r.month - 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' })} — {r.status.replace('_', ' ').toLowerCase()}
-                </option>
-              ))}
-            </Select>
-          </Field>
+            <Field label="Payroll month" htmlFor="epfo-run">
+              <Select id="epfo-run" value={runId} onChange={(e) => setRunId(e.target.value)}>
+                {!usableRuns.length && <option value="">No calculated payroll runs available</option>}
+                {usableRuns.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {new Date(r.year, r.month - 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' })} — {r.status.replace('_', ' ').toLowerCase()}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+
+          {p && can('settings.manage') && can('payroll.calculate') && (
+            <div className="flex flex-wrap items-end gap-2 rounded-md border border-line bg-canvas/40 px-3 py-2">
+              <Field label="PF Employer (%)" htmlFor="ecr-er-rate" className="w-32">
+                <Input
+                  id="ecr-er-rate"
+                  inputMode="decimal"
+                  className="h-9 text-right tabular-nums"
+                  value={employerRateText}
+                  onChange={(e) => setEmployerRateText(e.target.value.replace(/[^\d.]/g, ''))}
+                />
+              </Field>
+              <Button
+                size="sm"
+                icon={<Calculator className="h-4 w-4" />}
+                loading={recalcPf.isPending}
+                onClick={applyEmployerRate}
+              >
+                Update &amp; Recalculate
+              </Button>
+            </div>
+          )}
         </div>
 
         {runs.isLoading && <Spinner />}

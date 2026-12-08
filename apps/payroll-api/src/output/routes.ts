@@ -34,10 +34,10 @@ export const storage = new FileStorage(config.STORAGE_DIR);
 
 const fmtNow = () => new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
 
-const CONTRIBUTION_REFS = new Set(['STATUTORY_PF', 'STATUTORY_ESI']);
-/** Employee PF / ESI go under "Contributions (B)"; everything else under "Taxes & Deductions (C)". */
+const CONTRIBUTION_REFS = new Set(['STATUTORY_PF']);
+/** Employee PF goes under "Contributions"; ESI, Advance, Loss of Pay, PT and other deductions go under "Taxes & Deductions". */
 const isContribution = (l: { componentCode: string; calcDetail: Prisma.JsonValue }) =>
-  CONTRIBUTION_REFS.has(String((l.calcDetail as Record<string, unknown> | null)?.formulaRef ?? '')) || /^(E?PF|ESI|ESIC)(_|$)/i.test(l.componentCode);
+  CONTRIBUTION_REFS.has(String((l.calcDetail as Record<string, unknown> | null)?.formulaRef ?? '')) || /^(E?PF)(_|$)/i.test(l.componentCode);
 
 const fmtDay = (d: Date) => `${String(d.getUTCDate()).padStart(2, '0')} ${MONTHS[d.getUTCMonth()].slice(0, 3)} ${d.getUTCFullYear()}`;
 const sumAmounts = (list: { amount: string }[]) => money(list.reduce((acc, l) => acc.add(dec(l.amount)), new Dec(0)));
@@ -62,11 +62,11 @@ export async function payslipData(runId: string, employeeIds?: string[]): Promis
   const daysInMonth = new Date(Date.UTC(run.year, run.month, 0)).getUTCDate();
   return {
     companyName: brand.companyName || config.PAYSLIP_COMPANY_NAME,
-    companyAddress: brand.address,
+    companyAddress: brand.address ?? 'PLOT NO: 29, IInd FLOOR, PHASE II, PAIGHA COLONY,\nS.P ROAD, SECUNDERABAD. 500003 TELANGANA.',
     logoDataUrl: brand.logoDataUrl ?? DEFAULT_LOGO_DATA_URL,
     primaryColor: brand.primaryColor,
     accentColor: brand.accentColor,
-    employerPfNumber: brand.employerPfNumber ?? null,
+    employerPfNumber: brand.employerPfNumber ?? 'AP/HYD/1358124',
     period: periodLabel(run.year, run.month),
     periodShort: `${MONTHS[run.month - 1].slice(0, 3).toUpperCase()} ${run.year}`,
     runStatus: run.status.replace('_', ' '),
@@ -110,8 +110,8 @@ export async function payslipData(runId: string, employeeIds?: string[]): Promis
           ifsc: bank?.ifsc ?? 'N/A',
           bankAccount: bank ? `XXXXXXXX${bank.accountLast4}` : 'N/A',
           uan: m.employee.uanNumber ?? 'N/A',
-          pfNumber: m.employee.pfNumber || brand.employerPfNumber || 'N/A',
-          esiNumber: m.employee.esiNumber ?? 'N/A',
+          pfNumber: m.employee.pfNumber || brand.employerPfNumber || 'AP/HYD/1358124',
+          esiNumber: m.employee.esiNumber || 'EXEMPTED',
           pan: m.employee.panNumber ?? 'N/A',
           days: {
             daysInMonth: String(summary.daysInMonth ?? daysInMonth),
@@ -269,8 +269,9 @@ export function registerOutputRoutes(r: ApiRegistry) {
 
     const brand = settings.branding;
     const companyName = brand.companyName || config.PAYSLIP_COMPANY_NAME;
+    const companyAddress = brand.address ?? 'PLOT NO: 29, IInd FLOOR, PHASE II, PAIGHA COLONY,\nS.P ROAD, SECUNDERABAD. 500003 TELANGANA.';
     const employerPfNumber = brand.employerPfNumber || 'AP/HYD/1358124';
-    const employerEsiCode = brand.employerEsiCode || '52000526380001099';
+    const employerEsiCode = brand.employerEsiCode || '52-00-052639-000-1099';
     const daysInMonth = new Date(Date.UTC(run.year, run.month, 0)).getUTCDate();
     const advanceKey = settings.inputMappings.advanceRecovery;
     const periodUpper = `${MONTHS[run.month - 1].toUpperCase()} ${run.year}`;
@@ -303,6 +304,14 @@ export function registerOutputRoutes(r: ApiRegistry) {
     let totEpfWages = new Dec(0);
     let totEsiWages = new Dec(0);
     let totNet = new Dec(0);
+    let totEmployerPf = new Dec(0);
+    let totEmployerEsi = new Dec(0);
+    let epfCoveredEmployees = 0;
+    let esiCoveredEmployees = 0;
+    let epfExemptEmployees = 0;
+    let epfExemptGross = new Dec(0);
+    let esiExemptEmployees = 0;
+    let esiExemptWages = new Dec(0);
 
     members.forEach((m, idx) => {
       const empLines = lines.filter((l) => l.employeeId === m.employeeId);
@@ -364,6 +373,8 @@ export function registerOutputRoutes(r: ApiRegistry) {
       let otherDed = new Dec(0);
       let epfWages = new Dec(0);
       let esiWages = new Dec(0);
+      let empEmployerPf = new Dec(0);
+      let empEmployerEsi = new Dec(0);
       let esiCovered = false;
 
       for (const l of dedLines) {
@@ -372,11 +383,13 @@ export function registerOutputRoutes(r: ApiRegistry) {
         if (d.formulaRef === 'STATUTORY_PF' || /^(E?PF)(_|$)/i.test(l.componentCode)) {
           epf = epf.add(amt);
           if (typeof d.pfWages === 'string') epfWages = new Dec(d.pfWages);
+          if (typeof d.employerContribution === 'string') empEmployerPf = empEmployerPf.add(new Dec(d.employerContribution));
         } else if (d.formulaRef === 'STATUTORY_ESI' || /^ESI(C)?(_|$)/i.test(l.componentCode)) {
           esi = esi.add(amt);
           if (d.esiCovered === 'yes' || amt.gt(0)) {
             esiCovered = true;
             if (typeof d.esiWages === 'string') esiWages = new Dec(d.esiWages);
+            if (typeof d.employerContribution === 'string') empEmployerEsi = empEmployerEsi.add(new Dec(d.employerContribution));
           }
         } else if (/^(PT|PROF_TAX|PROFESSIONAL_TAX)$/i.test(l.componentCode) || /professional tax/i.test(l.componentName)) {
           pt = pt.add(amt);
@@ -412,6 +425,18 @@ export function registerOutputRoutes(r: ApiRegistry) {
       totEpfWages = addD(totEpfWages, epfWages);
       totEsiWages = addD(totEsiWages, esiWages);
       totNet = addD(totNet, netDec);
+      totEmployerPf = addD(totEmployerPf, empEmployerPf);
+      totEmployerEsi = addD(totEmployerEsi, empEmployerEsi);
+      if (epfWages.gt(0) || epf.gt(0)) epfCoveredEmployees++;
+      else {
+        epfExemptEmployees++;
+        epfExemptGross = addD(epfExemptGross, grossDec);
+      }
+      if (esiCovered) esiCoveredEmployees++;
+      else {
+        esiExemptEmployees++;
+        esiExemptWages = addD(esiExemptWages, grossDec);
+      }
 
       const pfDisplay = m.employee.pfNumber || `${employerPfNumber}/${m.employeeCode}`;
       const esiDisplay = esiCovered ? m.employee.esiNumber || 'PENDING' : m.employee.esiNumber || 'EXEMPTED';
@@ -512,7 +537,7 @@ export function registerOutputRoutes(r: ApiRegistry) {
 
     const registerData: PaySheetRegisterData = {
       companyName,
-      companyAddress: brand.address,
+      companyAddress,
       employerEsiCode,
       employerPfNumber,
       periodUpper,
@@ -538,11 +563,22 @@ export function registerOutputRoutes(r: ApiRegistry) {
         esiWages: money(totEsiWages),
         netPay: money(totNet),
       },
+      summary: {
+        totalEmployees: rows.length,
+        epfCoveredEmployees,
+        esiCoveredEmployees,
+        epfExemptEmployees,
+        epfExemptGross: money(epfExemptGross),
+        esiExemptEmployees,
+        esiExemptWages: money(esiExemptWages),
+        employerPf: money(totEmployerPf),
+        employerEsi: money(totEmployerEsi),
+      },
     };
 
     const compactData: CompactPayslipsData = {
       companyName,
-      companyAddress: brand.address,
+      companyAddress,
       employerPfNumber,
       employerEsiCode,
       periodUpper,
@@ -751,11 +787,39 @@ export function registerOutputRoutes(r: ApiRegistry) {
       const deductionColumns = [...new Map(lines.filter((l) => l.componentType === 'DEDUCTION').map((l) => [l.componentCode, l.componentName])).entries()].map(([code, name]) => ({ code, name }));
 
       let totalLopAmount = new Dec(0);
+      let totalEpfWages = new Dec(0);
+      let totalEsiWages = new Dec(0);
+      let epfCoveredEmployees = 0;
+      let epfExemptEmployees = 0;
+      let epfExemptGross = new Dec(0);
+      let esiCoveredEmployees = 0;
+      let esiExemptEmployees = 0;
+      let esiExemptWages = new Dec(0);
+
       const employeeRows = members.map((m) => {
         const empLines = linesByEmployee.get(m.employeeId) ?? [];
         const empSummary = (m.calcSummary ?? null) as Partial<CalcSummary> | null;
         const empLopAmt = lopAmountFor(empLines, empSummary);
         totalLopAmount = totalLopAmount.add(empLopAmt);
+        const empGrossDec = new Dec((m.gross ?? 0).toString());
+        const pfLine = empLines.find((l) => detailOf(l).formulaRef === 'STATUTORY_PF' || /^(E?PF)(_|$)/i.test(l.componentCode));
+        const esiLine = empLines.find((l) => detailOf(l).formulaRef === 'STATUTORY_ESI' || /^ESI(C)?(_|$)/i.test(l.componentCode));
+        const pfW = pfLine && typeof detailOf(pfLine).pfWages === 'string' ? new Dec(String(detailOf(pfLine).pfWages)) : new Dec(0);
+        const pfCov = pfW.gt(0) || (pfLine ? amountOf(pfLine).gt(0) : false);
+        const esiCov = esiLine ? detailOf(esiLine).esiCovered === 'yes' || amountOf(esiLine).gt(0) : false;
+        const esiW = esiCov && esiLine && typeof detailOf(esiLine).esiWages === 'string' ? new Dec(String(detailOf(esiLine).esiWages)) : new Dec(0);
+        totalEpfWages = totalEpfWages.add(pfW);
+        totalEsiWages = totalEsiWages.add(esiW);
+        if (pfCov) epfCoveredEmployees++;
+        else {
+          epfExemptEmployees++;
+          epfExemptGross = epfExemptGross.add(empGrossDec);
+        }
+        if (esiCov) esiCoveredEmployees++;
+        else {
+          esiExemptEmployees++;
+          esiExemptWages = esiExemptWages.add(empGrossDec);
+        }
         return {
           employeeId: m.employeeId,
           employeeCode: m.employeeCode,
@@ -765,9 +829,11 @@ export function registerOutputRoutes(r: ApiRegistry) {
           esiNumber: m.employee.esiNumber ?? null,
           pfNumber: m.employee.pfNumber ?? null,
           uanNumber: m.employee.uanNumber ?? null,
-          gross: money(new Dec((m.gross ?? 0).toString())),
+          gross: money(empGrossDec),
           deductions: money(new Dec((m.deductions ?? 0).toString())),
           net: money(new Dec((m.net ?? 0).toString())),
+          epfWages: money(pfW),
+          esiWages: esiCov ? money(esiW) : 'EX',
           lossOfPayDays: lopOf(m),
           lossOfPayAmount: money(empLopAmt),
           earnings: Object.fromEntries(empLines.filter((l) => l.componentType === 'EARNING').map((l) => [l.componentCode, money(amountOf(l))])),
@@ -777,13 +843,25 @@ export function registerOutputRoutes(r: ApiRegistry) {
       });
 
       return {
+        companyName: settings.branding.companyName || config.PAYSLIP_COMPANY_NAME,
+        companyAddress:
+          settings.branding.address ??
+          'PLOT NO: 29, IInd FLOOR, PHASE II, PAIGHA COLONY,\nS.P ROAD, SECUNDERABAD. 500003 TELANGANA.',
         period: periodLabel(run.year, run.month),
         year: run.year,
         month: run.month,
         status: run.status,
-        employerPfNumber: settings.branding.employerPfNumber ?? null,
-        employerEsiCode: settings.branding.employerEsiCode ?? null,
+        employerPfNumber: settings.branding.employerPfNumber ?? 'AP/HYD/1358124',
+        employerEsiCode: settings.branding.employerEsiCode ?? '52-00-052639-000-1099',
         employees: members.length,
+        epfCoveredEmployees,
+        epfExemptEmployees,
+        epfExemptGross: money(epfExemptGross),
+        esiCoveredEmployees,
+        esiExemptEmployees,
+        esiExemptWages: money(esiExemptWages),
+        epfWages: money(totalEpfWages),
+        esiWages: money(totalEsiWages),
         gross: money(new Dec((run.totalEarnings ?? 0).toString())),
         ...figures(lines),
         lossOfPayDays: members.reduce((acc, m) => acc.add(new Dec(lopOf(m))), new Dec(0)).toString(),

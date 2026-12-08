@@ -12,9 +12,10 @@ import {
 } from '@nexzi/server-core';
 
 import { prisma, Prisma } from '../db';
+import { audit } from '../audit';
 import { config } from '../config';
 import { getSettings } from '../settings';
-import { MONTHS } from '../payroll/service';
+import { calculate, MONTHS } from '../payroll/service';
 import type { CalcSummary } from '../payroll/engine';
 import { computePfBreakdown } from '../statutory/rules';
 import { sendPdf, sendReport } from '../output/report-export';
@@ -323,7 +324,11 @@ export function buildEpfoEcrText(preview: Awaited<ReturnType<typeof buildEpfoPre
       const edliW = whole(rec.edliWages);
       const eePf = whole(rec.employeePfContribution);
       const eps = whole(rec.contributionBreakdown.eps);
-      const diff = whole(rec.contributionBreakdown.employerEpf);
+      const erBase12 = Math.round(epfW * 0.12);
+      const diff =
+        preview.pfSettings.employerRatePercent === 12 || preview.pfSettings.employerRatePercent === 13
+          ? Math.max(0, erBase12 - eps)
+          : whole(rec.contributionBreakdown.employerEpf);
       const ncp = Math.max(0, Math.round(Number(rec.ncpDays ?? 0)));
       return [uan, cleanName(rec.memberName), gross, epfW, epsW, edliW, eePf, eps, diff, ncp, 0].join('#~#');
     });
@@ -364,6 +369,57 @@ export function registerEpfoRoutes(r: ApiRegistry) {
     params: idParam,
     handler: async ({ params }) => {
       return buildEpfoPreview(params.id);
+    },
+  });
+
+  // Update Employer PF % (default 13%, editable) and recalculate the payroll run so ECR & Paysheet match.
+  r.add({
+    method: 'post',
+    path: '/epfo/payroll-runs/:id/recalculate-pf',
+    tag: 'EPFO',
+    summary: 'Update Employer PF percentage in Statutory settings and recalculate the payroll run so ECR Challan and Paysheet match',
+    permission: ['settings.manage', 'payroll.calculate'],
+    params: idParam,
+    body: z.object({
+      employerRatePercent: z.number().min(0).max(100),
+    }),
+    handler: async ({ params, body, user, ip }) => {
+      const run = await prisma.payrollRun.findUnique({ where: { id: params.id } });
+      if (!run) throw notFound('Payroll run');
+
+      const currentSettings = (await getSettings()).statutory;
+      const nextStatutory = {
+        ...currentSettings,
+        pf: {
+          ...currentSettings.pf,
+          employerRatePercent: body.employerRatePercent,
+        },
+      };
+
+      await prisma.payrollSetting.upsert({
+        where: { key: 'statutory' },
+        create: { key: 'statutory', value: nextStatutory as unknown as Prisma.InputJsonValue, updatedById: user.id },
+        update: { value: nextStatutory as unknown as Prisma.InputJsonValue, updatedById: user.id },
+      });
+      await audit.write({
+        actorId: user.id,
+        action: 'statutory.updated',
+        entity: 'payroll_settings',
+        entityId: null,
+        before: { pfEmployerRatePercent: currentSettings.pf.employerRatePercent },
+        after: { pfEmployerRatePercent: body.employerRatePercent },
+        metadata: { source: 'epfo-ecr-challan', runId: run.id },
+        ip,
+      });
+
+      let recalculated = false;
+      if (run.status === 'DRAFT' || run.status === 'CALCULATED') {
+        await calculate(user, run.id, ip);
+        recalculated = true;
+      }
+
+      const preview = await buildEpfoPreview(run.id);
+      return { recalculated, preview };
     },
   });
 

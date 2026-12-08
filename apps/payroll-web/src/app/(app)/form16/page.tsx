@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Download, FileBadge } from 'lucide-react';
-import { Button, Card, DataTable, EmptyState, ErrorState, Field, PageHeader, RequirePermission, SearchInput, Select, Spinner, Toolbar, download, errorMessage, formatMoney, get, useToast } from '@nexzi/ui';
+import { Alert, Button, Card, DataTable, EmptyState, ErrorState, Field, PageHeader, RequirePermission, SearchInput, Select, Spinner, Toolbar, download, errorMessage, formatMoney, get, useToast } from '@nexzi/ui';
 import { Form16View, type Form16 } from '@/components/form16-view';
 
 interface Row {
@@ -23,6 +23,9 @@ export default function Form16Page() {
         description="Annual certificate of salary paid and tax deducted at source, per employee and financial year, built from finalised payroll."
         breadcrumbs={[{ label: 'Paysheet', href: '/reports' }, { label: 'Form 16' }]}
       />
+      <Alert tone="info" title="Planned for future phase" className="mb-6">
+        Form 16 (along with Health Insurance applications and Salary Advance applications) is marked for future rollout. Existing tools remain available for preview and future use.
+      </Alert>
       <Form16Admin />
     </RequirePermission>
   );

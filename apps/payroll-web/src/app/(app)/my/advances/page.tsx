@@ -114,6 +114,10 @@ export default function MyAdvancesPage() {
         }
       />
 
+      <Alert tone="info" title="Planned for future phase" className="mb-5">
+        Salary Advance applications are marked for future rollout and will be activated in an upcoming phase.
+      </Alert>
+
       {q.isLoading ? (
         <Spinner />
       ) : q.error || !q.data ? (

@@ -62,7 +62,7 @@ const PAYSLIP_BODY = `
       <div class="title">PAYSLIP <span>{{../periodShort}}</span></div>
       <div class="company">{{../companyName}}</div>
       {{#if ../companyAddress}}<div class="addr">{{../companyAddress}}</div>{{/if}}
-      {{#if ../employerPfNumber}}<div class="addr">PF Establishment No: {{../employerPfNumber}}</div>{{/if}}
+      {{#if ../employerPfNumber}}<div class="addr">PF CODE NO: {{../employerPfNumber}}</div>{{/if}}
     </div>
     {{#if ../logoDataUrl}}<img class="logo" src="{{../logoDataUrl}}" alt="">{{/if}}
   </div>
@@ -101,20 +101,20 @@ const PAYSLIP_BODY = `
     <div>
       <h3>Earnings</h3>
       {{#with earnings}}${AMOUNT_ROWS}{{/with}}
-      <div class="row tot"><span>Total Earnings (A)</span><span class="num">{{money gross}}</span></div>
+      <div class="row tot"><span>Total Earnings</span><span class="num">{{money gross}}</span></div>
     </div>
     <div>
       <h3>Contributions</h3>
       {{#if contributions.length}}{{#with contributions}}${AMOUNT_ROWS}{{/with}}{{else}}<div class="row muted"><span>None this month</span><span></span></div>{{/if}}
-      <div class="row tot"><span>Total Contributions (B)</span><span class="num">{{money totalContributions}}</span></div>
+      <div class="row tot"><span>Total Contributions</span><span class="num">{{money totalContributions}}</span></div>
       <h3 class="gap">Taxes &amp; Deductions</h3>
       {{#if deductions.length}}{{#with deductions}}${AMOUNT_ROWS}{{/with}}{{else}}<div class="row muted"><span>None this month</span><span></span></div>{{/if}}
-      <div class="row tot"><span>Total Taxes &amp; Deductions (C)</span><span class="num">{{money totalOtherDeductions}}</span></div>
+      <div class="row tot"><span>Total Taxes &amp; Deductions</span><span class="num">{{money totalOtherDeductions}}</span></div>
     </div>
   </div>
 
   <div class="net">
-    <div class="row"><span>Net Salary Payable ( A - B - C )</span><span class="num">{{money net}}</span></div>
+    <div class="row"><span>Net Salary Payable</span><span class="num">{{money net}}</span></div>
     <div class="row"><span>Net Salary in words</span><span class="words">{{netInWords}}</span></div>
   </div>
 
@@ -128,8 +128,7 @@ const PAYSLIP_BODY = `
     </div>
   </div>
 
-  <div class="note"><b>**Note :</b> &nbsp;&nbsp;<i>All amounts displayed in this payslip are in <b>INR</b></i></div>
-  <div class="foot">* This is computer generated statement, does not require signature. · Payroll status: {{../runStatus}}</div>
+  <div class="note"><b>Note :</b> This is Computer Generated Slip. Signature not required</div>
 </section>
 {{/each}}`;
 

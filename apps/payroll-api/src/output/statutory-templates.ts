@@ -105,6 +105,17 @@ export interface PaySheetRegisterData {
     esiWages: string;
     netPay: string;
   };
+  summary: {
+    totalEmployees: number;
+    epfCoveredEmployees: number;
+    esiCoveredEmployees: number;
+    epfExemptEmployees: number;
+    epfExemptGross: string;
+    esiExemptEmployees: number;
+    esiExemptWages: string;
+    employerPf: string;
+    employerEsi: string;
+  };
 }
 
 const PAYSHEET_REGISTER_CSS = `
@@ -139,6 +150,13 @@ const PAYSHEET_REGISTER_CSS = `
   tfoot td { background: #d9dde2; font-weight: 800; font-size: 7.5px; border-top: 2px solid #111; }
   .sig { height: 22px; }
   .status-banner { background: #fff7ed; border: 1px solid #b45309; color: #7c2d12; padding: 3px 6px; margin-bottom: 4px; font-size: 7.5px; }
+  .summary-wrap { margin-top: 8px; page-break-inside: avoid; }
+  .summary-title { text-align: center; font-weight: 800; font-size: 9px; letter-spacing: 2px; border: 1.5px solid #111; border-bottom: 0; background: #d9dde2; padding: 3px 0; text-transform: uppercase; }
+  table.summary-tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  table.summary-tbl td { border: 1px solid #333; padding: 2.5px 5px; font-size: 7.5px; }
+  table.summary-tbl td.lbl { background: #eceff2; font-weight: 700; }
+  table.summary-tbl td.val { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+  table.summary-tbl td.net-hi { background: #d9dde2; font-weight: 800; font-size: 8.5px; text-align: right; }
 `;
 
 const paySheetRegisterTemplate = hb.compile(`<!doctype html><html><head><meta charset="utf-8"><style>${PAYSHEET_REGISTER_CSS}</style></head><body>
@@ -287,7 +305,7 @@ const paySheetRegisterTemplate = hb.compile(`<!doctype html><html><head><meta ch
   </tbody>
   <tfoot>
     <tr>
-      <td colspan="4" class="ctr">GRAND TOTAL ({{rows.length}} EMPLOYEES)</td>
+      <td colspan="4" class="ctr">TOTAL ({{rows.length}} EMPLOYEES)</td>
       <td colspan="3" class="num">Rate Total: {{money totals.rateTotal}}</td>
       <td class="num">Basic: {{money totals.earnedBasic}}<br>DA: {{money totals.earnedDa}}</td>
       <td class="num">HRA: {{money totals.earnedHra}}<br>Spl: {{money totals.earnedSpecial}}</td>
@@ -299,6 +317,43 @@ const paySheetRegisterTemplate = hb.compile(`<!doctype html><html><head><meta ch
     </tr>
   </tfoot>
 </table>
+
+<div class="summary-wrap">
+  <div class="summary-title">SUMMARY</div>
+  <table class="summary-tbl">
+    <tr>
+      <td class="lbl" style="width:15%">Total No of Employees</td><td class="val" style="width:7%">{{summary.totalEmployees}}</td>
+      <td class="lbl" style="width:12%">GROSS WAGES</td><td class="val" style="width:10%">{{money totals.gross}}</td>
+      <td class="lbl" style="width:11%">PROF.TAX DED</td><td class="val" style="width:9%">{{money totals.pt}}</td>
+      <td class="lbl" style="width:11%">ADVANCE DED</td><td class="val" style="width:9%">{{money totals.advance}}</td>
+      <td class="lbl" style="width:16%" colspan="2">NET WAGES PAID</td>
+    </tr>
+    <tr>
+      <td class="lbl">No of EPF Covered Employees</td><td class="val">{{summary.epfCoveredEmployees}}</td>
+      <td class="lbl">EPF WAGES</td><td class="val">{{money totals.epfWages}}</td>
+      <td class="lbl">EPF DED (EE)</td><td class="val">{{money totals.epf}}</td>
+      <td class="lbl">EMPLOYER PF</td><td class="val">{{money summary.employerPf}}</td>
+      <td class="net-hi" colspan="2" rowspan="3">{{money totals.netPay}}</td>
+    </tr>
+    <tr>
+      <td class="lbl">No of ESI Covered Employees</td><td class="val">{{summary.esiCoveredEmployees}}</td>
+      <td class="lbl">ESI WAGES</td><td class="val">{{money totals.esiWages}}</td>
+      <td class="lbl">ESI DED (EE)</td><td class="val">{{money totals.esi}}</td>
+      <td class="lbl">EMPLOYER ESI</td><td class="val">{{money summary.employerEsi}}</td>
+    </tr>
+    <tr>
+      <td class="lbl">EPF Exempt Empls</td><td class="val">{{summary.epfExemptEmployees}}</td>
+      <td class="lbl">EPF Exempt Gross</td><td class="val">{{money summary.epfExemptGross}}</td>
+      <td class="lbl">LOP / TDS DED</td><td class="val">{{money totals.lop}} / {{money totals.tds}}</td>
+      <td class="lbl">TOTAL DED</td><td class="val">{{money totals.totalDeductions}}</td>
+    </tr>
+    <tr>
+      <td class="lbl">ESI Exempt Empl</td><td class="val">{{summary.esiExemptEmployees}}</td>
+      <td class="lbl">ESI Exempt Wages</td><td class="val">{{money summary.esiExemptWages}}</td>
+      <td class="lbl" colspan="6" style="text-align:center;font-weight:600;background:#fff">Note : This is Computer Generated Pay Sheet. Signature not required</td>
+    </tr>
+  </table>
+</div>
 </body></html>`);
 
 export const renderPaySheetRegisterHtml = (data: PaySheetRegisterData) =>

@@ -68,6 +68,24 @@ function Editor() {
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
+  const saveAndRecalculate = useMutation({
+    mutationFn: async (body: Settings) => {
+      const saved = await put<State>('/statutory', body);
+      const recalc = await post<{ recalculated: number; totalOpen: number }>('/statutory/recalculate-open-runs', {});
+      return { saved, recalc };
+    },
+    onSuccess: ({ saved, recalc }) => {
+      qc.setQueryData(['statutory'], saved);
+      setS(saved.settings);
+      invalidateDependentViews();
+      toast.success(
+        recalc.recalculated > 0
+          ? `Statutory settings saved and ${recalc.recalculated} open payroll run(s) recalculated.`
+          : 'Statutory settings saved (no open calculated runs needed recalculation).',
+      );
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
   const create = useMutation({
     mutationFn: (kind: Kind) => post<State>('/statutory/components', { kind }),
     onSuccess: (d) => {
@@ -206,9 +224,10 @@ function Editor() {
         {problems('TDS')}
       </Card>
 
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
         <Button variant="ghost" onClick={() => setS(q.data!.settings)}>Discard changes</Button>
-        <Button icon={<Landmark className="h-4 w-4" />} loading={save.isPending} onClick={() => save.mutate(s)}>Save statutory settings</Button>
+        <Button variant="secondary" icon={<Landmark className="h-4 w-4" />} loading={save.isPending} disabled={saveAndRecalculate.isPending} onClick={() => save.mutate(s)}>Save statutory settings</Button>
+        <Button icon={<Landmark className="h-4 w-4" />} loading={saveAndRecalculate.isPending} disabled={save.isPending} onClick={() => saveAndRecalculate.mutate(s)}>Save &amp; recalculate open runs</Button>
       </div>
     </div>
   );

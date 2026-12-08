@@ -74,6 +74,9 @@ export default function HealthInsuranceAdminPage() {
         description="Review employee health insurance enrolment applications, assign policy numbers, and feed approved monthly premiums into payroll through Input mappings (kept separate from statutory PF, ESI and TDS)."
         breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Health insurance' }]}
       />
+      <Alert tone="info" title="Planned for future phase" className="mb-6">
+        Health Insurance applications are marked for future rollout. This workflow is kept ready for future use.
+      </Alert>
       <Workspace />
     </RequirePermission>
   );

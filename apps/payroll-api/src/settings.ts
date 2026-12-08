@@ -42,8 +42,8 @@ export const brandingSchema = z.object({
   epfoEstablishmentId: z.string().trim().max(30).nullable().default('APHYD1358498000'),
   /** Labour Identification Number printed on EPFO ECR (e.g. 1543417503). */
   employerLin: z.string().trim().max(20).nullable().default('1543417503'),
-  /** Company ESIC Employer Code printed on Pay Sheet and ESIC Contribution statements (e.g. 52000526380001099). */
-  employerEsiCode: z.string().trim().max(30).nullable().default('52000526380001099'),
+  /** Company ESIC Employer Code printed on Pay Sheet and ESIC Contribution statements (e.g. 52-00-052639-000-1099). */
+  employerEsiCode: z.string().trim().max(30).nullable().default('52-00-052639-000-1099'),
 });
 export type Branding = z.infer<typeof brandingSchema>;
 
@@ -167,8 +167,8 @@ export const DEFAULT_SETTINGS: PayrollSettings = {
   // 15 days' wages per year of service on a 26-day month = 15 / 26 / 12 ≈ 4.81% of basic per month.
   gratuity: { enabled: true, ratePercent: 4.81, baseComponents: ['BASIC'] },
   branding: {
-    companyName: null,
-    address: null,
+    companyName: 'ALCADE ENGINEERS PRIVATE LIMITED',
+    address: 'PLOT NO: 29, IInd FLOOR, PHASE II, PAIGHA COLONY,\nS.P ROAD, SECUNDERABAD. 500003 TELANGANA.',
     logoDataUrl: null,
     primaryColor: '#23205f',
     accentColor: '#6a4cf5',
@@ -177,7 +177,7 @@ export const DEFAULT_SETTINGS: PayrollSettings = {
     employerPfNumber: 'AP/HYD/1358124',
     epfoEstablishmentId: 'APHYD1358498000',
     employerLin: '1543417503',
-    employerEsiCode: '52000526380001099',
+    employerEsiCode: '52-00-052639-000-1099',
   },
   inputMappings: { unpaidLeaveDays: null, advanceRecovery: null, bonus: null, incentive: null, healthInsurance: null },
   emailNotifications: { reviewRequests: true, readyToFinalise: true, payslipsAvailable: true, leaveDecisions: true, attendanceAlerts: false },

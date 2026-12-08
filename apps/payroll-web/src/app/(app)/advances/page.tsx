@@ -71,6 +71,9 @@ export default function AdvancesPage() {
         description="Approve employee salary advance applications, review month-by-month repayment schedules, and manage active recoveries that fill the mapped payroll advance recovery input."
         breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Loans & salary advances' }]}
       />
+      <Alert tone="info" title="Planned for future phase" className="mb-6">
+        Employee Salary Advance applications are marked for future rollout. Monthly Salary Advance deductions remain directly editable inside each payroll run with automatic recalculation.
+      </Alert>
       <Workspace />
     </RequirePermission>
   );

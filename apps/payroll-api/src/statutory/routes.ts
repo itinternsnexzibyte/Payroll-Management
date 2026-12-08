@@ -3,7 +3,7 @@ import { AppError, Dec, dec, diff, money, notFound, type ApiRegistry } from '@ne
 import { prisma } from '../db';
 import { audit } from '../audit';
 import { getSettings } from '../settings';
-import { periodLabel } from '../payroll/service';
+import { calculate, periodLabel } from '../payroll/service';
 import { sendReport } from '../output/report-export';
 import type { ReportData } from '../output/templates';
 import { STATUTORY_REFS, statutoryProblems, statutorySchema, type StatutoryKind, type StatutorySettings } from './rules';
@@ -47,6 +47,27 @@ export function registerStatutoryRoutes(r: ApiRegistry) {
       await prisma.payrollSetting.upsert({ where: { key: 'statutory' }, create: { key: 'statutory', value: body, updatedById: user.id }, update: { value: body, updatedById: user.id } });
       await audit.write({ actorId: user.id, action: 'statutory.updated', entity: 'payroll_settings', entityId: null, ...diff(before as never, body as never), ip });
       return statutoryState();
+    },
+  });
+
+  r.add({
+    method: 'post',
+    path: '/statutory/recalculate-open-runs',
+    tag: 'Statutory',
+    summary: 'Recalculate all open (CALCULATED) payroll runs using the current statutory PF / ESI settings',
+    permission: 'payroll.calculate',
+    handler: async ({ user, ip }) => {
+      const openRuns = await prisma.payrollRun.findMany({
+        where: { status: 'CALCULATED' },
+        orderBy: [{ year: 'desc' }, { month: 'desc' }],
+        select: { id: true, year: true, month: true },
+      });
+      let recalculated = 0;
+      for (const run of openRuns) {
+        await calculate(user, run.id, ip);
+        recalculated++;
+      }
+      return { recalculated, totalOpen: openRuns.length };
     },
   });
 

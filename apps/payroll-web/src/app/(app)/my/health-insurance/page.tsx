@@ -67,6 +67,10 @@ export default function MyHealthInsurancePage() {
         }
       />
 
+      <Alert tone="info" title="Planned for future phase" className="mb-5">
+        Health Insurance applications are marked for future rollout and will be activated in an upcoming phase.
+      </Alert>
+
       {q.isLoading ? (
         <Spinner />
       ) : q.error || !q.data ? (

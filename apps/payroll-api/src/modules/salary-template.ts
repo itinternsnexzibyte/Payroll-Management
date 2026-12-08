@@ -289,10 +289,11 @@ export function registerSalaryTemplateRoutes(r: ApiRegistry) {
         await ensurePercentageOfBasic('HRA', 'House Rent Allowance (HRA)', 30, 40);
         await ensureFixed('PT', 'Professional Tax', 'DEDUCTION', 200);
 
-        // Retain existing Conveyance if configured (never alter or delete its configuration).
-        const conveyance = await tx.salaryComponent.findFirst({
-          where: { type: 'EARNING', active: true, OR: [{ code: 'CONVEYANCE' }, { code: 'CONV' }, { name: { contains: 'conveyance', mode: 'insensitive' } }] },
-        });
+        // Retain existing Conveyance if configured, or create it so Conveyance is always available in Earnings.
+        const conveyance =
+          (await tx.salaryComponent.findFirst({
+            where: { type: 'EARNING', active: true, OR: [{ code: 'CONVEYANCE' }, { code: 'CONV' }, { name: { contains: 'conveyance', mode: 'insensitive' } }] },
+          })) ?? (await ensureFixed('CONVEYANCE', 'Conveyance Allowance', 'EARNING', 50));
 
         // Deactivate any Incentive earning component so it is excluded from earnings & gross (never delete historical data).
         const allComps = await tx.salaryComponent.findMany();

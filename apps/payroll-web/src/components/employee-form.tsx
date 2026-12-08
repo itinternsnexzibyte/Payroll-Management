@@ -148,8 +148,8 @@ export function EmployeeForm({ employee, onSaved, onCancel }: { employee?: Emplo
         <Field label="PF number" htmlFor="pfNumber" error={errors.pfNumber?.message}>
           <Input id="pfNumber" autoComplete="off" maxLength={30} className="uppercase" {...register('pfNumber')} invalid={!!errors.pfNumber} />
         </Field>
-        <Field label="ESI number" htmlFor="esiNumber" error={errors.esiNumber?.message} hint="Employee State Insurance number, printed on the payslip.">
-          <Input id="esiNumber" autoComplete="off" maxLength={30} className="uppercase" {...register('esiNumber')} invalid={!!errors.esiNumber} />
+        <Field label="ESI number" htmlFor="esiNumber" error={errors.esiNumber?.message} hint="Unique per employee (e.g. ESI002, ESI003, or ESIC IP number), printed on payslip &amp; Paysheet.">
+          <Input id="esiNumber" autoComplete="off" maxLength={30} className="uppercase" placeholder="e.g. ESI002" {...register('esiNumber')} invalid={!!errors.esiNumber} />
         </Field>
       </div>
       <p className="text-xs text-muted">Bank details are kept separately (encrypted) on the Bank salary payments page.</p>

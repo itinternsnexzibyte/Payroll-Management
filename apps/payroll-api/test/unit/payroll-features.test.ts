@@ -224,8 +224,15 @@ describe('payslip HTML rendering', () => {
       ],
     };
     const html = renderPayslipHtml(data);
-    expect(html).toContain('PF Establishment No: TSHYD1234567000');
+    expect(html).toContain('PF CODE NO: TSHYD1234567000');
     expect(html).toContain('ESI002');
+    expect(html).toContain('Total Earnings');
+    expect(html).toContain('Net Salary Payable');
+    expect(html).not.toContain('(A)');
+    expect(html).not.toContain('(B)');
+    expect(html).not.toContain('(C)');
+    expect(html).not.toContain('A - B - C');
+    expect(html).toContain('This is Computer Generated Slip. Signature not required');
     expect(html).not.toContain('2026-10-31 12:34 UTC');
     expect(html).not.toMatch(/Generated\s+on|Generated\s+at/i);
   });
@@ -291,13 +298,26 @@ describe('statutory PDF HTML templates', () => {
         esiWages: '18600.00',
         netPay: '18260.50',
       },
+      summary: {
+        totalEmployees: 1,
+        epfCoveredEmployees: 0,
+        esiCoveredEmployees: 1,
+        epfExemptEmployees: 1,
+        epfExemptGross: '18600.00',
+        esiExemptEmployees: 0,
+        esiExemptWages: '0.00',
+        employerPf: '0.00',
+        employerEsi: '604.50',
+      },
     });
     expect(html).toContain('PAY SHEET FOR THE MONTH OF');
     expect(html).toContain('52000526380001099');
     expect(html).toContain('AP/HYD/1358124');
     expect(html).toContain('Radhakrishna');
     expect(html).toContain('ESI002');
-    expect(html).toContain('GRAND TOTAL (1 EMPLOYEES)');
+    expect(html).toContain('TOTAL (1 EMPLOYEES)');
+    expect(html).toContain('SUMMARY');
+    expect(html).toContain('NET WAGES PAID');
   });
 
   it('renders individual compact payslips (3-per-page classic format) without timestamps', () => {
