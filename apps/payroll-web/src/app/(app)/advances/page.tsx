@@ -33,7 +33,37 @@ import {
 } from '@nexzi/ui';
 import { useEmployeeOptions } from '@/lib/hooks';
 import { MONTHS } from '@/lib/types';
-import type { AdvanceRequest, RepaymentScheduleItem } from '@/app/(app)/my/advances/page';
+
+interface RepaymentScheduleItem {
+  instalmentNo: number;
+  year: number;
+  month: number;
+  period: string;
+  amount: string;
+  balanceAfter: string;
+  status: 'RECOVERED' | 'SCHEDULED';
+}
+
+interface AdvanceRequest {
+  id: string;
+  employee: { id: string; code: string; name: string; department: string | null };
+  amount: string;
+  repaymentMonths: number;
+  monthlyInstalment: string;
+  startYear: number;
+  startMonth: number;
+  startPeriod: string;
+  reason: string;
+  status: 'REQUESTED' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  loanId: string | null;
+  loanStatus: string | null;
+  requestedByName: string | null;
+  decidedByName: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  createdAt: string;
+  schedule: RepaymentScheduleItem[];
+}
 
 interface Loan {
   id: string;

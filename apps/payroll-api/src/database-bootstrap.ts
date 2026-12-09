@@ -5,44 +5,82 @@ import { ensureDefaultChecklist } from './knowledge/routes';
 import { prisma } from './db';
 
 let preparation: Promise<void> | undefined;
+let prepared = false;
+
+export const isDatabasePrepared = () => prepared;
 
 export function prepareDatabase(logger: Logger): Promise<void> {
   if (!preparation) {
     preparation = (async () => {
       await ensureRoles();
       await ensureDefaultChecklist();
-      // Clear any temporary lockouts on startup so service restarts restore access immediately
-      await prisma.user.updateMany({
-        where: { lockedUntil: { not: null } },
-        data: { failedLoginCount: 0, lockedUntil: null },
-      });
+
       const email = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim();
-      if (!email) return;
-      const password = process.env.BOOTSTRAP_ADMIN_PASSWORD ?? '';
-      if (!passwordSchema.safeParse(password).success) {
-        logger.error('BOOTSTRAP_ADMIN_PASSWORD is missing or too weak — first Administrator not created');
-        return;
+      if (email) {
+        const password = process.env.BOOTSTRAP_ADMIN_PASSWORD ?? '';
+        if (!passwordSchema.safeParse(password).success) {
+          logger.error('BOOTSTRAP_ADMIN_PASSWORD is missing or too weak — first Administrator not created');
+        } else {
+          const existing = await prisma.user.findFirst({
+            where: { email: { equals: email, mode: 'insensitive' } },
+            include: { role: true },
+          });
+          if (!existing) {
+            await createUser(email, process.env.BOOTSTRAP_ADMIN_NAME?.trim() || 'Administrator', 'ADMIN', password, false);
+            logger.info({ email }, 'First Administrator created');
+          } else if (process.env.BOOTSTRAP_ADMIN_FORCE_RESET === 'true') {
+            await prisma.user.update({
+              where: { id: existing.id },
+              data: {
+                passwordHash: await hashPassword(password),
+                failedLoginCount: 0,
+                lockedUntil: null,
+                mustChangePassword: false,
+              },
+            });
+            logger.warn({ email }, 'Administrator password reset because BOOTSTRAP_ADMIN_FORCE_RESET=true');
+          }
+        }
       }
-      const existing = await prisma.user.findFirst({
-        where: { email: { equals: email, mode: 'insensitive' } },
-        include: { role: true },
-      });
-      if (existing) {
-        await prisma.user.update({
-          where: { id: existing.id },
-          data: {
-            passwordHash: await hashPassword(password),
-            failedLoginCount: 0,
-            lockedUntil: null,
-            mustChangePassword: false,
-          },
-        });
-        logger.info({ email }, 'Administrator unlocked and password synchronized from BOOTSTRAP_ADMIN_PASSWORD');
-        return;
-      }
-      await createUser(email, process.env.BOOTSTRAP_ADMIN_NAME?.trim() || 'Administrator', 'ADMIN', password, false);
-      logger.info({ email }, 'First Administrator created');
-    })();
+      prepared = true;
+    })().catch((err) => {
+      preparation = undefined;
+      throw err;
+    });
   }
   return preparation;
+}
+
+const CLEANUP_LOCK_ID = 742_901_331;
+
+/** Prunes stale expired/revoked sessions and consumed/expired signup verifications under a DB advisory lock. */
+export async function cleanupExpiredAuthRecords(logger: Pick<Logger, 'info' | 'error'>): Promise<void> {
+  try {
+    const [{ locked }] = await prisma.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_lock(${CLEANUP_LOCK_ID}) AS locked`;
+    if (!locked) return;
+    try {
+      const now = new Date();
+      const sessionCutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+      const verificationCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+      const [sessions, verifications] = await Promise.all([
+        prisma.session.deleteMany({
+          where: {
+            OR: [{ expiresAt: { lt: sessionCutoff } }, { revokedAt: { lt: sessionCutoff } }],
+          },
+        }),
+        prisma.emailVerification.deleteMany({
+          where: {
+            OR: [{ expiresAt: { lt: verificationCutoff } }, { consumedAt: { lt: verificationCutoff } }],
+          },
+        }),
+      ]);
+      if (sessions.count || verifications.count) {
+        logger.info({ sessions: sessions.count, verifications: verifications.count }, 'Pruned expired auth records');
+      }
+    } finally {
+      await prisma.$queryRaw`SELECT pg_advisory_unlock(${CLEANUP_LOCK_ID})`;
+    }
+  } catch (err) {
+    logger.error({ err: err instanceof Error ? err.message : String(err) }, 'Expired auth cleanup failed');
+  }
 }

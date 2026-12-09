@@ -1,19 +1,9 @@
 import type { NextConfig } from 'next';
 import path from 'node:path';
 
-// The browser only talks to this origin; /api/* is proxied to the Payroll API so the session
-// cookie is first-party (SameSite=Strict). API_INTERNAL_URL is read at build time.
-// Some local hosts supply "host:port" with no scheme, so add http:// when missing.
-function apiOrigin(raw: string | undefined): string {
-  const v = (raw ?? '').trim().replace(/\/+$/, '');
-  if (!v) return 'http://localhost:4001';
-  const url = new URL(/^https?:\/\//i.test(v) ? v : `http://${v}`);
-  if (url.username || url.password || url.search || url.hash) {
-    throw new Error('API_INTERNAL_URL must not contain credentials, a query string, or a fragment.');
-  }
-  return url.toString().replace(/\/+$/, '');
-}
-
+// The browser only talks to this origin; /api/* is proxied at runtime by src/app/api/[...path]/route.ts
+// using API_INTERNAL_URL so the session cookie stays first-party (SameSite=Strict) without baking
+// internal hostnames into the Docker image at build time.
 const securityHeaders = [
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
@@ -39,10 +29,6 @@ const nextConfig: NextConfig = {
   output: 'standalone',
   outputFileTracingRoot: path.join(__dirname, '../../'),
   experimental: { externalDir: true },
-  eslint: { ignoreDuringBuilds: true },
-  async rewrites() {
-    return [{ source: '/api/:path*', destination: `${apiOrigin(process.env.API_INTERNAL_URL)}/:path*` }];
-  },
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];
   },

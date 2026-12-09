@@ -181,18 +181,34 @@ export const DEFAULT_SETTINGS: PayrollSettings = {
   emailNotifications: { reviewRequests: true, readyToFinalise: true, payslipsAvailable: true, leaveDecisions: true, attendanceAlerts: false },
 };
 
-export async function getSettings(db: Tx | typeof prisma = prisma): Promise<PayrollSettings> {
-  const rows = await db.payrollSetting.findMany();
-  const merged: Record<string, unknown> = { ...DEFAULT_SETTINGS };
-  for (const r of rows) merged[r.key] = r.value;
-  const parsed = settingsSchema.safeParse(merged);
-  const out = parsed.success ? (parsed.data as PayrollSettings) : DEFAULT_SETTINGS;
+/** Validates each persisted setting key independently so one malformed row never wipes all other settings. */
+export function parseSettingsRows(rows: { key: string; value: unknown }[], onInvalid?: (key: string, message: string) => void): PayrollSettings {
+  const out: Record<string, unknown> = { ...DEFAULT_SETTINGS };
+  const shape = settingsSchema.shape as Record<string, z.ZodTypeAny>;
+  for (const r of rows) {
+    const validator = shape[r.key];
+    if (!validator) continue;
+    const parsed = validator.safeParse(r.value);
+    if (parsed.success) {
+      out[r.key] = parsed.data;
+    } else {
+      onInvalid?.(r.key, parsed.error.issues.map((i) => i.message).join('; '));
+    }
+  }
+  const settings = out as PayrollSettings;
   // Replace legacy placeholder company name with the client company name from the payslips.
-  if (!out.branding.companyName || /^nexzibyte\s+solutions/i.test(out.branding.companyName.trim())) {
-    out.branding = {
-      ...out.branding,
+  if (!settings.branding.companyName || /^nexzibyte\s+solutions/i.test(settings.branding.companyName.trim())) {
+    settings.branding = {
+      ...settings.branding,
       companyName: 'ALCADE ENGINEERS PRIVATE LIMITED',
     };
   }
-  return out;
+  return settings;
+}
+
+export async function getSettings(db: Tx | typeof prisma = prisma): Promise<PayrollSettings> {
+  const rows = await db.payrollSetting.findMany();
+  return parseSettingsRows(rows, (key, message) => {
+    console.warn(`[settings] Invalid stored setting "${key}", using default for that key only: ${message}`);
+  });
 }

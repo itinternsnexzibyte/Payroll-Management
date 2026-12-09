@@ -23,6 +23,25 @@ export async function login(email: string, password = PASSWORD) {
   return agent;
 }
 
+/** Creates an enabled test user linked to an employee record without re-enabling the disabled EMPLOYEE role. */
+export async function createLinkedMember(email: string, name: string, employeeId: string, password = PASSWORD) {
+  const perms = ['self.service', 'workforce.submit', 'calendar.view', 'notifications.view'];
+  const existingRole = await prisma.role.findUnique({ where: { code: 'LINKED_MEMBER' } });
+  if (!existingRole) {
+    await prisma.role.create({
+      data: {
+        code: 'LINKED_MEMBER',
+        name: 'Linked Staff Member',
+        enabled: true,
+        permissions: { create: perms.map((permissionCode) => ({ permissionCode })) },
+      },
+    });
+  }
+  const u = await createUser(email, name, 'LINKED_MEMBER', password, false);
+  await prisma.user.update({ where: { id: u.id }, data: { employeeId } });
+  return u;
+}
+
 /** Minimal payroll master data: one department, two components, one input definition. */
 export async function seedMasters() {
   const dept = await prisma.department.create({ data: { name: 'Test Dept' } });

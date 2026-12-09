@@ -18,8 +18,6 @@ import { registerInputToolRoutes } from './payroll/input-tools';
 import { registerLeaveRoutes } from './leave/routes';
 import { registerLoanRoutes } from './loans/routes';
 import { registerHealthInsuranceRoutes } from './health-insurance/routes';
-import { registerBonusRoutes } from './bonuses/routes';
-import { registerSelfServiceRoutes } from './self-service/routes';
 import { registerStatutoryRoutes } from './statutory/routes';
 import { registerBankRoutes } from './bank/routes';
 import { registerAttendanceRoutes } from './attendance/routes';
@@ -34,13 +32,12 @@ import { registerAutoPayrollRoutes } from './payroll/auto';
 import { registerOrganizationRoutes } from './organization/routes';
 import { registerSimulatorRoutes } from './insights/simulator';
 import { registerExplainerRoutes } from './insights/explainer';
-import { registerFraudRoutes } from './insights/fraud';
 import { registerPolicyLabRoutes } from './insights/policy-lab';
-import { registerReadinessRoutes } from './insights/readiness';
 import { registerEpfoRoutes } from './epfo/routes';
 import { registerEsicRoutes } from './esic/routes';
 import { registerForm16Routes } from './form16/routes';
 import { registerFnfRoutes } from './fnf/routes';
+import { isDatabasePrepared } from './database-bootstrap';
 
 export const logger = createLogger('payroll-api', config.LOG_LEVEL);
 
@@ -63,9 +60,8 @@ export function createApp() {
     requireApproval: config.SIGNUP_REQUIRE_APPROVAL,
     allowedDomains: config.SIGNUP_ALLOWED_DOMAINS,
     adminSignup: config.ADMIN_SIGNUP,
-    // Self-registered accounts get the Employee (self-service) role, so they see only their own
-    // records once an administrator links them to an employee. Staff are promoted to Payroll User
-    // in Users. Administrator requests wait for approval.
+    // Employee portal & login are disabled; only Administrator approval-gated requests are accepted.
+    allowUserSignup: false,
     roles: { user: 'EMPLOYEE', admin: 'ADMIN' },
   };
   const signup = new SignupService(signupStore, mailer, audit, signupConfig);
@@ -80,6 +76,9 @@ export function createApp() {
     cookieName: COOKIE_NAME,
     publicApiPrefix: config.PUBLIC_API_PREFIX,
     readiness: async () => {
+      if (config.NODE_ENV === 'production' && !isDatabasePrepared()) {
+        throw new Error('Database bootstrap still running');
+      }
       await prisma.$queryRaw`SELECT 1`;
     },
     loginRateLimit: config.NODE_ENV === 'test' ? { windowMs: 60_000, max: 1000 } : undefined,
@@ -104,8 +103,6 @@ export function createApp() {
       registerLeaveRoutes(r);
       registerLoanRoutes(r);
       registerHealthInsuranceRoutes(r);
-      registerBonusRoutes(r);
-      registerSelfServiceRoutes(r);
       registerStatutoryRoutes(r);
       registerBankRoutes(r);
       registerAnalyticsRoutes(r);
@@ -118,9 +115,7 @@ export function createApp() {
       registerOrganizationRoutes(r);
       registerSimulatorRoutes(r);
       registerExplainerRoutes(r);
-      registerFraudRoutes(r);
       registerPolicyLabRoutes(r);
-      registerReadinessRoutes(r);
     },
     meExtras: async (userId) => ({
       app: 'payroll',

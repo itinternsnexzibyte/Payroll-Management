@@ -1,8 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Agent } from 'supertest';
 import { prisma } from '../../src/db';
-import { createUser } from '../../src/bootstrap';
-import { login, ORIGIN, resetDb } from '../helpers';
+import { createLinkedMember, login, ORIGIN, resetDb } from '../helpers';
 
 let admin: Agent;
 let employeeUser: Agent;
@@ -19,8 +18,7 @@ beforeAll(async () => {
     data: { employeeCode: 'WRK-001', fullName: 'Workforce Test', joiningDate: new Date('2024-01-01T00:00:00Z') },
   });
   employeeId = employee.id;
-  await createUser('employee@test.local', 'Test Employee', 'EMPLOYEE', 'TestPassw0rd-Strong', false);
-  await prisma.user.update({ where: { email: 'employee@test.local' }, data: { employeeId } });
+  await createLinkedMember('employee@test.local', 'Test Employee', employeeId, 'TestPassw0rd-Strong');
   employeeUser = await login('employee@test.local');
 });
 

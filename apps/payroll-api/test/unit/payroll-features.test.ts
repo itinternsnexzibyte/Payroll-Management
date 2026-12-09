@@ -12,7 +12,7 @@ import {
   renderEsicHistoryHtml,
   renderPaySheetRegisterHtml,
 } from '../../src/output/statutory-templates';
-import type { SalaryTemplate } from '../../src/settings';
+import { parseSettingsRows, type SalaryTemplate } from '../../src/settings';
 
 const comp = (o: Partial<ComponentDef> & Pick<ComponentDef, 'code' | 'type' | 'basis'>): ComponentDef => ({
   id: o.code,
@@ -556,5 +556,19 @@ describe('statutory PDF HTML templates', () => {
     expect(html).toContain('Fifty Three Thousand Six Hundred Rupees only');
     expect(html).toContain('This is Computer Generated Salary Statement. Signature not required.');
     expect(html).not.toMatch(/generated\s+\d{4}-\d{2}-\d{2}/i);
+  });
+
+  it('validates stored settings per key so one bad row never resets unrelated settings', () => {
+    const warnings: string[] = [];
+    const parsed = parseSettingsRows(
+      [
+        { key: 'proration', value: { enabled: true } },
+        { key: 'rounding', value: { scale: 'INVALID_NOT_A_NUMBER' } },
+      ],
+      (k) => warnings.push(k),
+    );
+    expect(warnings).toEqual(['rounding']);
+    expect(parsed.proration.enabled).toBe(true);
+    expect(parsed.rounding.scale).toBe(2);
   });
 });

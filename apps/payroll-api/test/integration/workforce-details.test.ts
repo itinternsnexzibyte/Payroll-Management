@@ -1,8 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Agent } from 'supertest';
 import { prisma } from '../../src/db';
-import { createUser } from '../../src/bootstrap';
-import { login, ORIGIN, PASSWORD, resetDb } from '../helpers';
+import { createLinkedMember, login, ORIGIN, resetDb } from '../helpers';
 
 let admin: Agent;
 let employee: Agent;
@@ -15,8 +14,7 @@ beforeAll(async () => {
     data: { employeeCode: 'WF-001', fullName: 'Workforce Details Test', joiningDate: new Date('2024-01-01T00:00:00Z') },
   });
   employeeId = row.id;
-  await createUser('workforce@test.local', 'Workforce Test', 'EMPLOYEE', PASSWORD, false);
-  await prisma.user.update({ where: { email: 'workforce@test.local' }, data: { employeeId } });
+  await createLinkedMember('workforce@test.local', 'Workforce Test', employeeId);
   employee = await login('workforce@test.local');
 });
 
@@ -128,10 +126,8 @@ describe('Payroll-native workforce details', () => {
     expect((await employee.delete(`/employee-documents/${uploaded.body.id}`).set('Origin', ORIGIN)).status).toBe(200);
   });
 
-  it('lets the employee edit their own details but not their code or joining date', async () => {
-    const res = await employee.put('/me/employee').set('Origin', ORIGIN).send({ fullName: 'Workforce Renamed', contactPhone: '+91 98765 43210', panNumber: 'abcde1234f', uanNumber: '102242295762', employeeCode: 'HACK-1', joiningDate: '2020-01-01' });
-    expect(res.status, JSON.stringify(res.body)).toBe(200);
-    expect(res.body).toMatchObject({ fullName: 'Workforce Renamed', panNumber: 'ABCDE1234F', uanNumber: '102242295762', employeeCode: 'WF-001', joiningDate: '2024-01-01' });
-    expect((await employee.put('/me/employee').set('Origin', ORIGIN).send({ fullName: 'X', panNumber: 'bad' })).status).toBe(400);
+  it('disables removed PUT /me/employee self-service endpoint', async () => {
+    const res = await employee.put('/me/employee').set('Origin', ORIGIN).send({ fullName: 'Workforce Renamed' });
+    expect(res.status).toBe(404);
   });
 });

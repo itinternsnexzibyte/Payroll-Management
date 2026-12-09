@@ -59,6 +59,8 @@ export interface SignupConfig {
   allowedDomains: string[];
   /** Whether people may request an Administrator account (always approval-gated). */
   adminSignup: 'off' | 'approval';
+  /** Whether standard user / employee self-registration is enabled (defaults to true). */
+  allowUserSignup?: boolean;
   /** Role codes given to self-registered accounts. */
   roles: { user: string; admin: string };
   codeTtlMinutes?: number;
@@ -180,6 +182,9 @@ export class SignupService {
 
   async complete(token: string, name: string, password: string, ip: string | null, accountType: AccountType = 'USER') {
     this.assertEnabled();
+    if (accountType === 'USER' && this.config.allowUserSignup === false) {
+      throw new AppError('FORBIDDEN', 'Employee self-registration is disabled. Request an Administrator account or ask an administrator to create your account.');
+    }
     if (accountType === 'ADMIN' && this.config.adminSignup === 'off') {
       throw new AppError('FORBIDDEN', 'Administrator sign-up is turned off. Ask an existing administrator to create your account.');
     }
@@ -213,7 +218,14 @@ export function registerSignupRoutes(r: ApiRegistry, service: SignupService, con
     tag: 'Auth',
     summary: 'Whether self-service sign-up is available',
     auth: false,
-    handler: async () => ({ enabled: config.enabled, requiresApproval: config.requireApproval, adminSignup: config.adminSignup, devMailbox: mailer.mode === 'dev-mailbox', emailConfigured: mailer.mode !== 'dev-mailbox' && mailer.mode !== 'disabled' }),
+    handler: async () => ({
+      enabled: config.enabled,
+      requiresApproval: config.requireApproval,
+      adminSignup: config.adminSignup,
+      allowUserSignup: config.allowUserSignup ?? true,
+      devMailbox: mailer.mode === 'dev-mailbox',
+      emailConfigured: mailer.mode !== 'dev-mailbox' && mailer.mode !== 'disabled',
+    }),
   });
   r.add({
     method: 'post',

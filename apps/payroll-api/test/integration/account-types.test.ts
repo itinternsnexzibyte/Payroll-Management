@@ -23,23 +23,21 @@ const signIn = (email: string, password: string, portal?: 'USER' | 'ADMIN') => p
 beforeAll(resetDb);
 
 describe('create account as User or as Administrator', () => {
-  it('advertises the Administrator option in the sign-up configuration', async () => {
+  it('advertises Administrator sign-up with employee self-registration disabled', async () => {
     const res = await request(app).get('/auth/signup/config');
-    expect(res.body).toMatchObject({ enabled: true, adminSignup: 'approval' });
+    expect(res.body).toMatchObject({ enabled: true, adminSignup: 'approval', allowUserSignup: false });
   });
 
-  it('a User account is active immediately with the Employee (self-service) role', async () => {
+  it('rejects USER self-registration so disabled EMPLOYEE accounts are never created', async () => {
     const res = await signUp('new.user@example.test', 'USER');
-    expect(res.status).toBe(201);
-    expect(res.body).toMatchObject({ requiresApproval: false, accountType: 'USER' });
-    const u = await prisma.user.findFirstOrThrow({ where: { email: 'new.user@example.test' }, include: { role: true } });
-    expect([u.status, u.role.code]).toEqual(['ACTIVE', 'EMPLOYEE']);
-    expect((await signIn('new.user@example.test', STRONG, 'USER')).status).toBe(200);
+    expect(res.status).toBe(403);
+    expect(await prisma.user.count({ where: { email: 'new.user@example.test' } })).toBe(0);
   });
 
-  it('defaults to a User account when no type is given (existing clients unchanged)', async () => {
+  it('rejects default (omitted accountType) self-registration when employee sign-up is disabled', async () => {
     const res = await signUp('default.type@example.test');
-    expect(res.body.accountType).toBe('USER');
+    expect(res.status).toBe(403);
+    expect(await prisma.user.count({ where: { email: 'default.type@example.test' } })).toBe(0);
   });
 
   it('an Administrator request is created pending and cannot sign in until approved', async () => {

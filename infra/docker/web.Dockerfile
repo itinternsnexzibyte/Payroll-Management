@@ -1,11 +1,10 @@
-# Builds one web image (Next.js standalone). The API URL is baked in at build time.
-#   docker build -f infra/docker/web.Dockerfile --build-arg APP=payroll-web --build-arg API_INTERNAL_URL=http://payroll-api:4001 -t nexzi/payroll-web .
+# Builds one web image (Next.js standalone). API_INTERNAL_URL is read at runtime by /api/[...path]/route.ts.
+#   docker build -f infra/docker/web.Dockerfile --build-arg APP=payroll-web -t nexzi/payroll-web .
 ARG NODE_VERSION=22.20.0
 
 FROM node:${NODE_VERSION}-bookworm-slim AS build
 ARG APP=payroll-web
-ARG API_INTERNAL_URL
-ENV API_INTERNAL_URL=${API_INTERNAL_URL} NEXT_TELEMETRY_DISABLED=1 NEXT_DIST_DIR=.next
+ENV NEXT_TELEMETRY_DISABLED=1 NEXT_DIST_DIR=.next
 WORKDIR /repo
 COPY package.json package-lock.json ./
 COPY packages ./packages

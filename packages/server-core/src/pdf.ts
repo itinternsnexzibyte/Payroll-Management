@@ -21,23 +21,58 @@ export function findBrowser(): string | null {
   return null;
 }
 
+/** Bounds concurrent Chromium tabs so parallel PDF downloads cannot OOM a small container. */
+export class ConcurrencyQueue {
+  private active = 0;
+  private readonly waiters: (() => void)[] = [];
+
+  constructor(private readonly maxConcurrency: number) {}
+
+  async run<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.active >= this.maxConcurrency) {
+      await new Promise<void>((resolve) => this.waiters.push(resolve));
+    }
+    this.active++;
+    try {
+      return await fn();
+    } finally {
+      this.active--;
+      this.waiters.shift()?.();
+    }
+  }
+}
+
+function pdfConcurrencyLimit(): number {
+  const n = Number(process.env.PDF_MAX_CONCURRENCY ?? 2);
+  return Number.isInteger(n) && n >= 1 && n <= 10 ? n : 2;
+}
+
+const pdfQueue = new ConcurrencyQueue(pdfConcurrencyLimit());
+
 let browserPromise: Promise<Browser> | null = null;
 
 async function getBrowser(): Promise<Browser> {
   if (browserPromise) {
     const b = await browserPromise.catch(() => null);
     if (b && b.connected) return b;
+    browserPromise = null;
   }
   const executablePath = findBrowser();
   if (!executablePath) {
     throw new AppError('CONFIGURATION_MISSING', 'PDF generation is not configured on the server (no Chromium/Chrome/Edge found). Set PDF_BROWSER_PATH.');
   }
-  browserPromise = puppeteer.launch({
+  const launched = puppeteer.launch({
     executablePath,
     headless: true,
     args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--disable-extensions', '--no-first-run'],
   });
-  return browserPromise;
+  browserPromise = launched;
+  try {
+    return await launched;
+  } catch (err) {
+    if (browserPromise === launched) browserPromise = null;
+    throw err;
+  }
 }
 
 export async function closePdfBrowser(): Promise<void> {
@@ -60,32 +95,34 @@ export interface PdfOptions {
  * requests except inline data: URIs are blocked, so templates cannot fetch remote content.
  */
 export async function renderPdf(html: string, opts: PdfOptions = {}): Promise<Buffer> {
-  const browser = await getBrowser();
-  const page = await browser.newPage();
-  try {
-    await page.setJavaScriptEnabled(false);
-    await page.setRequestInterception(true);
-    page.on('request', (req) => {
-      const url = req.url();
-      if (url.startsWith('data:') || url === 'about:blank') req.continue();
-      else req.abort();
-    });
-    await page.setContent(html, { waitUntil: 'load', timeout: 30_000 });
-    const pdf = await page.pdf({
-      format: opts.format ?? 'A4',
-      landscape: opts.landscape ?? false,
-      printBackground: true,
-      margin: opts.margin ?? { top: '14mm', right: '12mm', bottom: '16mm', left: '12mm' },
-      displayHeaderFooter: Boolean(opts.footerText),
-      headerTemplate: '<span></span>',
-      footerTemplate: opts.footerText
-        ? `<div style="font-size:7px;width:100%;padding:0 12mm;color:#555;display:flex;justify-content:space-between;"><span>${Handlebars.escapeExpression(opts.footerText)}</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>`
-        : '<span></span>',
-    });
-    return Buffer.from(pdf);
-  } finally {
-    await page.close().catch(() => undefined);
-  }
+  return pdfQueue.run(async () => {
+    const browser = await getBrowser();
+    const page = await browser.newPage();
+    try {
+      await page.setJavaScriptEnabled(false);
+      await page.setRequestInterception(true);
+      page.on('request', (req) => {
+        const url = req.url();
+        if (url.startsWith('data:') || url === 'about:blank') req.continue();
+        else req.abort();
+      });
+      await page.setContent(html, { waitUntil: 'load', timeout: 30_000 });
+      const pdf = await page.pdf({
+        format: opts.format ?? 'A4',
+        landscape: opts.landscape ?? false,
+        printBackground: true,
+        margin: opts.margin ?? { top: '14mm', right: '12mm', bottom: '16mm', left: '12mm' },
+        displayHeaderFooter: Boolean(opts.footerText),
+        headerTemplate: '<span></span>',
+        footerTemplate: opts.footerText
+          ? `<div style="font-size:7px;width:100%;padding:0 12mm;color:#555;display:flex;justify-content:space-between;"><span>${Handlebars.escapeExpression(opts.footerText)}</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>`
+          : '<span></span>',
+      });
+      return Buffer.from(pdf);
+    } finally {
+      await page.close().catch(() => undefined);
+    }
+  });
 }
 
 /** Groups an integer-string Indian style (12,34,567). Works on strings so no float conversion happens. */

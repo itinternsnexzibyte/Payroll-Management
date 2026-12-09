@@ -43,7 +43,7 @@ services:
       - key: RUN_MIGRATIONS
         value: true
       - key: PAYSLIP_COMPANY_NAME
-        value: NexziByte Solutions
+        value: ALCADE ENGINEERS PRIVATE LIMITED
       - key: PAYROLL_RULES_APPROVED
         value: true
       - key: PAYSLIP_FORMAT_APPROVED
@@ -53,7 +53,13 @@ services:
       - key: SIGNUP_ENABLED
         value: true
       - key: SIGNUP_REQUIRE_APPROVAL
-        value: false
+        value: true
+      - key: PDF_MAX_CONCURRENCY
+        value: 2
+      - key: BANK_DATA_KEY
+        sync: false
+      - key: CLIENT_DATA_KEY
+        sync: false
       - key: BOOTSTRAP_ADMIN_EMAIL
         sync: false
       - key: BOOTSTRAP_ADMIN_PASSWORD

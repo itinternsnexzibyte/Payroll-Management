@@ -9,8 +9,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Agent } from 'supertest';
 import { prisma, Prisma } from '../../src/db';
 import { buildRepaymentSchedule } from '../../src/loans/routes';
-import { createUser } from '../../src/bootstrap';
-import { login, ORIGIN, PASSWORD, resetDb } from '../helpers';
+import { createLinkedMember, login, ORIGIN, resetDb } from '../helpers';
 
 let admin: Agent;
 let employeeAgent: Agent;
@@ -36,9 +35,8 @@ beforeAll(async () => {
   });
   expect(sal.status).toBe(201);
 
-  // Create linked self-service EMPLOYEE user account
-  const u = await createUser('asha@test.local', 'Asha Employee', 'EMPLOYEE', PASSWORD, false);
-  await prisma.user.update({ where: { id: u.id }, data: { employeeId: empId } });
+  // Create linked member account for testing health insurance & salary advance endpoints
+  await createLinkedMember('asha@test.local', 'Asha Employee', empId);
   employeeAgent = await login('asha@test.local');
 });
 
@@ -246,8 +244,7 @@ describe('employee salary advance application, approval, repayment schedule & pa
     const dept = await prisma.department.findFirstOrThrow();
     const e2 = await post(admin, '/employees', { employeeCode: 'EMP-HI2', fullName: 'Ravi Employee', joiningDate: '2026-01-01', departmentId: dept.id });
     expect(e2.status).toBe(201);
-    const u2 = await createUser('ravi@test.local', 'Ravi Employee', 'EMPLOYEE', PASSWORD, false);
-    await prisma.user.update({ where: { id: u2.id }, data: { employeeId: e2.body.id } });
+    await createLinkedMember('ravi@test.local', 'Ravi Employee', e2.body.id);
     const raviAgent = await login('ravi@test.local');
 
     const req = await post(raviAgent, '/me/advances', {

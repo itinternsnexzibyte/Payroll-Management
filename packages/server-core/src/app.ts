@@ -29,6 +29,16 @@ export interface BaseAppOptions {
   loginRateLimit?: { windowMs: number; max: number };
 }
 
+function parseRefererOrigin(referer: string | undefined): string | undefined {
+  if (!referer) return undefined;
+  try {
+    const origin = new URL(referer).origin;
+    return origin === 'null' ? undefined : origin;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * CSRF defence for cookie sessions: state-changing requests must carry a matching Origin
  * (or Referer) header from an allowed frontend, plus the session cookie is SameSite=Strict.
@@ -46,11 +56,11 @@ export function originCheck(allowedOrigins: string[], keyAuthPrefixes: string[] 
     // Server-to-server endpoints authenticate with an API key in the Authorization header (which a
     // browser cannot attach cross-site) and never with the session cookie, so CSRF does not apply.
     if (keyAuthPrefixes.some((p) => req.path.startsWith(p)) && /^Bearer\s+\S+$/i.test(req.get('authorization') ?? '')) return next();
-    const origin = req.get('origin') ?? (req.get('referer') ? new URL(req.get('referer')!).origin : undefined);
+    const origin = req.get('origin') ?? parseRefererOrigin(req.get('referer'));
     const host = req.get('x-forwarded-host') ?? req.get('host');
     const isSameHost = Boolean(host && origin && (origin === `https://${host}` || origin === `http://${host}`));
     if (!origin || (!allowed.has(origin) && !isSameHost)) {
-      return next(new AppError('CSRF_REJECTED', `Request origin "${origin ?? 'none'}" is not allowed. (Configured allowed: ${Array.from(allowed).join(', ')})`));
+      return next(new AppError('CSRF_REJECTED', `Request origin "${origin ?? 'none'}" is not allowed.`));
     }
     next();
   };
@@ -202,22 +212,25 @@ export function createBaseApp(opts: BaseAppOptions): Express {
 
   opts.register(registry);
 
-  const openapi = buildOpenApi(registry, {
-    title: `${opts.name} API`,
-    version: opts.version,
-    description: opts.description,
-    serverUrl: opts.publicApiPrefix,
-    cookieName: opts.cookieName,
-  });
-  app.get('/openapi.json', (_req, res) => {
-    res.json(openapi);
-  });
-  const docsCsp: RequestHandler = (_req, res, next) => {
-    // Swagger UI needs inline scripts; relax CSP for the docs page only.
-    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:");
-    next();
-  };
-  app.use('/docs', docsCsp, swaggerUi.serve, swaggerUi.setup(openapi, { customSiteTitle: `${opts.name} API`, swaggerOptions: { withCredentials: true } }));
+  const docsEnabled = process.env.NODE_ENV !== 'production' || process.env.ENABLE_API_DOCS === 'true';
+  if (docsEnabled) {
+    const openapi = buildOpenApi(registry, {
+      title: `${opts.name} API`,
+      version: opts.version,
+      description: opts.description,
+      serverUrl: opts.publicApiPrefix,
+      cookieName: opts.cookieName,
+    });
+    app.get('/openapi.json', (_req, res) => {
+      res.json(openapi);
+    });
+    const docsCsp: RequestHandler = (_req, res, next) => {
+      // Swagger UI needs inline scripts; relax CSP for the docs page only.
+      res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:");
+      next();
+    };
+    app.use('/docs', docsCsp, swaggerUi.serve, swaggerUi.setup(openapi, { customSiteTitle: `${opts.name} API`, swaggerOptions: { withCredentials: true } }));
+  }
 
   app.use(registry.router);
   app.use(notFoundHandler);

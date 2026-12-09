@@ -90,31 +90,24 @@ describe('loans, bonuses and filling payroll inputs', () => {
     expect((await post(admin, '/loans', { employeeId: emp.a, kind: 'LOAN', principal: '500', instalment: '100', startYear: 2026, startMonth: 3 })).status).toBe(409);
   });
 
-  it('bonuses need a second person to approve', async () => {
+  it('disables removed bonus routes', async () => {
     const b = await post(admin, '/bonuses', { employeeId: emp.b, kind: 'INCENTIVE', year: 2026, month: 3, amount: '2500', reason: 'Q1 target met' });
-    expect(b.status).toBe(201);
-    expect((await post(admin, `/bonuses/${b.body.id}/approve`)).status).toBe(403);
-    const approverRole = await prisma.role.create({ data: { code: 'PAY_APPROVER', name: 'Payroll approver', permissions: { create: [{ permissionCode: 'payroll.approve' }, { permissionCode: 'payroll.view_amounts' }] } } });
-    await createUser('payapprover@test.local', 'Pay Approver', approverRole.code, PASSWORD, false);
-    const pa = await login('payapprover@test.local');
-    expect((await post(pa, `/bonuses/${b.body.id}/approve`)).status).toBe(200);
-    expect((await post(pa, `/bonuses/${b.body.id}/approve`)).status).toBe(409);
+    expect(b.status).toBe(404);
   });
 
-  it('fills mapped inputs from approved leave, active advances and approved incentives', async () => {
+  it('fills mapped inputs from approved leave and active advances', async () => {
     const run = await post(admin, '/payroll-runs', { year: 2026, month: 3 });
     runId = run.body.id;
     const notMapped = await post(admin, `/payroll-runs/${runId}/inputs/fill`);
     expect(notMapped.status).toBe(422);
     const s = (await admin.get('/settings')).body;
-    expect((await put(admin, '/settings', { inputMappings: { unpaidLeaveDays: 'LOP_DAYS', advanceRecovery: 'ADVANCE_REC', bonus: null, incentive: 'INCENTIVE_IN' }, emailNotifications: s.emailNotifications })).status).toBe(200);
+    expect((await put(admin, '/settings', { inputMappings: { unpaidLeaveDays: 'LOP_DAYS', advanceRecovery: 'ADVANCE_REC', bonus: null, incentive: null }, emailNotifications: s.emailNotifications })).status).toBe(200);
     const fill = await post(admin, `/payroll-runs/${runId}/inputs/fill`);
     expect(fill.status).toBe(200);
-    expect(fill.body.summary).toMatchObject({ unpaidLeaveDays: { employees: 1, total: '1.50' }, advanceRecovery: { employees: 1, total: '1000.00' }, incentive: { employees: 1, total: '2500.00' } });
+    expect(fill.body.summary).toMatchObject({ unpaidLeaveDays: { employees: 1, total: '1.50' }, advanceRecovery: { employees: 1, total: '1000.00' } });
     const grid = (await admin.get(`/payroll-runs/${runId}/inputs`)).body.rows;
     const a = grid.find((r: { employeeId: string }) => r.employeeId === emp.a).values;
-    const b = grid.find((r: { employeeId: string }) => r.employeeId === emp.b).values;
-    expect([a.LOP_DAYS, a.ADVANCE_REC, b.INCENTIVE_IN]).toEqual(['1.5', '1000', '2500']);
+    expect([a.LOP_DAYS, a.ADVANCE_REC]).toEqual(['1.5', '1000']);
   });
 });
 
@@ -142,10 +135,10 @@ describe('payroll register, advance recovery and email notifications', () => {
     const reg = await admin.get(`/reports/payroll-register?runId=${runId}`);
     expect(reg.status).toBe(200);
     const headers = reg.body.columns.map((c: { header: string }) => c.header);
-    expect(headers).toEqual(expect.arrayContaining(['Basic', 'Incentive', 'Gross', 'Fixed deduction', 'Advance recovery', 'Total deductions', 'Net pay']));
+    expect(headers).toEqual(expect.arrayContaining(['Basic', 'Bonus', 'Gross', 'Fixed deduction', 'Advance recovery', 'Total deductions', 'Net pay']));
     const a = reg.body.rows.find((r: { code: string }) => r.code === 'E-1');
     expect([a.c_ADV, a.gross, a.net]).toEqual(['1000.00', '20100.00', '18600.00']);
-    expect(reg.body.totals.net).toBe('40600.00'); // 18600 + (20000 + 2500 − 500)
+    expect(reg.body.totals.net).toBe('38100.00'); // 18600 + (20000 − 500)
   });
 
   it('emails approvers on submit and finalisers on approval, without amounts', async () => {
@@ -167,56 +160,19 @@ describe('payroll register, advance recovery and email notifications', () => {
   });
 });
 
-describe('employee self-service', () => {
-  let me: Agent;
-  let otherPayslip: string;
-
-  beforeAll(async () => {
+describe('employee self-service disabled', () => {
+  it('links one account per employee, blocks EMPLOYEE login, and disables /me/* routes', async () => {
     await createUser('asha@example.test', 'Asha Rao', 'EMPLOYEE', PASSWORD, false);
     const u = await prisma.user.findFirstOrThrow({ where: { email: 'asha@example.test' } });
     expect((await put(admin, `/users/${u.id}`, { employeeId: emp.a })).status).toBe(200);
-    me = await login('asha@example.test');
-  });
+    await expect(login('asha@example.test')).rejects.toThrow(/403/);
 
-  it('links one account per employee', async () => {
     await createUser('dup@example.test', 'Duplicate', 'EMPLOYEE', PASSWORD, false);
     const d = await prisma.user.findFirstOrThrow({ where: { email: 'dup@example.test' } });
     expect((await put(admin, `/users/${d.id}`, { employeeId: emp.a })).status).toBe(409);
-  });
 
-  it('notifies the employee when payslips are generated and lists only their own', async () => {
-    const before = devOutbox.length;
-    expect((await post(admin, `/payroll-runs/${runId}/payslips/generate`)).status).toBe(200);
-    await new Promise((r) => setTimeout(r, 300));
-    expect(devOutbox.slice(before).some((x) => x.to === 'asha@example.test' && /payslip for March 2026 is available/.test(x.subject))).toBe(true);
-    const mine = await me.get('/me/payslips');
-    expect(mine.status).toBe(200);
-    expect(mine.body).toHaveLength(1);
-    expect(mine.body[0].period).toBe('March 2026');
-    const pdf = await me.get(`/me/payslips/${mine.body[0].id}`).buffer(true);
-    expect(pdf.status).toBe(200);
-    expect(pdf.headers['content-type']).toContain('application/pdf');
-    otherPayslip = (await prisma.payslip.findFirstOrThrow({ where: { employeeId: emp.b } })).id;
-    expect((await me.get(`/me/payslips/${otherPayslip}`)).status).toBe(404);
-  });
-
-  it('shows own details and leave, lets the employee request leave, and blocks staff screens', async () => {
-    const d = await me.get('/me/employee');
-    expect(d.body).toMatchObject({ employeeCode: 'E-1', fullName: 'Asha Rao', contactEmail: 'a@example.test' });
-    expect(JSON.stringify(d.body)).not.toMatch(/20000/);
-    const req = await post(me, '/me/leave', { leaveTypeId: casual, startDate: '2026-04-06', endDate: '2026-04-06', days: '1', reason: 'Appointment' });
-    expect(req.status).toBe(201);
-    expect((await me.get('/me/leave?year=2026')).body.requests.some((x: { id: string }) => x.id === req.body.id)).toBe(true);
-    for (const path of ['/employees', '/payroll-runs', '/reports/payroll-register?runId=' + runId, '/leave/requests', '/loans']) expect((await me.get(path)).status).toBe(403);
-    expect((await post(me, '/leave/requests', { employeeId: emp.b, leaveTypeId: casual, startDate: '2026-04-07', endDate: '2026-04-07', days: '1' })).status).toBe(403);
-    expect((await post(me, `/me/leave/${req.body.id}/cancel`)).status).toBe(200);
-  });
-
-  it('explains when an account is not linked', async () => {
-    await createUser('unlinked@example.test', 'Not Linked', 'EMPLOYEE', PASSWORD, false);
-    const u = await login('unlinked@example.test');
-    const res = await u.get('/me/payslips');
-    expect(res.status).toBe(409);
-    expect(res.body.error.message).toMatch(/not linked/);
+    expect((await admin.get('/me/payslips')).status).toBe(404);
+    expect((await admin.get('/me/employee')).status).toBe(404);
+    expect((await admin.get('/me/leave')).status).toBe(404);
   });
 });

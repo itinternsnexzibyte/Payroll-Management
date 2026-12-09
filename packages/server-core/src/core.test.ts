@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { sanitizeCell, buildCsv } from './spreadsheet';
-import { formatIndianAmount } from './pdf';
+import { formatIndianAmount, ConcurrencyQueue } from './pdf';
 import { redact, diff } from './audit';
 import { dec, roundTo } from './money';
 import { isoDate } from './pagination';
-import { parseTrustProxy } from './app';
+import { originCheck, parseTrustProxy } from './app';
 import { createMailer, parseAddress } from './mailer';
 import { SignupService } from './signup';
 
@@ -75,5 +75,48 @@ describe('administrator sign-up switch', () => {
       roles: { user: 'PAYROLL_USER', admin: 'ADMIN' },
     });
     await expect(service.complete('x'.repeat(40), 'Name', 'Strong-Pass-99', null, 'ADMIN')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('refuses USER self-registration when allowUserSignup is false', async () => {
+    const untouched = new Proxy({}, { get: () => () => { throw new Error('store must not be used'); } });
+    const service = new SignupService(untouched as never, untouched as never, untouched as never, {
+      appName: 'Test',
+      enabled: true,
+      requireApproval: false,
+      allowedDomains: [],
+      adminSignup: 'approval',
+      allowUserSignup: false,
+      roles: { user: 'EMPLOYEE', admin: 'ADMIN' },
+    });
+    await expect(service.complete('x'.repeat(40), 'Name', 'Strong-Pass-99', null, 'USER')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+});
+
+describe('CSRF originCheck & PDF concurrency queue', () => {
+  it('rejects malformed Referer headers with CSRF_REJECTED instead of throwing TypeError', () => {
+    const mw = originCheck(['https://app.example.com']);
+    const req = { method: 'POST', path: '/test', get: (h: string) => (h.toLowerCase() === 'referer' ? 'not-a-valid-url' : undefined) };
+    let captured: unknown;
+    mw(req as never, {} as never, (err?: unknown) => {
+      captured = err;
+    });
+    expect(captured).toMatchObject({ code: 'CSRF_REJECTED' });
+  });
+
+  it('bounds concurrent executions in ConcurrencyQueue', async () => {
+    const q = new ConcurrencyQueue(2);
+    let active = 0;
+    let maxActive = 0;
+    const task = () =>
+      q.run(async () => {
+        active++;
+        maxActive = Math.max(maxActive, active);
+        await new Promise((r) => setTimeout(r, 15));
+        active--;
+        return true;
+      });
+    const results = await Promise.all([task(), task(), task(), task(), task()]);
+    expect(results).toEqual([true, true, true, true, true]);
+    expect(maxActive).toBe(2);
   });
 });

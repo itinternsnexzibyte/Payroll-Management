@@ -602,10 +602,18 @@ export async function runAttendanceWatchdog(now = new Date(), timeoutMs = ATTEND
   return forced;
 }
 
+const WATCHDOG_LOCK_ID = 742_901_332;
+
 export async function runAttendanceWatchdogSafely(logger: { error: (obj: object, message: string) => void }) {
   try {
-    const forced = await runAttendanceWatchdog();
-    if (forced) logger.error({ forced }, 'Attendance sessions automatically checked out after heartbeat timeout');
+    const [{ locked }] = await prisma.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_lock(${WATCHDOG_LOCK_ID}) AS locked`;
+    if (!locked) return;
+    try {
+      const forced = await runAttendanceWatchdog();
+      if (forced) logger.error({ forced }, 'Attendance sessions automatically checked out after heartbeat timeout');
+    } finally {
+      await prisma.$queryRaw`SELECT pg_advisory_unlock(${WATCHDOG_LOCK_ID})`;
+    }
   } catch (error) {
     logger.error({ err: error instanceof Error ? error.message : String(error) }, 'Attendance session watchdog failed');
   }

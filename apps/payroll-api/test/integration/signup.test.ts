@@ -20,7 +20,7 @@ describe('self-service sign-up with email verification', () => {
     expect(res.body).toMatchObject({ enabled: true, requiresApproval: false });
   });
 
-  it('email → 6-digit code → name + password creates an active account that can sign in', async () => {
+  it('email → 6-digit code → name + password creates a pending Administrator request and refuses USER self-signup', async () => {
     const email = 'new.person@example.test';
     const start = await post('/auth/signup/start', { email });
     expect(start.status).toBe(200);
@@ -40,18 +40,23 @@ describe('self-service sign-up with email verification', () => {
     const token = verify.body.signupToken as string;
     expect(token.length).toBeGreaterThan(30);
 
-    expect((await post('/auth/signup/complete', { signupToken: token, name: 'New Person', password: 'weak' })).status).toBe(400);
-    const done = await post('/auth/signup/complete', { signupToken: token, name: 'New Person', password: STRONG });
+    expect((await post('/auth/signup/complete', { signupToken: token, name: 'New Person', password: 'weak', accountType: 'ADMIN' })).status).toBe(400);
+    // USER (employee) self-registration is disabled
+    expect((await post('/auth/signup/complete', { signupToken: token, name: 'New Person', password: STRONG, accountType: 'USER' })).status).toBe(403);
+    const done = await post('/auth/signup/complete', { signupToken: token, name: 'New Person', password: STRONG, accountType: 'ADMIN' });
     expect(done.status).toBe(201);
-    expect(done.body).toEqual({ email, requiresApproval: false, accountType: 'USER' });
+    expect(done.body).toEqual({ email, requiresApproval: true, accountType: 'ADMIN' });
 
     const user = await prisma.user.findFirstOrThrow({ where: { email } });
-    expect(user.status).toBe('ACTIVE');
+    expect(user.status).toBe('PENDING');
     expect(user.passwordHash).not.toContain(STRONG);
+    // Approve as existing admin, then sign in
+    const admin = await login('admin@test.local');
+    expect((await admin.post(`/users/${user.id}/approve`).set('Origin', ORIGIN).send({})).status).toBe(200);
     const agent = await login(email, STRONG);
     expect((await agent.get('/auth/me')).body.email).toBe(email);
     const actions = (await prisma.auditLog.findMany({ select: { action: true } })).map((a) => a.action);
-    expect(actions).toEqual(expect.arrayContaining(['signup.code_sent', 'signup.code_failed', 'signup.email_verified', 'signup.account_created']));
+    expect(actions).toEqual(expect.arrayContaining(['signup.code_sent', 'signup.code_failed', 'signup.email_verified', 'signup.admin_requested']));
   });
 
   it('does not store the code or sign-up token in plain text', async () => {
@@ -64,7 +69,7 @@ describe('self-service sign-up with email verification', () => {
     const email = 'reuse@example.test';
     await post('/auth/signup/start', { email });
     const verify = await post('/auth/signup/verify', { email, code: lastCode(email)! });
-    const body = { signupToken: verify.body.signupToken, name: 'Reuse Person', password: STRONG };
+    const body = { signupToken: verify.body.signupToken, name: 'Reuse Person', password: STRONG, accountType: 'ADMIN' };
     expect((await post('/auth/signup/complete', body)).status).toBe(201);
     const again = await post('/auth/signup/complete', body);
     expect([400, 409]).toContain(again.status);
@@ -103,7 +108,7 @@ describe('self-service sign-up with email verification', () => {
     await post('/auth/signup/start', { email });
     const verify = await post('/auth/signup/verify', { email, code: lastCode(email)! });
     await prisma.emailVerification.updateMany({ where: { email }, data: { tokenExpiresAt: new Date(Date.now() - 1000) } });
-    const res = await post('/auth/signup/complete', { signupToken: verify.body.signupToken, name: 'Late Person', password: STRONG });
+    const res = await post('/auth/signup/complete', { signupToken: verify.body.signupToken, name: 'Late Person', password: STRONG, accountType: 'ADMIN' });
     expect(res.status).toBe(400);
     expect(await prisma.user.count({ where: { email } })).toBe(0);
   });

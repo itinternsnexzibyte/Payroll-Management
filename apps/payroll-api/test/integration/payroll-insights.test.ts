@@ -220,26 +220,10 @@ describe('payroll intelligence', () => {
     expect(res.body.summary.employees).toBe(3);
   });
 
-  it('finds employees paid into the same bank account', async () => {
-    const account = { accountHolder: 'Same Person', accountNumber: '083248302006', ifsc: 'HSBC0500002', bankName: 'HSBC' };
-    expect((await put(admin, `/employees/${emp.low}/bank`, account)).status).toBe(200);
-    expect((await put(admin, `/employees/${emp.high}/bank`, { ...account, accountHolder: 'Someone Else' })).status).toBe(200);
-    const res = await admin.get(`/fraud/scan?runId=${runId}`);
-    expect(res.status).toBe(200);
-    const shared = res.body.findings.find((f: { rule: string }) => f.rule === 'SHARED_BANK_ACCOUNT');
-    expect(shared.severity).toBe('HIGH');
-    expect(shared.employees.map((e: { id: string }) => e.id).sort()).toEqual([emp.low, emp.high].sort());
-    expect(res.body.findings.some((f: { rule: string }) => f.rule === 'BANK_CHANGED_BEFORE_PAYROLL')).toBe(false); // changed after calculation
-    const timeline = await admin.get(`/fraud/employees/${emp.low}/timeline`);
-    expect(timeline.body.events.some((e: { title: string }) => e.title === 'bank_account.created')).toBe(true);
-  });
-
-  it('reports readiness for the month', async () => {
-    const res = await admin.get('/readiness?year=2026&month=9');
-    expect(res.status).toBe(200);
-    const byId = Object.fromEntries(res.body.checks.map((c: { id: string; status: string }) => [c.id, c.status]));
-    expect(byId).toMatchObject({ 'salary-structure': 'PASS', 'salary-automatic': 'PASS', statutory: 'PASS', run: 'PASS', 'run-errors': 'PASS', 'bank-details': 'FAIL' });
-    expect(res.body.overall).toBe('BLOCKED');
+  it('disables removed fraud investigation and readiness monitor endpoints', async () => {
+    expect((await admin.get(`/fraud/scan?runId=${runId}`)).status).toBe(404);
+    expect((await admin.get('/readiness?year=2026&month=9')).status).toBe(404);
+    expect((await admin.get('/bonuses?year=2026&month=9')).status).toBe(404);
   });
 
   it('recalculates employer PF across payroll, Paysheet and ECR when employer PF % is edited from 13% to 12%', async () => {
