@@ -103,28 +103,59 @@ export function buildRepaymentSchedule(
   return items;
 }
 
-/** Recoveries per loan from finalised runs, in month order. */
+/** Recoveries per loan from finalised runs, in month order (prefers actual deduction lines). */
 async function recoveries(loans: LoanRow[]) {
   const key = (await getSettings()).inputMappings.advanceRecovery;
   const out = new Map<string, { period: string; year: number; month: number; amount: string }[]>();
   if (!key || !loans.length) return { key, out };
-  const inputs = await prisma.payrollInput.findMany({
-    where: { inputKey: key, employeeId: { in: [...new Set(loans.map((l) => l.employeeId))] }, payrollRun: { status: 'FINALISED' } },
-    include: { payrollRun: { select: { year: true, month: true } } },
-  });
+  const empIds = [...new Set(loans.map((l) => l.employeeId))];
+  const [dedLines, inputs] = await Promise.all([
+    prisma.payrollLine.findMany({
+      where: { employeeId: { in: empIds }, componentType: 'DEDUCTION', payrollRun: { status: 'FINALISED' } },
+      select: { employeeId: true, amount: true, calcDetail: true, payrollRun: { select: { id: true, year: true, month: true } } },
+    }),
+    prisma.payrollInput.findMany({
+      where: { inputKey: key, employeeId: { in: empIds }, payrollRun: { status: 'FINALISED' } },
+      include: { payrollRun: { select: { id: true, year: true, month: true } } },
+    }),
+  ]);
+  // Index actual deduction amounts by (employeeId, runId)
+  const dedByEmpRun = new Map<string, { year: number; month: number; amount: Dec }>();
+  for (const dl of dedLines) {
+    if ((dl.calcDetail as Record<string, unknown> | null)?.inputKey !== key) continue;
+    const k = `${dl.employeeId}:${dl.payrollRun.id}`;
+    const prev = dedByEmpRun.get(k);
+    dedByEmpRun.set(k, { year: dl.payrollRun.year, month: dl.payrollRun.month, amount: (prev?.amount ?? dec(0)).add(dec(dl.amount)) });
+  }
   for (const l of loans) {
     const start = ym(l.startYear, l.startMonth);
+    const closedYm = l.closedAt ? ym(l.closedAt.getUTCFullYear(), l.closedAt.getUTCMonth() + 1) : null;
+    const entries: { year: number; month: number; amount: Dec }[] = [];
+    const seenRuns = new Set<string>();
+    for (const [k, v] of dedByEmpRun) {
+      if (!k.startsWith(`${l.employeeId}:`)) continue;
+      const runId = k.slice(l.employeeId.length + 1);
+      const m = ym(v.year, v.month);
+      if (m < start || (closedYm !== null && m > closedYm)) continue;
+      seenRuns.add(runId);
+      entries.push(v);
+    }
+    for (const i of inputs) {
+      if (i.employeeId !== l.employeeId || seenRuns.has(i.payrollRun.id)) continue;
+      const m = ym(i.payrollRun.year, i.payrollRun.month);
+      if (m < start || (closedYm !== null && m > closedYm)) continue;
+      // Only fall back to input if no deduction line existed at all for that run (legacy runs)
+      entries.push({ year: i.payrollRun.year, month: i.payrollRun.month, amount: dec(i.value) });
+    }
+    entries.sort((a, b) => ym(a.year, a.month) - ym(b.year, b.month));
     let remaining = dec(l.principal);
-    const rows = inputs
-      .filter((i) => i.employeeId === l.employeeId && ym(i.payrollRun.year, i.payrollRun.month) >= start && (!l.closedAt || ym(i.payrollRun.year, i.payrollRun.month) <= ym(l.closedAt.getUTCFullYear(), l.closedAt.getUTCMonth() + 1)))
-      .sort((a, b) => ym(a.payrollRun.year, a.payrollRun.month) - ym(b.payrollRun.year, b.payrollRun.month));
     const list: { period: string; year: number; month: number; amount: string }[] = [];
-    for (const i of rows) {
+    for (const e of entries) {
       if (remaining.lte(0)) break;
-      const v = Dec.min(dec(i.value), remaining);
+      const v = Dec.min(e.amount, remaining);
       if (v.lte(0)) continue;
       remaining = remaining.sub(v);
-      list.push({ period: periodLabel(i.payrollRun.year, i.payrollRun.month), year: i.payrollRun.year, month: i.payrollRun.month, amount: money(v) });
+      list.push({ period: periodLabel(e.year, e.month), year: e.year, month: e.month, amount: money(v) });
     }
     out.set(l.id, list);
   }
@@ -206,9 +237,9 @@ export async function advanceInstalments(year: number, month: number, employeeId
   const { out } = await recoveries(due);
   const result = new Map<string, Prisma.Decimal>();
   for (const l of due) {
-    // Recoveries from finalised months before this one only (this month is being prepared).
-    const prior = (out.get(l.id) ?? []).filter((r) => ym(r.year, r.month) < ym(year, month));
-    const s = summarise(l, prior);
+    // Subtract all finalised recoveries from other months so out-of-order finalisation cannot over-recover.
+    const otherFinalised = (out.get(l.id) ?? []).filter((r) => !(r.year === year && r.month === month));
+    const s = summarise(l, otherFinalised);
     if (dec(s.nextInstalment).gt(0)) result.set(l.employeeId, new Prisma.Decimal(s.nextInstalment));
   }
   return result;
@@ -260,13 +291,17 @@ export function registerLoanRoutes(r: ApiRegistry) {
       if (emp.status !== 'ACTIVE') throw new AppError('INVALID_STATE', 'Loans can only be recorded for active employees.');
       if (dec(body.principal).lte(0) || dec(body.instalment).lte(0)) throw new AppError('VALIDATION_ERROR', 'Amounts must be more than zero.', { fields: [{ path: 'principal', message: 'Must be more than zero.' }] });
       if (dec(body.instalment).gt(dec(body.principal))) throw new AppError('VALIDATION_ERROR', 'The instalment cannot be more than the amount.', { fields: [{ path: 'instalment', message: 'More than the amount.' }] });
-      const active = await prisma.loan.findFirst({ where: { employeeId: emp.id, status: 'ACTIVE' } });
-      if (active) throw new AppError('CONFLICT', `${emp.fullName} already has an active ${active.kind === 'LOAN' ? 'loan' : 'advance'}. Close it before recording a new one.`);
-      const l = await prisma.loan.create({
-        data: { employeeId: emp.id, kind: body.kind, principal: new Prisma.Decimal(body.principal), instalment: new Prisma.Decimal(body.instalment), startYear: body.startYear, startMonth: body.startMonth, note: body.note || null, createdById: user.id, createdByName: user.name },
-        include,
+      const l = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM employees WHERE id = ${emp.id}::uuid FOR UPDATE`;
+        const active = await tx.loan.findFirst({ where: { employeeId: emp.id, status: 'ACTIVE' } });
+        if (active) throw new AppError('CONFLICT', `${emp.fullName} already has an active ${active.kind === 'LOAN' ? 'loan' : 'advance'}. Close it before recording a new one.`);
+        const created = await tx.loan.create({
+          data: { employeeId: emp.id, kind: body.kind, principal: new Prisma.Decimal(body.principal), instalment: new Prisma.Decimal(body.instalment), startYear: body.startYear, startMonth: body.startMonth, note: body.note || null, createdById: user.id, createdByName: user.name },
+          include,
+        });
+        await audit.tx(tx, { actorId: user.id, action: 'loan.created', entity: 'loan', entityId: created.id, after: { employee: emp.employeeCode, kind: created.kind, principal: body.principal, instalment: body.instalment, start: periodLabel(created.startYear, created.startMonth) }, ip });
+        return created;
       });
-      await audit.write({ actorId: user.id, action: 'loan.created', entity: 'loan', entityId: l.id, after: { employee: emp.employeeCode, kind: l.kind, principal: body.principal, instalment: body.instalment, start: periodLabel(l.startYear, l.startMonth) }, ip });
       return summarise(l, []);
     },
   });
@@ -275,7 +310,7 @@ export function registerLoanRoutes(r: ApiRegistry) {
     path: '/loans/:id/close',
     tag: 'Loans & Advances',
     summary: 'Close a loan (repaid or settled outside payroll) or cancel one entered by mistake',
-    permission: 'loans.manage',
+    requireAllPermissions: ['loans.manage', 'payroll.view_amounts'],
     params: idParam,
     body: z.object({ outcome: z.enum(['CLOSED', 'CANCELLED']), reason: z.string().trim().min(3, 'Give a reason.').max(500) }),
     handler: async ({ params, body, user, ip }) => {
@@ -335,35 +370,41 @@ export function registerLoanRoutes(r: ApiRegistry) {
       if (principal.lte(0)) {
         throw new AppError('VALIDATION_ERROR', 'Amount must be more than zero.', { fields: [{ path: 'amount', message: 'Must be more than zero.' }] });
       }
-      const [activeLoan, pendingReq] = await Promise.all([
-        prisma.loan.findFirst({ where: { employeeId: emp.id, status: 'ACTIVE' } }),
-        prisma.salaryAdvanceRequest.findFirst({ where: { employeeId: emp.id, status: 'REQUESTED' } }),
-      ]);
-      if (activeLoan) throw new AppError('CONFLICT', 'You already have an active loan or salary advance being recovered. It must be closed before applying for another.');
-      if (pendingReq) throw new AppError('CONFLICT', 'You already have a pending salary advance application awaiting approval.');
-
       const monthlyInstalment = principal.div(body.repaymentMonths).toDecimalPlaces(2, Dec.ROUND_HALF_UP);
-      const created = await prisma.salaryAdvanceRequest.create({
-        data: {
-          employeeId: emp.id,
-          amount: new Prisma.Decimal(money(principal)),
-          repaymentMonths: body.repaymentMonths,
-          monthlyInstalment: new Prisma.Decimal(money(monthlyInstalment)),
-          startYear: body.startYear,
-          startMonth: body.startMonth,
-          reason: body.reason,
-          requestedById: user.id,
-          requestedByName: user.name,
-        },
-        include: reqInclude,
-      });
-      await audit.write({
-        actorId: user.id,
-        action: 'advance_request.created',
-        entity: 'salary_advance_request',
-        entityId: created.id,
-        after: { employee: emp.employeeCode, amount: money(principal), repaymentMonths: body.repaymentMonths, monthlyInstalment: money(monthlyInstalment), start: periodLabel(body.startYear, body.startMonth) },
-        ip,
+      if (monthlyInstalment.lte(0)) {
+        throw new AppError('VALIDATION_ERROR', 'Monthly instalment must be at least ₹0.01. Reduce the repayment duration or increase the advance amount.', { fields: [{ path: 'repaymentMonths', message: 'Instalment rounds to zero.' }] });
+      }
+      const created = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM employees WHERE id = ${emp.id}::uuid FOR UPDATE`;
+        const [activeLoan, pendingReq] = await Promise.all([
+          tx.loan.findFirst({ where: { employeeId: emp.id, status: 'ACTIVE' } }),
+          tx.salaryAdvanceRequest.findFirst({ where: { employeeId: emp.id, status: 'REQUESTED' } }),
+        ]);
+        if (activeLoan) throw new AppError('CONFLICT', 'You already have an active loan or salary advance being recovered. It must be closed before applying for another.');
+        if (pendingReq) throw new AppError('CONFLICT', 'You already have a pending salary advance application awaiting approval.');
+        const row = await tx.salaryAdvanceRequest.create({
+          data: {
+            employeeId: emp.id,
+            amount: new Prisma.Decimal(money(principal)),
+            repaymentMonths: body.repaymentMonths,
+            monthlyInstalment: new Prisma.Decimal(money(monthlyInstalment)),
+            startYear: body.startYear,
+            startMonth: body.startMonth,
+            reason: body.reason,
+            requestedById: user.id,
+            requestedByName: user.name,
+          },
+          include: reqInclude,
+        });
+        await audit.tx(tx, {
+          actorId: user.id,
+          action: 'advance_request.created',
+          entity: 'salary_advance_request',
+          entityId: row.id,
+          after: { employee: emp.employeeCode, amount: money(principal), repaymentMonths: body.repaymentMonths, monthlyInstalment: money(monthlyInstalment), start: periodLabel(body.startYear, body.startMonth) },
+          ip,
+        });
+        return row;
       });
       return serializeAdvanceRequest(created);
     },
@@ -451,8 +492,12 @@ export function registerLoanRoutes(r: ApiRegistry) {
       const startYear = body.startYear ?? req.startYear;
       const startMonth = body.startMonth ?? req.startMonth;
       const repaymentMonths = Math.max(1, Math.ceil(Number(principal.div(instalment).toFixed(4))));
+      if (repaymentMonths > 60) {
+        throw new AppError('VALIDATION_ERROR', 'Monthly instalment is too small: repayment cannot exceed 60 months.', { fields: [{ path: 'monthlyInstalment', message: 'Exceeds 60-month repayment limit.' }] });
+      }
 
       const updated = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM employees WHERE id = ${req.employeeId}::uuid FOR UPDATE`;
         const active = await tx.loan.findFirst({ where: { employeeId: req.employeeId, status: 'ACTIVE' } });
         if (active) throw new AppError('CONFLICT', `${req.employee.fullName} already has an active ${active.kind === 'LOAN' ? 'loan' : 'advance'}. Close it before approving this application.`);
 

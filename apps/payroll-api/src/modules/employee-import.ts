@@ -86,6 +86,7 @@ export function validateImportRows(
 
     const fullName = get('fullName');
     if (!fullName) errors.push('Employee Name is required.');
+    else if (fullName.length < 2) errors.push('Employee Name must be at least 2 characters.');
     else if (fullName.length > 120) errors.push('Employee Name must be at most 120 characters.');
 
     let departmentId: string | null = null;

@@ -191,7 +191,7 @@ export async function buildEpfoPreview(runId: string) {
       ncpDays,
       contributionBreakdown: breakdown,
       warnings,
-      readyForGeneration: false,
+      readyForGeneration: !isPfApplicable || warnings.length === 0,
     };
   });
 
@@ -297,7 +297,7 @@ export async function buildEpfoPreview(runId: string) {
       totalRemittance,
     },
     warningCount,
-    readyForGeneration: false,
+    readyForGeneration: pfEligibleCount > 0 && warningCount === 0 && !rateMismatchDetected && run.status === 'FINALISED',
     message:
       run.status !== 'FINALISED'
         ? `Payroll status is ${run.status.replace('_', ' ')} — finalise the run once verified before EPFO filing.`
@@ -312,7 +312,10 @@ export async function buildEpfoPreview(runId: string) {
  * UAN#~#MEMBER_NAME#~#GROSS_WAGES#~#EPF_WAGES#~#EPS_WAGES#~#EDLI_WAGES#~#EPF_CONTRI_REMITTED#~#EPS_CONTRI_REMITTED#~#EPF_EPS_DIFF_REMITTED#~#NCP_DAYS#~#REFUND_OF_ADVANCES
  */
 export function buildEpfoEcrText(preview: Awaited<ReturnType<typeof buildEpfoPreview>>): string {
-  const whole = (v: string | null | undefined) => Math.round(Number(v ?? 0));
+  const whole = (v: string | null | undefined) => {
+    if (v === null || v === undefined || v === '') return '0';
+    return roundTo(new Dec(v), 0, 'HALF_UP').toFixed(0);
+  };
   const cleanName = (name: string) => name.replace(/#~#/g, ' ').replace(/\r?\n/g, ' ').trim().toUpperCase();
   const lines = preview.records
     .filter((rec) => rec.pfApplicable)
@@ -324,12 +327,8 @@ export function buildEpfoEcrText(preview: Awaited<ReturnType<typeof buildEpfoPre
       const edliW = whole(rec.edliWages);
       const eePf = whole(rec.employeePfContribution);
       const eps = whole(rec.contributionBreakdown.eps);
-      const erBase12 = Math.round(epfW * 0.12);
-      const diff =
-        preview.pfSettings.employerRatePercent === 12 || preview.pfSettings.employerRatePercent === 13
-          ? Math.max(0, erBase12 - eps)
-          : whole(rec.contributionBreakdown.employerEpf);
-      const ncp = Math.max(0, Math.round(Number(rec.ncpDays ?? 0)));
+      const diff = whole(rec.contributionBreakdown.employerEpf);
+      const ncp = Math.max(0, Number(whole(rec.ncpDays)));
       return [uan, cleanName(rec.memberName), gross, epfW, epsW, edliW, eePf, eps, diff, ncp, 0].join('#~#');
     });
   return lines.join('\r\n') + (lines.length ? '\r\n' : '');
@@ -365,7 +364,7 @@ export function registerEpfoRoutes(r: ApiRegistry) {
     path: '/epfo/payroll-runs/:id/preview',
     tag: 'EPFO',
     summary: 'Preview and validate EPFO ECR records',
-    permission: 'epfo.view',
+    requireAllPermissions: ['epfo.view', 'payroll.view_amounts'],
     params: idParam,
     handler: async ({ params }) => {
       return buildEpfoPreview(params.id);
@@ -378,7 +377,7 @@ export function registerEpfoRoutes(r: ApiRegistry) {
     path: '/epfo/payroll-runs/:id/recalculate-pf',
     tag: 'EPFO',
     summary: 'Update Employer PF percentage in Statutory settings and recalculate the payroll run so ECR Challan and Paysheet match',
-    permission: ['settings.manage', 'payroll.calculate'],
+    requireAllPermissions: ['settings.manage', 'payroll.calculate'],
     params: idParam,
     body: z.object({
       employerRatePercent: z.number().min(0).max(100),
@@ -386,6 +385,9 @@ export function registerEpfoRoutes(r: ApiRegistry) {
     handler: async ({ params, body, user, ip }) => {
       const run = await prisma.payrollRun.findUnique({ where: { id: params.id } });
       if (!run) throw notFound('Payroll run');
+      if (run.status !== 'DRAFT' && run.status !== 'CALCULATED') {
+        throw new AppError('INVALID_STATE', `Cannot update Employer PF and recalculate while payroll is ${run.status.replace('_', ' ').toLowerCase()}. Reopen the run first.`);
+      }
 
       const currentSettings = (await getSettings()).statutory;
       const nextStatutory = {
@@ -396,30 +398,27 @@ export function registerEpfoRoutes(r: ApiRegistry) {
         },
       };
 
-      await prisma.payrollSetting.upsert({
-        where: { key: 'statutory' },
-        create: { key: 'statutory', value: nextStatutory as unknown as Prisma.InputJsonValue, updatedById: user.id },
-        update: { value: nextStatutory as unknown as Prisma.InputJsonValue, updatedById: user.id },
-      });
-      await audit.write({
-        actorId: user.id,
-        action: 'statutory.updated',
-        entity: 'payroll_settings',
-        entityId: null,
-        before: { pfEmployerRatePercent: currentSettings.pf.employerRatePercent },
-        after: { pfEmployerRatePercent: body.employerRatePercent },
-        metadata: { source: 'epfo-ecr-challan', runId: run.id },
-        ip,
+      await prisma.$transaction(async (tx) => {
+        await tx.payrollSetting.upsert({
+          where: { key: 'statutory' },
+          create: { key: 'statutory', value: nextStatutory as unknown as Prisma.InputJsonValue, updatedById: user.id },
+          update: { value: nextStatutory as unknown as Prisma.InputJsonValue, updatedById: user.id },
+        });
+        await audit.tx(tx, {
+          actorId: user.id,
+          action: 'statutory.updated',
+          entity: 'payroll_settings',
+          entityId: null,
+          before: { pfEmployerRatePercent: currentSettings.pf.employerRatePercent },
+          after: { pfEmployerRatePercent: body.employerRatePercent },
+          metadata: { source: 'epfo-ecr-challan', runId: run.id },
+          ip,
+        });
       });
 
-      let recalculated = false;
-      if (run.status === 'DRAFT' || run.status === 'CALCULATED') {
-        await calculate(user, run.id, ip);
-        recalculated = true;
-      }
-
+      await calculate(user, run.id, ip);
       const preview = await buildEpfoPreview(run.id);
-      return { recalculated, preview };
+      return { recalculated: true, preview };
     },
   });
 
@@ -429,7 +428,7 @@ export function registerEpfoRoutes(r: ApiRegistry) {
     path: '/epfo/payroll-runs/:id/export',
     tag: 'EPFO',
     summary: 'Download EPFO ECR as official PDF, Excel, or EPFO Unified Portal #~# .txt file',
-    permission: 'epfo.view',
+    requireAllPermissions: ['epfo.generate', 'payroll.view_amounts'],
     produces: 'xlsx',
     params: idParam,
     query: z.object({

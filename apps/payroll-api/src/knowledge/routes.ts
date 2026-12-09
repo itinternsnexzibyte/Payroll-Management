@@ -345,6 +345,13 @@ export function registerKnowledgeRoutes(r: ApiRegistry) {
       return item;
     },
   });
+  const itemUpdateBody = z.object({
+    label: z.string().trim().min(3).max(160).optional(),
+    description: z.string().trim().max(1000).nullable().optional(),
+    articleId: z.string().uuid().nullable().optional(),
+    sortOrder: z.number().int().min(0).max(9999).optional(),
+    active: z.boolean().optional(),
+  });
   r.add({
     method: 'put',
     path: '/knowledge/checklist-items/:id',
@@ -352,7 +359,7 @@ export function registerKnowledgeRoutes(r: ApiRegistry) {
     summary: 'Edit, reorder or deactivate a checklist step',
     permission: MANAGE,
     params: idParam,
-    body: itemBody.partial(),
+    body: itemUpdateBody,
     handler: async ({ params, body, user, ip }) => {
       const before = await prisma.checklistItem.findUnique({ where: { id: params.id } });
       if (!before) throw notFound('Checklist step');

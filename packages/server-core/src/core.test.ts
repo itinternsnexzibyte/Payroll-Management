@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sanitizeCell, buildCsv } from './spreadsheet';
+import { sanitizeCell, buildCsv, parseSpreadsheet } from './spreadsheet';
 import { formatIndianAmount, ConcurrencyQueue } from './pdf';
 import { redact, diff } from './audit';
 import { dec, roundTo } from './money';
@@ -7,6 +7,8 @@ import { isoDate } from './pagination';
 import { originCheck, parseTrustProxy } from './app';
 import { createMailer, parseAddress } from './mailer';
 import { SignupService } from './signup';
+import { ApiRegistry } from './registry';
+import { errorHandler } from './errors';
 
 describe('spreadsheet safety', () => {
   it('neutralises formula injection', () => {
@@ -118,5 +120,42 @@ describe('CSRF originCheck & PDF concurrency queue', () => {
     const results = await Promise.all([task(), task(), task(), task(), task()]);
     expect(results).toEqual([true, true, true, true, true]);
     expect(maxActive).toBe(2);
+  });
+
+  it('rejects duplicate CSV headers and malformed CSV quotes', async () => {
+    await expect(
+      parseSpreadsheet({ originalName: 'dup.csv', mimeType: 'text/csv', size: 20, buffer: Buffer.from('Name,Name\nA,B\n') }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(
+      parseSpreadsheet({ originalName: 'bad.csv', mimeType: 'text/csv', size: 20, buffer: Buffer.from('Name,Code\n"unterminated,1\n') }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+
+  it('rejects duplicate routes and public routes declaring permissions in ApiRegistry', () => {
+    const reg = new ApiRegistry({ authenticate: (_req, _res, next) => next() });
+    reg.add({ method: 'get', path: '/items', tag: 'T', summary: 'List', handler: () => [] });
+    expect(() => reg.add({ method: 'get', path: '/items', tag: 'T', summary: 'Dup', handler: () => [] })).toThrow(/Duplicate route/);
+    expect(() => reg.add({ method: 'get', path: '/pub', tag: 'T', summary: 'Bad', auth: false, permission: 'x', handler: () => [] })).toThrow(/cannot declare permissions/);
+  });
+
+  it('delegates to next(err) when headers are already sent and maps Prisma FK/connection errors', () => {
+    const silent = { error() {} };
+    const mw = errorHandler(silent as never);
+    let delegated: unknown;
+    mw(new Error('late'), {} as never, { headersSent: true } as never, (e?: unknown) => {
+      delegated = e;
+    });
+    expect(delegated).toBeInstanceOf(Error);
+
+    let statusCode = 0;
+    let body: unknown;
+    const res = { headersSent: false, status: (s: number) => ({ json: (b: unknown) => { statusCode = s; body = b; } }) };
+    mw({ code: 'P2003' }, {} as never, res as never, () => undefined);
+    expect(statusCode).toBe(409);
+    expect(body).toMatchObject({ error: { code: 'CONFLICT' } });
+
+    mw({ code: 'P1001' }, {} as never, res as never, () => undefined);
+    expect(statusCode).toBe(503);
+    expect(body).toMatchObject({ error: { code: 'SERVICE_UNAVAILABLE' } });
   });
 });

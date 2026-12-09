@@ -6,6 +6,7 @@ import { config } from '../config';
 import { getSettings, settingsSchema } from '../settings';
 
 const nameBody = z.object({ name: z.string().trim().min(1).max(100), active: z.boolean().default(true) });
+const nameUpdateBody = z.object({ name: z.string().trim().min(1).max(100).optional(), active: z.boolean().optional() });
 const decimalString = z.string().trim().regex(DECIMAL_RE, 'Enter a number.');
 
 export function registerMasterRoutes(r: ApiRegistry) {
@@ -43,7 +44,7 @@ export function registerMasterRoutes(r: ApiRegistry) {
       summary: `Rename or (de)activate a ${label.toLowerCase()}`,
       permission: ['settings.manage', 'employees.manage'],
       params: idParam,
-      body: nameBody.partial(),
+      body: nameUpdateBody,
       handler: async ({ params, body, user, ip }) => {
         const existing = await model().findUnique({ where: { id: params.id } });
         if (!existing) throw notFound(label);
@@ -89,6 +90,17 @@ export function registerMasterRoutes(r: ApiRegistry) {
       return created;
     },
   });
+  const inputDefUpdateBody = z.object({
+    label: z.string().trim().min(1).max(80).optional(),
+    dataType: z.enum(['NUMBER', 'TEXT']).optional(),
+    mandatory: z.boolean().optional(),
+    minValue: decimalString.nullable().optional(),
+    maxValue: decimalString.nullable().optional(),
+    sortOrder: z.number().int().min(0).max(9999).optional(),
+    active: z.boolean().optional(),
+    description: z.string().trim().max(500).nullable().optional(),
+  });
+
   r.add({
     method: 'put',
     path: '/payroll-input-definitions/:id',
@@ -96,7 +108,7 @@ export function registerMasterRoutes(r: ApiRegistry) {
     summary: 'Update a monthly input definition (the key cannot change)',
     permission: 'settings.manage',
     params: idParam,
-    body: inputDefBody.omit({ key: true }).partial(),
+    body: inputDefUpdateBody,
     handler: async ({ params, body, user, ip }) => {
       const existing = await prisma.payrollInputDefinition.findUnique({ where: { id: params.id } });
       if (!existing) throw notFound('Input definition');
@@ -128,14 +140,21 @@ export function registerMasterRoutes(r: ApiRegistry) {
     permission: 'settings.manage',
     body: settingsSchema.omit({ statutory: true }).partial(),
     handler: async ({ body, user, ip }) => {
+      if (body.inputMappings) {
+        const mappedKeys = Object.values(body.inputMappings).filter((v): v is string => Boolean(v));
+        if (new Set(mappedKeys).size !== mappedKeys.length) {
+          throw new AppError('VALIDATION_ERROR', 'Each module input mapping must target a distinct monthly input column.');
+        }
+      }
       const before = await getSettings();
-      await prisma.$transaction(
-        Object.entries(body).map(([key, value]) =>
-          prisma.payrollSetting.upsert({ where: { key }, create: { key, value: value as object, updatedById: user.id }, update: { value: value as object, updatedById: user.id } }),
-        ),
-      );
-      const after = await getSettings();
-      await audit.write({ actorId: user.id, action: 'settings.updated', entity: 'payroll_settings', entityId: null, ...diff(before, after), ip });
+      const after = await prisma.$transaction(async (tx) => {
+        for (const [key, value] of Object.entries(body)) {
+          await tx.payrollSetting.upsert({ where: { key }, create: { key, value: value as object, updatedById: user.id }, update: { value: value as object, updatedById: user.id } });
+        }
+        const next = await getSettings(tx);
+        await audit.tx(tx, { actorId: user.id, action: 'settings.updated', entity: 'payroll_settings', entityId: null, ...diff(before, next), ip });
+        return next;
+      });
       return { ...after, rulesApproved: config.PAYROLL_RULES_APPROVED, viewerRoleEnabled: config.VIEWER_ROLE_ENABLED, payslipCompanyName: config.PAYSLIP_COMPANY_NAME };
     },
   });

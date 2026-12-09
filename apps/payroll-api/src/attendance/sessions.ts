@@ -66,9 +66,12 @@ function workedMinutes(record: Pick<DayRow, 'attendanceDate' | 'workSessions' | 
     }
   }
   if (active) total += active[1] - active[0];
-  const breaks = record.workSessions.flatMap((session) =>
-    session.breaks.map((br) => clippedDuration(new Date(br.startedAt), new Date(br.endedAt ?? now), start, end)),
-  );
+  const breaks = record.workSessions.flatMap((session) => {
+    const sStart = new Date(Math.max(new Date(session.startedAt).getTime(), start.getTime()));
+    const sEnd = new Date(Math.min(new Date(session.endedAt ?? now).getTime(), end.getTime()));
+    if (sEnd <= sStart) return [];
+    return session.breaks.map((br) => clippedDuration(new Date(br.startedAt), new Date(br.endedAt ?? session.endedAt ?? now), sStart, sEnd));
+  });
   return Math.max(0, Math.floor((total - breaks.reduce((sum, duration) => sum + duration, 0)) / 60_000));
 }
 
@@ -230,6 +233,12 @@ export function registerAttendanceSessionRoutes(r: ApiRegistry) {
       const day = indiaDate(now);
       try {
         const result = await prisma.$transaction(async (tx) => {
+          const existingDay = await tx.attendanceRecord.findUnique({
+            where: { employeeId_attendanceDate: { employeeId: linked.employeeId, attendanceDate: toDbDate(day) } },
+          });
+          if (existingDay && existingDay.status === 'LEAVE') {
+            throw new AppError('CONFLICT', 'You are marked on leave for today. Cancel or update the leave record before checking in.');
+          }
           const record = await tx.attendanceRecord.upsert({
             where: { employeeId_attendanceDate: { employeeId: linked.employeeId, attendanceDate: toDbDate(day) } },
             create: { employeeId: linked.employeeId, attendanceDate: toDbDate(day), status: 'PRESENT', loginTime: indiaTime(now) },
@@ -270,7 +279,8 @@ export function registerAttendanceSessionRoutes(r: ApiRegistry) {
       const now = new Date();
       const active = await prisma.attendanceWorkSession.findFirst({ where: { employeeId: linked.employeeId, endedAt: null } });
       if (!active) return { active: false, attendanceEnabled: linked.attendanceEnabled, serverTime: now };
-      await prisma.attendanceWorkSession.updateMany({ where: { id: active.id, endedAt: null }, data: { lastHeartbeatAt: now } });
+      const updated = await prisma.attendanceWorkSession.updateMany({ where: { id: active.id, endedAt: null }, data: { lastHeartbeatAt: now } });
+      if (updated.count === 0) return { active: false, attendanceEnabled: linked.attendanceEnabled, serverTime: now };
       return { active: true, serverTime: now };
     },
   });
@@ -285,9 +295,11 @@ export function registerAttendanceSessionRoutes(r: ApiRegistry) {
       const linked = await linkedEmployee(user.id);
       const now = new Date();
       const day = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM attendance_work_sessions WHERE "employeeId" = ${linked.employeeId}::uuid AND "endedAt" IS NULL FOR UPDATE`;
         const session = await activeSession(tx, linked.employeeId);
         if (!session) throw new AppError('INVALID_STATE', 'There is no active attendance session to check out.');
-        await tx.attendanceWorkSession.update({ where: { id: session.id }, data: { endedAt: now } });
+        const closed = await tx.attendanceWorkSession.updateMany({ where: { id: session.id, endedAt: null }, data: { endedAt: now } });
+        if (closed.count !== 1) throw new AppError('INVALID_STATE', 'This attendance session was already checked out.');
         await tx.attendanceBreak.updateMany({ where: { sessionId: session.id, endedAt: null }, data: { endedAt: now } });
         await refreshDailySummary(tx, session.attendanceRecordId, now);
         await audit.tx(tx, { actorId: user.id, action: 'attendance.session_checked_out', entity: 'attendance_work_session', entityId: session.id, ip });
@@ -308,6 +320,7 @@ export function registerAttendanceSessionRoutes(r: ApiRegistry) {
         const linked = await linkedEmployee(user.id);
         const now = new Date();
         const session = await prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT id FROM attendance_work_sessions WHERE "employeeId" = ${linked.employeeId}::uuid AND "endedAt" IS NULL FOR UPDATE`;
           const current = await activeSession(tx, linked.employeeId);
           if (!current) throw new AppError('INVALID_STATE', 'Check in before managing a break.');
           if (action === 'start') {
@@ -337,10 +350,13 @@ export function registerAttendanceSessionRoutes(r: ApiRegistry) {
     body: z.object({ enabled: z.boolean() }),
     handler: async ({ body, user, ip }) => {
       const linked = await linkedEmployee(user.id);
-      const session = await prisma.attendanceWorkSession.findFirst({ where: { employeeId: linked.employeeId, endedAt: null } });
-      if (!session) throw new AppError('INVALID_STATE', 'There is no active attendance session.');
-      await prisma.attendanceWorkSession.update({ where: { id: session.id }, data: { locationConsent: body.enabled } });
-      await audit.write({ actorId: user.id, action: body.enabled ? 'attendance.location_consent_enabled' : 'attendance.location_consent_disabled', entity: 'attendance_work_session', entityId: session.id, ip });
+      await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM attendance_work_sessions WHERE "employeeId" = ${linked.employeeId}::uuid AND "endedAt" IS NULL FOR UPDATE`;
+        const session = await tx.attendanceWorkSession.findFirst({ where: { employeeId: linked.employeeId, endedAt: null } });
+        if (!session) throw new AppError('INVALID_STATE', 'There is no active attendance session.');
+        await tx.attendanceWorkSession.update({ where: { id: session.id }, data: { locationConsent: body.enabled } });
+        await audit.tx(tx, { actorId: user.id, action: body.enabled ? 'attendance.location_consent_enabled' : 'attendance.location_consent_disabled', entity: 'attendance_work_session', entityId: session.id, ip });
+      });
       return { locationConsent: body.enabled };
     },
   });
@@ -354,27 +370,28 @@ export function registerAttendanceSessionRoutes(r: ApiRegistry) {
     body: locationBody,
     handler: async ({ body, user }) => {
       const linked = await linkedEmployee(user.id);
-      const session = await prisma.attendanceWorkSession.findFirst({
-        where: { employeeId: linked.employeeId, endedAt: null },
-        include: { locations: { orderBy: { capturedAt: 'desc' }, take: 1 } },
-      });
-      if (!session) throw new AppError('INVALID_STATE', 'There is no active attendance session.');
-      if (!session.locationConsent) throw new AppError('FORBIDDEN', 'Location capture is disabled for this session.');
-      const previous = session.locations[0];
-      const distanceFromPrev = previous ? haversineMeters(
-        { latitude: Number(previous.latitude), longitude: Number(previous.longitude) },
-        { latitude: body.latitude, longitude: body.longitude },
-      ) : 0;
-      const first = previous ? await prisma.attendanceLocation.findFirst({
-        where: { sessionId: session.id },
-        orderBy: { capturedAt: 'asc' },
-      }) : null;
-      const distanceFromStart = first ? haversineMeters(
-        { latitude: Number(first.latitude), longitude: Number(first.longitude) },
-        { latitude: body.latitude, longitude: body.longitude },
-      ) : 0;
       const now = new Date();
       const point = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM attendance_work_sessions WHERE "employeeId" = ${linked.employeeId}::uuid AND "endedAt" IS NULL FOR UPDATE`;
+        const session = await tx.attendanceWorkSession.findFirst({
+          where: { employeeId: linked.employeeId, endedAt: null },
+          include: { locations: { orderBy: { capturedAt: 'desc' }, take: 1 } },
+        });
+        if (!session) throw new AppError('INVALID_STATE', 'There is no active attendance session.');
+        if (!session.locationConsent) throw new AppError('FORBIDDEN', 'Location capture is disabled for this session.');
+        const previous = session.locations[0];
+        const distanceFromPrev = previous ? haversineMeters(
+          { latitude: Number(previous.latitude), longitude: Number(previous.longitude) },
+          { latitude: body.latitude, longitude: body.longitude },
+        ) : 0;
+        const first = previous ? await tx.attendanceLocation.findFirst({
+          where: { sessionId: session.id },
+          orderBy: { capturedAt: 'asc' },
+        }) : null;
+        const distanceFromStart = first ? haversineMeters(
+          { latitude: Number(first.latitude), longitude: Number(first.longitude) },
+          { latitude: body.latitude, longitude: body.longitude },
+        ) : 0;
         const created = await tx.attendanceLocation.create({
           data: {
             sessionId: session.id,
@@ -467,6 +484,7 @@ export function registerAttendanceSessionRoutes(r: ApiRegistry) {
     body: reviewBody,
     handler: async ({ params, body, user, ip }) => {
       const request = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM attendance_access_requests WHERE id = ${params.id}::uuid FOR UPDATE`;
         const existing = await tx.attendanceAccessRequest.findUnique({ where: { id: params.id } });
         if (!existing) throw notFound('Attendance reactivation request');
         if (existing.status !== 'PENDING') throw new AppError('CONFLICT', 'This request has already been reviewed.');
@@ -603,18 +621,22 @@ export async function runAttendanceWatchdog(now = new Date(), timeoutMs = ATTEND
 }
 
 const WATCHDOG_LOCK_ID = 742_901_332;
+let watchdogRunning = false;
 
 export async function runAttendanceWatchdogSafely(logger: { error: (obj: object, message: string) => void }) {
+  if (watchdogRunning) return;
+  watchdogRunning = true;
   try {
-    const [{ locked }] = await prisma.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_lock(${WATCHDOG_LOCK_ID}) AS locked`;
-    if (!locked) return;
-    try {
-      const forced = await runAttendanceWatchdog();
-      if (forced) logger.error({ forced }, 'Attendance sessions automatically checked out after heartbeat timeout');
-    } finally {
-      await prisma.$queryRaw`SELECT pg_advisory_unlock(${WATCHDOG_LOCK_ID})`;
-    }
+    const acquired = await prisma.$transaction(async (tx) => {
+      const [{ locked }] = await tx.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_xact_lock(${WATCHDOG_LOCK_ID}) AS locked`;
+      return locked;
+    });
+    if (!acquired) return;
+    const forced = await runAttendanceWatchdog();
+    if (forced) logger.error({ forced }, 'Attendance sessions automatically checked out after heartbeat timeout');
   } catch (error) {
     logger.error({ err: error instanceof Error ? error.message : String(error) }, 'Attendance session watchdog failed');
+  } finally {
+    watchdogRunning = false;
   }
 }

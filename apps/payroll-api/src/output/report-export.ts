@@ -18,7 +18,14 @@ export async function sendReport(res: Response, format: 'json' | 'pdf' | 'xlsx',
   }
   const cols: SheetColumn[] = report.columns.map((c) => ({ header: c.header, key: c.key, width: c.numeric ? 14 : 22, numFmt: c.numeric ? '#,##0.00' : undefined }));
   const toCell = (row: Record<string, string | number | null>) =>
-    Object.fromEntries(report.columns.map((c) => [c.key, c.numeric && row[c.key] !== null && row[c.key] !== '' ? Number(row[c.key]) : row[c.key]]));
+    Object.fromEntries(
+      report.columns.map((c) => {
+        const raw = row[c.key];
+        if (!c.numeric || raw === null || raw === undefined || raw === '') return [c.key, raw ?? ''];
+        const n = Number(raw);
+        return [c.key, Number.isFinite(n) ? n : ''];
+      }),
+    );
   const rows = report.rows.map(toCell);
   if (report.totals) rows.push(toCell(report.totals));
   const buf = await buildXlsx([{ name: report.title.slice(0, 31), title: [report.title, report.subtitle, ...report.banners], columns: cols, rows }]);

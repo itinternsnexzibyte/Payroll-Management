@@ -98,33 +98,46 @@ async function createApplication(user: AuthUser, employeeId: string, body: z.inf
   if (body.coverageType !== 'INDIVIDUAL' && body.dependentsCount === 0 && !body.dependentsDetail) {
     throw new AppError('VALIDATION_ERROR', 'Enter the number of dependents or their details for family/parent coverage.', { fields: [{ path: 'dependentsCount', message: 'Add dependents for this coverage type.' }] });
   }
-  const pending = await prisma.healthInsuranceApplication.findFirst({ where: { employeeId: emp.id, status: 'REQUESTED' } });
-  if (pending) throw new AppError('CONFLICT', `${emp.fullName} already has a pending health insurance application.`);
+  const row = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM employees WHERE id = ${emp.id}::uuid FOR UPDATE`;
+    const pending = await tx.healthInsuranceApplication.findFirst({ where: { employeeId: emp.id, status: 'REQUESTED' } });
+    if (pending) throw new AppError('CONFLICT', `${emp.fullName} already has a pending health insurance application.`);
+    const reqStart = ym(body.effectiveYear, body.effectiveMonth);
+    const approvedList = await tx.healthInsuranceApplication.findMany({ where: { employeeId: emp.id, status: 'APPROVED' } });
+    const overlapping = approvedList.find((a) => {
+      const aEnd = a.endYear !== null && a.endMonth !== null ? ym(a.endYear, a.endMonth) : Number.POSITIVE_INFINITY;
+      return reqStart <= aEnd;
+    });
+    if (overlapping) {
+      throw new AppError('CONFLICT', `${emp.fullName} already has active approved health insurance (${overlapping.planName}) covering this period. End the existing coverage first.`);
+    }
 
-  const row = await prisma.healthInsuranceApplication.create({
-    data: {
-      employeeId: emp.id,
-      planName: body.planName,
-      coverageType: body.coverageType,
-      sumInsured: new Prisma.Decimal(body.sumInsured),
-      monthlyPremium: new Prisma.Decimal(body.monthlyPremium),
-      dependentsCount: body.dependentsCount,
-      dependentsDetail: body.dependentsDetail || null,
-      effectiveYear: body.effectiveYear,
-      effectiveMonth: body.effectiveMonth,
-      reason: body.reason || null,
-      requestedById: user.id,
-      requestedByName: user.name,
-    },
-    include,
-  });
-  await audit.write({
-    actorId: user.id,
-    action: 'health_insurance.requested',
-    entity: 'health_insurance_application',
-    entityId: row.id,
-    after: { employee: emp.employeeCode, planName: row.planName, coverageType: row.coverageType, monthlyPremium: body.monthlyPremium, effective: periodLabel(row.effectiveYear, row.effectiveMonth) },
-    ip,
+    const created = await tx.healthInsuranceApplication.create({
+      data: {
+        employeeId: emp.id,
+        planName: body.planName,
+        coverageType: body.coverageType,
+        sumInsured: new Prisma.Decimal(body.sumInsured),
+        monthlyPremium: new Prisma.Decimal(body.monthlyPremium),
+        dependentsCount: body.dependentsCount,
+        dependentsDetail: body.dependentsDetail || null,
+        effectiveYear: body.effectiveYear,
+        effectiveMonth: body.effectiveMonth,
+        reason: body.reason || null,
+        requestedById: user.id,
+        requestedByName: user.name,
+      },
+      include,
+    });
+    await audit.tx(tx, {
+      actorId: user.id,
+      action: 'health_insurance.requested',
+      entity: 'health_insurance_application',
+      entityId: created.id,
+      after: { employee: emp.employeeCode, planName: created.planName, coverageType: created.coverageType, monthlyPremium: body.monthlyPremium, effective: periodLabel(created.effectiveYear, created.effectiveMonth) },
+      ip,
+    });
+    return created;
   });
   return serialize(row);
 }
@@ -277,6 +290,22 @@ export function registerHealthInsuranceRoutes(r: ApiRegistry) {
       const nextYear = body.effectiveYear ?? req.effectiveYear;
       const nextMonth = body.effectiveMonth ?? req.effectiveMonth;
       const updated = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM employees WHERE id = ${req.employeeId}::uuid FOR UPDATE`;
+        const emp = await tx.employee.findUnique({ where: { id: req.employeeId }, select: { status: true, fullName: true } });
+        if (!emp || emp.status !== 'ACTIVE') {
+          throw new AppError('INVALID_STATE', 'Cannot approve health insurance because the employee is no longer active.');
+        }
+        const nextStart = ym(nextYear, nextMonth);
+        const existingApproved = await tx.healthInsuranceApplication.findMany({
+          where: { employeeId: req.employeeId, status: 'APPROVED', id: { not: params.id } },
+        });
+        const overlap = existingApproved.find((a) => {
+          const aEnd = a.endYear !== null && a.endMonth !== null ? ym(a.endYear, a.endMonth) : Number.POSITIVE_INFINITY;
+          return nextStart <= aEnd;
+        });
+        if (overlap) {
+          throw new AppError('CONFLICT', `${emp.fullName} already has active approved health insurance (${overlap.planName}) overlapping this period.`);
+        }
         const res = await tx.healthInsuranceApplication.updateMany({
           where: { id: params.id, status: 'REQUESTED' },
           data: {
@@ -298,17 +327,17 @@ export function registerHealthInsuranceRoutes(r: ApiRegistry) {
           kind: 'HEALTH_INSURANCE',
           targetUrl: '/my/health-insurance',
         });
+        await audit.tx(tx, {
+          actorId: user.id,
+          action: 'health_insurance.approved',
+          entity: 'health_insurance_application',
+          entityId: params.id,
+          before: { status: 'REQUESTED' },
+          after: { status: 'APPROVED', monthlyPremium: money(dec(nextPremium)), policyNumber: body.policyNumber?.trim() || req.policyNumber, effective: periodLabel(nextYear, nextMonth) },
+          metadata: body.note ? { note: body.note } : undefined,
+          ip,
+        });
         return tx.healthInsuranceApplication.findUniqueOrThrow({ where: { id: params.id }, include });
-      });
-      await audit.write({
-        actorId: user.id,
-        action: 'health_insurance.approved',
-        entity: 'health_insurance_application',
-        entityId: params.id,
-        before: { status: 'REQUESTED' },
-        after: { status: 'APPROVED', monthlyPremium: money(dec(nextPremium)), policyNumber: updated.policyNumber, effective: periodLabel(nextYear, nextMonth) },
-        metadata: body.note ? { note: body.note } : undefined,
-        ip,
       });
       return serialize(updated);
     },

@@ -158,7 +158,7 @@ export function registerPayrollRoutes(r: ApiRegistry) {
     path: '/payroll-runs/:id/inputs',
     tag: 'Payroll Runs',
     summary: 'Monthly input grid (columns = active input definitions)',
-    permission: 'payroll.view',
+    requireAllPermissions: ['payroll.view', 'payroll.view_amounts'],
     params: runIdParam,
     handler: async ({ params }) => {
       const run = await prisma.payrollRun.findUnique({ where: { id: params.id } });

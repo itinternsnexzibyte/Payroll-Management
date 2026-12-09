@@ -15,10 +15,15 @@ export const signupStore: SignupStore = {
     return prisma.emailVerification.create({ data, select: { id: true } });
   },
   async incrementAttempts(id) {
-    await prisma.emailVerification.update({ where: { id }, data: { attempts: { increment: 1 } } });
+    const row = await prisma.emailVerification.update({ where: { id }, data: { attempts: { increment: 1 } }, select: { attempts: true } });
+    return row.attempts;
   },
-  async markVerified(id, tokenHash, tokenExpiresAt) {
-    await prisma.emailVerification.update({ where: { id }, data: { verifiedAt: new Date(), tokenHash, tokenExpiresAt } });
+  async markVerified(id, tokenHash, tokenExpiresAt, maxAttempts = 5) {
+    const res = await prisma.emailVerification.updateMany({
+      where: { id, verifiedAt: null, consumedAt: null, attempts: { lt: maxAttempts }, expiresAt: { gt: new Date() } },
+      data: { verifiedAt: new Date(), tokenHash, tokenExpiresAt },
+    });
+    return res.count === 1;
   },
   findByToken(tokenHash) {
     return prisma.emailVerification.findUnique({ where: { tokenHash } });

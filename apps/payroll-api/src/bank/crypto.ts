@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { AppError } from '@nexzi/server-core';
 import { config } from '../config';
@@ -19,15 +19,25 @@ export const setBankKeyForTests = (k: Buffer | null | undefined) => {
 
 const keyFile = () => path.resolve(config.STORAGE_DIR, 'keys', 'bank-data.key');
 
-/** Reads the server-generated key, creating it on first use. Returns null if storage is not writable. */
+/** Reads the server-generated key, creating it atomically via temp file + hard link on first use. Returns null if storage is not writable. */
 function storedKey(): Buffer | null {
   const file = keyFile();
   try {
     if (!existsSync(file)) {
       mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-      // 'wx' never overwrites a key another process created first.
-      writeFileSync(file, randomBytes(32).toString('base64'), { flag: 'wx', mode: 0o600 });
-      chmodSync(file, 0o600);
+      const tmp = `${file}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+      writeFileSync(tmp, randomBytes(32).toString('base64'), { flag: 'wx', mode: 0o600 });
+      try {
+        chmodSync(tmp, 0o600);
+        // Atomic link fails with EEXIST if another process linked the key first, never exposing a partial write.
+        linkSync(tmp, file);
+      } finally {
+        try {
+          unlinkSync(tmp);
+        } catch {
+          // Ignore cleanup failure
+        }
+      }
     }
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'EEXIST') return null;

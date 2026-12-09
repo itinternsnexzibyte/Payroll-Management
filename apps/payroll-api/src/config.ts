@@ -7,7 +7,7 @@ export const config = parseEnv({
   ...commonEnvShape,
   ...mailEnvShape,
   ...signupEnvShape,
-  PORT: z.coerce.number().int().positive().default(4001),
+  PORT: z.coerce.number().int().min(1).max(65535).default(4001),
   PAYROLL_RULES_APPROVED: envBool,
   VIEWER_ROLE_ENABLED: envBool,
   PAYSLIP_FORMAT_APPROVED: envBool,
@@ -18,12 +18,12 @@ export const config = parseEnv({
   BANK_DATA_KEY: z
     .string()
     .optional()
-    .refine((v) => !v || Buffer.from(v, 'base64').length === 32, 'BANK_DATA_KEY must be 32 bytes, base64-encoded'),
+    .refine((v) => !v || (/^[A-Za-z0-9+/=]+$/.test(v.trim()) && Buffer.from(v.trim(), 'base64').length === 32), 'BANK_DATA_KEY must be 32 bytes, base64-encoded'),
   /** Dedicated 32-byte AES-256-GCM key for private client identity and agreement documents. */
   CLIENT_DATA_KEY: z
     .string()
     .optional()
-    .refine((v) => !v || Buffer.from(v, 'base64').length === 32, 'CLIENT_DATA_KEY must be 32 bytes, base64-encoded'),
+    .refine((v) => !v || (/^[A-Za-z0-9+/=]+$/.test(v.trim()) && Buffer.from(v.trim(), 'base64').length === 32), 'CLIENT_DATA_KEY must be 32 bytes, base64-encoded'),
   PAYSLIP_COMPANY_NAME: z.string().default('ALCADE ENGINEERS PRIVATE LIMITED'),
 });
 

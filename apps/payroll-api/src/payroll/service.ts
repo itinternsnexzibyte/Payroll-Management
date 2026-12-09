@@ -147,8 +147,15 @@ export async function saveInputs(user: AuthUser, runId: string, entries: InputEn
     const defs = new Map((await loadInputDefs(tx)).map((d) => [d.key, d]));
     const members = new Set((await tx.payrollRunEmployee.findMany({ where: { payrollRunId: runId }, select: { employeeId: true } })).map((m) => m.employeeId));
     const errors: { employeeId: string; inputKey: string; message: string }[] = [];
+    const seen = new Set<string>();
     let saved = 0;
     for (const e of entries) {
+      const cellKey = `${e.employeeId}:${e.inputKey}`;
+      if (seen.has(cellKey)) {
+        errors.push({ ...e, message: 'Duplicate entry for the same employee and input column.' });
+        continue;
+      }
+      seen.add(cellKey);
       const def = defs.get(e.inputKey);
       if (!def) {
         errors.push({ ...e, message: 'Unknown input column.' });
@@ -370,6 +377,53 @@ export async function finalise(user: AuthUser, runId: string, ip: string | null)
         },
       });
       await addEvent(tx, runId, 'FINALISED', run.status, 'FINALISED', user);
+      // Automatically close any active loans whose finalised recoveries now cover the full principal.
+      const advKey = settings.inputMappings.advanceRecovery;
+      if (advKey) {
+        const activeLoans = await tx.loan.findMany({ where: { status: 'ACTIVE' } });
+        if (activeLoans.length) {
+          const empIds = activeLoans.map((l) => l.employeeId);
+          const dedLines = await tx.payrollLine.findMany({
+            where: {
+              employeeId: { in: empIds },
+              componentType: 'DEDUCTION',
+              payrollRun: { status: 'FINALISED' },
+            },
+            select: { employeeId: true, amount: true, calcDetail: true, payrollRun: { select: { year: true, month: true } } },
+          });
+          const rawInputs = await tx.payrollInput.findMany({
+            where: { inputKey: advKey, employeeId: { in: empIds }, payrollRun: { status: 'FINALISED' } },
+            select: { employeeId: true, value: true, payrollRun: { select: { year: true, month: true } } },
+          });
+          const ymOf = (y: number, m: number) => y * 12 + (m - 1);
+          for (const loan of activeLoans) {
+            const startYm = ymOf(loan.startYear, loan.startMonth);
+            const matchingLines = dedLines.filter(
+              (l) =>
+                l.employeeId === loan.employeeId &&
+                ymOf(l.payrollRun.year, l.payrollRun.month) >= startYm &&
+                (l.calcDetail as Record<string, unknown> | null)?.inputKey === advKey,
+            );
+            let recovered = new Prisma.Decimal(0);
+            if (matchingLines.length) {
+              for (const l of matchingLines) recovered = recovered.add(l.amount);
+            } else {
+              for (const inp of rawInputs) {
+                if (inp.employeeId === loan.employeeId && ymOf(inp.payrollRun.year, inp.payrollRun.month) >= startYm) {
+                  const n = Number(inp.value);
+                  if (Number.isFinite(n) && n > 0) recovered = recovered.add(new Prisma.Decimal(inp.value));
+                }
+              }
+            }
+            if (recovered.gte(loan.principal)) {
+              await tx.loan.update({
+                where: { id: loan.id },
+                data: { status: 'CLOSED', closedAt: now, closedReason: 'Fully repaid via payroll' },
+              });
+            }
+          }
+        }
+      }
       await audit.tx(tx, { actorId: user.id, action: 'payroll.finalised', entity: 'payroll_run', entityId: runId, metadata: { hash: run.calcHash, rulesApproved: run.rulesApproved }, ip });
       return { status: 'FINALISED' as const };
     },

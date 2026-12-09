@@ -26,8 +26,8 @@ export interface SignupStore {
   countRecent(email: string, since: Date): Promise<number>;
   latest(email: string): Promise<EmailVerificationRecord | null>;
   create(data: { email: string; codeHash: string; expiresAt: Date; ip: string | null }): Promise<{ id: string }>;
-  incrementAttempts(id: string): Promise<void>;
-  markVerified(id: string, tokenHash: string, tokenExpiresAt: Date): Promise<void>;
+  incrementAttempts(id: string): Promise<number | void>;
+  markVerified(id: string, tokenHash: string, tokenExpiresAt: Date, maxAttempts?: number): Promise<boolean | void>;
   findByToken(tokenHash: string): Promise<EmailVerificationRecord | null>;
   /** Creates the account and consumes the verification atomically; returns the new user id. */
   completeSignup(data: { verificationId: string; email: string; name: string; passwordHash: string; active: boolean; roleCode: string }): Promise<{ id: string }>;
@@ -167,15 +167,17 @@ export class SignupService {
     if (!v || v.codeHash === '!' || v.consumedAt || v.verifiedAt || v.expiresAt <= new Date()) throw invalid();
     if (v.attempts >= this.maxAttempts) throw new AppError('VALIDATION_ERROR', 'Too many incorrect attempts. Request a new code.', { fields: [{ path: 'code', message: 'Request a new code.' }] });
     if (!(await bcrypt.compare(code, v.codeHash))) {
-      await this.store.incrementAttempts(v.id);
-      const left = this.maxAttempts - v.attempts - 1;
+      const updated = await this.store.incrementAttempts(v.id);
+      const usedAttempts = typeof updated === 'number' ? updated : v.attempts + 1;
+      const left = Math.max(0, this.maxAttempts - usedAttempts);
       await this.audit.write({ actorId: null, action: 'signup.code_failed', entity: 'user', entityId: null, ip, metadata: { email, attemptsLeft: left } });
       throw new AppError('VALIDATION_ERROR', left > 0 ? `The code is incorrect. ${left} attempt(s) left.` : 'Too many incorrect attempts. Request a new code.', {
         fields: [{ path: 'code', message: 'Incorrect code.' }],
       });
     }
     const token = randomBytes(32).toString('base64url');
-    await this.store.markVerified(v.id, hashToken(token), new Date(Date.now() + 15 * 60_000));
+    const marked = await this.store.markVerified(v.id, hashToken(token), new Date(Date.now() + 15 * 60_000), this.maxAttempts);
+    if (marked === false) throw invalid();
     await this.audit.write({ actorId: null, action: 'signup.email_verified', entity: 'user', entityId: null, ip, metadata: { email } });
     return { signupToken: token, email };
   }

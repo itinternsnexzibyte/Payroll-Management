@@ -42,6 +42,19 @@ export const authStore: AuthStore = {
   async setLoginFailure(userId, failedLoginCount, lockedUntil) {
     await prisma.user.update({ where: { id: userId }, data: { failedLoginCount, lockedUntil } });
   },
+  async recordLoginFailureAtomically(userId, maxFailedAttempts, lockoutMinutes, now) {
+    return prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+      const current = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { failedLoginCount: true } });
+      const failedAttempts = current.failedLoginCount + 1;
+      const lockedUntil = failedAttempts >= maxFailedAttempts ? new Date(now.getTime() + lockoutMinutes * 60_000) : null;
+      await tx.user.update({
+        where: { id: userId },
+        data: { failedLoginCount: lockedUntil ? 0 : failedAttempts, lockedUntil },
+      });
+      return { failedAttempts, lockedUntil };
+    });
+  },
   async recordLoginSuccess(userId) {
     await prisma.user.update({ where: { id: userId }, data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() } });
   },
@@ -62,5 +75,11 @@ export const authStore: AuthStore = {
   },
   async updatePassword(userId, passwordHash) {
     await prisma.user.update({ where: { id: userId }, data: { passwordHash, mustChangePassword: false, updatedById: userId } });
+  },
+  async updatePasswordAndRevokeOtherSessions(userId, passwordHash, keepSessionId) {
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: userId }, data: { passwordHash, mustChangePassword: false, updatedById: userId } });
+      await tx.session.updateMany({ where: { userId, revokedAt: null, id: { not: keepSessionId } }, data: { revokedAt: new Date() } });
+    });
   },
 };

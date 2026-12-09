@@ -15,9 +15,13 @@ export const envBool = z
 
 export const commonEnvShape = {
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  PORT: z.coerce.number().int().positive(),
-  DATABASE_URL: z.string().min(1),
-  ALLOWED_ORIGINS: z.string().min(1).transform((s) => s.split(',').map((x) => x.trim()).filter(Boolean)),
+  PORT: z.coerce.number().int().min(1).max(65535),
+  DATABASE_URL: z.string().min(1).refine((v) => /^postgres(ql)?:\/\//i.test(v), 'DATABASE_URL must be a postgres:// or postgresql:// connection string'),
+  ALLOWED_ORIGINS: z
+    .string()
+    .min(1)
+    .transform((s) => s.split(',').map((x) => x.trim()).filter(Boolean))
+    .refine((arr) => arr.length > 0, 'ALLOWED_ORIGINS must include at least one origin'),
   PUBLIC_API_PREFIX: z.string().default('/api'),
   COOKIE_SECURE: envBool,
   SESSION_IDLE_MINUTES: z.coerce.number().int().min(5).max(240).default(30),
@@ -25,7 +29,7 @@ export const commonEnvShape = {
   LOGIN_MAX_FAILED_ATTEMPTS: z.coerce.number().int().min(3).max(20).default(5),
   LOGIN_LOCKOUT_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
   STORAGE_DIR: z.string().default('./storage'),
-  LOG_LEVEL: z.string().default('info'),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 };
 
 export function parseEnv<S extends z.ZodRawShape>(shape: S): z.output<z.ZodObject<S>> {

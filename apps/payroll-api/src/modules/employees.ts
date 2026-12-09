@@ -75,6 +75,29 @@ const employeeBody = z
     if (v.status === 'EXITED' && !v.exitDate) ctx.addIssue({ code: 'custom', path: ['exitDate'], message: 'Exit date is required for exited employees.' });
   });
 
+const employeeUpdateBody = z.object({
+  employeeCode: z.string().trim().regex(EMPLOYEE_CODE_RE, 'Use letters, digits, "-", "_" or "/" (max 30).'),
+  fullName: z.string().trim().min(2, 'Enter the employee name.').max(120),
+  departmentId: z.string().uuid().nullable().optional(),
+  designationId: z.string().uuid().nullable().optional(),
+  joiningDate: isoDate,
+  exitDate: isoDate.nullable().optional(),
+  status: z.enum(['ACTIVE', 'INACTIVE', 'EXITED']).optional(),
+  contactEmail: z.string().trim().toLowerCase().email('Enter a valid email address.').max(200).nullable().optional().or(z.literal('').transform(() => null)),
+  contactPhone: z
+    .string()
+    .trim()
+    .regex(/^\+?[0-9 ()-]{7,20}$/, 'Enter a phone number with 7–20 digits (spaces, +, - and brackets allowed).')
+    .nullable()
+    .optional()
+    .or(z.literal('').transform(() => null)),
+  managerId: z.string().uuid().nullable().optional(),
+  panNumber: z.string().trim().toUpperCase().regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/, 'Enter a 10-character PAN like ABCDE1234F.').nullable().optional().or(z.literal('').transform(() => null)),
+  uanNumber: z.string().trim().regex(/^\d{12}$/, 'The UAN has 12 digits.').nullable().optional().or(z.literal('').transform(() => null)),
+  esiNumber: z.string().trim().toUpperCase().regex(/^[A-Z0-9/-]{3,30}$/, 'Use letters, digits, "/" or "-" (3–30 characters).').nullable().optional().or(z.literal('').transform(() => null)),
+  pfNumber: z.string().trim().toUpperCase().regex(/^[A-Z0-9/]{5,30}$/, 'Use letters, digits and "/" (5–30 characters).').nullable().optional().or(z.literal('').transform(() => null)),
+});
+
 const listFilters = {
   status: z.enum(['ACTIVE', 'INACTIVE', 'EXITED']).optional(),
   departmentId: z.string().uuid().optional(),
@@ -362,10 +385,18 @@ export function registerEmployeeRoutes(r: ApiRegistry) {
     summary: 'Update an employee (Employee ID is fixed once used in payroll)',
     permission: 'employees.manage',
     params: idParam,
-    body: employeeBody,
+    body: employeeUpdateBody,
     handler: async ({ params, body, user, ip }) => {
       const existing = await prisma.employee.findUnique({ where: { id: params.id }, include: employeeInclude });
       if (!existing) throw notFound('Employee');
+      const nextStatus = body.status ?? existing.status;
+      const nextExitDate = body.exitDate === undefined ? existing.exitDate : body.exitDate;
+      if (nextExitDate && nextExitDate < body.joiningDate) {
+        throw new AppError('VALIDATION_ERROR', 'Exit date cannot be before the joining date.', { fields: [{ path: 'exitDate', message: 'Exit date cannot be before the joining date.' }] });
+      }
+      if (nextStatus === 'EXITED' && !nextExitDate) {
+        throw new AppError('VALIDATION_ERROR', 'Exit date is required for exited employees.', { fields: [{ path: 'exitDate', message: 'Exit date is required for exited employees.' }] });
+      }
       if (body.employeeCode.toLowerCase() !== existing.employeeCode.toLowerCase()) {
         const used = await prisma.payrollRunEmployee.count({ where: { employeeId: existing.id } });
         if (used) throw new AppError('INVALID_STATE', 'The Employee ID cannot be changed after the employee has been included in payroll.', { fields: [{ path: 'employeeCode', message: 'Locked (used in payroll).' }] });
@@ -384,7 +415,11 @@ export function registerEmployeeRoutes(r: ApiRegistry) {
         }
       }
       await assertValidManager(existing.id, body.managerId);
-      const updated = await prisma.employee.update({ where: { id: params.id }, data: { ...body, exitDate: body.exitDate ?? null, updatedById: user.id }, include: employeeInclude });
+      const updated = await prisma.employee.update({
+        where: { id: params.id },
+        data: { ...body, status: nextStatus, exitDate: nextExitDate, updatedById: user.id },
+        include: employeeInclude,
+      });
       const out = serializeEmployee(updated);
       await audit.write({ actorId: user.id, action: 'employee.updated', entity: 'employee', entityId: params.id, ...diff(serializeEmployee(existing), out), ip });
       return out;

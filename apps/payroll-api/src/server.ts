@@ -18,17 +18,23 @@ async function start() {
   const authCleanup = setInterval(() => void cleanupExpiredAuthRecords(logger), 60 * 60 * 1000);
   authCleanup.unref();
 
+  let shuttingDown = false;
   async function shutdown(signal: string) {
+    if (shuttingDown) return;
+    shuttingDown = true;
     logger.info({ signal }, 'Shutting down');
     clearInterval(attendanceWatchdog);
     clearInterval(authCleanup);
-    server.close();
+    await Promise.race([
+      new Promise<void>((resolve) => server.close(() => resolve())),
+      new Promise<void>((resolve) => setTimeout(resolve, 10_000)),
+    ]);
     await closePdfBrowser();
     await prisma.$disconnect();
     process.exit(0);
   }
-  process.on('SIGINT', () => void shutdown('SIGINT'));
-  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+  process.once('SIGINT', () => void shutdown('SIGINT'));
+  process.once('SIGTERM', () => void shutdown('SIGTERM'));
 }
 
 start().catch(async (err: unknown) => {

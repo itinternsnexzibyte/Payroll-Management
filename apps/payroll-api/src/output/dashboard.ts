@@ -11,6 +11,7 @@ export function registerDashboardRoutes(r: ApiRegistry) {
     path: '/dashboard',
     tag: 'Dashboard',
     summary: 'Dashboard figures from live data (amounts only with permission)',
+    permission: 'payroll.view',
     handler: async ({ user }) => {
       const now = new Date();
       const [activeEmployees, drafts, awaitingReview, awaitingApproval, recentFinalised, current, recentEvents, trend, pendingLeave, pendingHealthInsurance, pendingSalaryAdvances] = await Promise.all([

@@ -76,7 +76,7 @@ export async function buildEsicData(runId: string): Promise<EsicDocData & { payr
   const rawRecords: Omit<EsicEmployeeRecord, 'sno'>[] = [];
 
   for (const m of members) {
-    const esiLine = lines.find((line) => {
+    const esiLines = lines.filter((line) => {
       if (line.employeeId !== m.employeeId) return false;
       const d =
         line.calcDetail && typeof line.calcDetail === 'object' && !Array.isArray(line.calcDetail)
@@ -84,26 +84,41 @@ export async function buildEsicData(runId: string): Promise<EsicDocData & { payr
           : {};
       return d.formulaRef === ESI_REFERENCE || /^ESI(C)?(_|$)/i.test(line.componentCode);
     });
-    if (!esiLine) continue;
+    if (!esiLines.length) continue;
+    if (esiLines.length > 1) {
+      warnings.push(`${m.employeeCode} (${m.employeeName}): Multiple ESI deduction lines detected (${esiLines.length}); totals have been summed.`);
+    }
 
-    const detail =
-      esiLine.calcDetail && typeof esiLine.calcDetail === 'object' && !Array.isArray(esiLine.calcDetail)
-        ? (esiLine.calcDetail as Prisma.JsonObject)
-        : {};
-    const esiCovered = jsonText(detail.esiCovered);
-    const ipContribDec = r2(new Dec(esiLine.amount.toString()));
-    const erContribDec = r2(new Dec(jsonText(detail.employerContribution) ?? '0'));
+    let ipContribDec = new Dec(0);
+    let erContribDec = new Dec(0);
+    let esiWagesDec = new Dec(0);
+    let esiCoveredFlag = false;
+    for (const esiLine of esiLines) {
+      const detail =
+        esiLine.calcDetail && typeof esiLine.calcDetail === 'object' && !Array.isArray(esiLine.calcDetail)
+          ? (esiLine.calcDetail as Prisma.JsonObject)
+          : {};
+      if (jsonText(detail.esiCovered) === 'yes') esiCoveredFlag = true;
+      ipContribDec = ipContribDec.add(new Dec(esiLine.amount.toString()));
+      erContribDec = erContribDec.add(new Dec(jsonText(detail.employerContribution) ?? '0'));
+      const w = new Dec(jsonText(detail.esiWages) ?? m.gross?.toString() ?? '0');
+      if (w.gt(esiWagesDec)) esiWagesDec = w;
+    }
+    ipContribDec = r2(ipContribDec);
+    erContribDec = r2(erContribDec);
+    esiWagesDec = r2(esiWagesDec);
 
     // Only include ESI-covered employees in ESIC statements (wage <= ₹21,000 eligibility threshold).
-    const isCovered = esiCovered === 'yes' || ipContribDec.gt(0) || erContribDec.gt(0);
+    const isCovered = esiCoveredFlag || ipContribDec.gt(0) || erContribDec.gt(0);
     if (!isCovered) continue;
 
-    const esiWagesDec = r2(new Dec(jsonText(detail.esiWages) ?? m.gross?.toString() ?? '0'));
     const summary = (m.calcSummary ?? {}) as Partial<CalcSummary>;
     const daysWorked = summary.payableDays ?? String(summary.employedDays ?? daysInMonth);
     const ipNumber = m.employee.esiNumber?.trim() || 'NOT ASSIGNED';
     if (!m.employee.esiNumber) {
       warnings.push(`${m.employeeCode} (${m.employeeName}): Employee ESI IP Number is missing.`);
+    } else if (!/^\d{10}$/.test(ipNumber)) {
+      warnings.push(`${m.employeeCode} (${m.employeeName}): ESI IP Number "${ipNumber}" is not a standard 10-digit ESIC IP number.`);
     }
 
     rawRecords.push({

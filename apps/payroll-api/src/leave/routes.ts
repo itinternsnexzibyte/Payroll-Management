@@ -40,15 +40,6 @@ async function allowance(employeeId: string, leaveTypeId: string, year: number, 
   return o ? o.days : typeDays;
 }
 
-/** Days already used or requested this year (approved + pending), optionally excluding one request. */
-async function usedDays(employeeId: string, leaveTypeId: string, year: number, excludeId?: string) {
-  const agg = await prisma.leaveRequest.aggregate({
-    where: { employeeId, leaveTypeId, status: { in: ['APPROVED', 'REQUESTED'] }, startDate: { gte: monthStart(year, 1), lte: monthEnd(year, 12) }, ...(excludeId ? { id: { not: excludeId } } : {}) },
-    _sum: { days: true },
-  });
-  return agg._sum.days ?? new Prisma.Decimal(0);
-}
-
 export const requestBody = z.object({
   leaveTypeId: z.string().uuid(),
   startDate: isoDate,
@@ -74,22 +65,31 @@ export async function createLeaveRequest(user: AuthUser, employeeId: string, bod
   if (emp.exitDate && body.endDate > emp.exitDate) fields.push({ path: 'endDate', message: 'After the employee left.' });
   if (fields.length) throw new AppError('VALIDATION_ERROR', 'Please correct the highlighted fields.', { fields });
 
-  const overlap = await prisma.leaveRequest.findFirst({ where: { employeeId, status: { in: ['REQUESTED', 'APPROVED'] }, startDate: { lte: body.endDate }, endDate: { gte: body.startDate } } });
-  if (overlap) throw new AppError('CONFLICT', `These dates overlap another ${overlap.status === 'APPROVED' ? 'approved' : 'pending'} request (${toIsoDate(overlap.startDate)} to ${toIsoDate(overlap.endDate)}).`);
-
   const year = body.startDate.getUTCFullYear();
-  const limit = await allowance(employeeId, type.id, year, type.annualDays);
-  if (limit !== null) {
-    const used = await usedDays(employeeId, type.id, year);
-    if (used.add(days).gt(limit)) {
-      throw new AppError('VALIDATION_ERROR', `Not enough ${type.name} left for ${year}: ${money(dec(limit).sub(used), 1)} day(s) remaining including pending requests.`, { fields: [{ path: 'days', message: 'More than the remaining allowance.' }] });
+  const created = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM employees WHERE id = ${employeeId}::uuid FOR UPDATE`;
+    const overlap = await tx.leaveRequest.findFirst({ where: { employeeId, status: { in: ['REQUESTED', 'APPROVED'] }, startDate: { lte: body.endDate }, endDate: { gte: body.startDate } } });
+    if (overlap) throw new AppError('CONFLICT', `These dates overlap another ${overlap.status === 'APPROVED' ? 'approved' : 'pending'} request (${toIsoDate(overlap.startDate)} to ${toIsoDate(overlap.endDate)}).`);
+
+    const custom = await tx.leaveEntitlement.findUnique({ where: { employeeId_leaveTypeId_year: { employeeId, leaveTypeId: type.id, year } } });
+    const limit = custom ? custom.days : type.annualDays;
+    if (limit !== null) {
+      const agg = await tx.leaveRequest.aggregate({
+        where: { employeeId, leaveTypeId: type.id, status: { in: ['REQUESTED', 'APPROVED'] }, startDate: { gte: monthStart(year, 1), lte: monthEnd(year, 12) } },
+        _sum: { days: true },
+      });
+      const used = dec(agg._sum.days ?? 0);
+      if (used.add(days).gt(limit)) {
+        throw new AppError('VALIDATION_ERROR', `Not enough ${type.name} left for ${year}: ${money(dec(limit).sub(used), 1)} day(s) remaining including pending requests.`, { fields: [{ path: 'days', message: 'More than the remaining allowance.' }] });
+      }
     }
-  }
-  const created = await prisma.leaveRequest.create({
-    data: { employeeId, leaveTypeId: type.id, startDate: body.startDate, endDate: body.endDate, days: new Prisma.Decimal(body.days), reason: body.reason || null, requestedById: user.id, requestedByName: user.name },
-    include,
+    const row = await tx.leaveRequest.create({
+      data: { employeeId, leaveTypeId: type.id, startDate: body.startDate, endDate: body.endDate, days: new Prisma.Decimal(body.days), reason: body.reason || null, requestedById: user.id, requestedByName: user.name },
+      include,
+    });
+    await audit.tx(tx, { actorId: user.id, action: 'leave.requested', entity: 'leave_request', entityId: row.id, after: { employee: emp.employeeCode, type: type.code, startDate: toIsoDate(row.startDate), endDate: toIsoDate(row.endDate), days: body.days }, ip });
+    return row;
   });
-  await audit.write({ actorId: user.id, action: 'leave.requested', entity: 'leave_request', entityId: created.id, after: { employee: emp.employeeCode, type: type.code, startDate: toIsoDate(created.startDate), endDate: toIsoDate(created.endDate), days: body.days }, ip });
   return serializeLeave(created);
 }
 
@@ -160,6 +160,13 @@ export function registerLeaveRoutes(r: ApiRegistry) {
       return { ...t, annualDays: t.annualDays?.toString() ?? null };
     },
   });
+  const typeUpdateBody = z.object({
+    name: z.string().trim().min(2).max(60).optional(),
+    paid: z.boolean().optional(),
+    annualDays: z.string().trim().regex(/^\d{1,3}(\.\d)?$/, 'Enter days per year, e.g. 12').nullable().optional(),
+    active: z.boolean().optional(),
+    sortOrder: z.number().int().min(0).max(999).optional(),
+  });
   r.add({
     method: 'put',
     path: '/leave/types/:id',
@@ -167,7 +174,7 @@ export function registerLeaveRoutes(r: ApiRegistry) {
     summary: 'Edit or deactivate a leave type (the code cannot change)',
     permission: 'leave.manage',
     params: idParam,
-    body: typeBody.omit({ code: true }).partial(),
+    body: typeUpdateBody,
     handler: async ({ params, body, user, ip }) => {
       const before = await prisma.leaveType.findUnique({ where: { id: params.id } });
       if (!before) throw notFound('Leave type');
@@ -259,17 +266,36 @@ export function registerLeaveRoutes(r: ApiRegistry) {
       params: idParam,
       body: z.object({ note: action === 'reject' ? z.string().trim().min(3, 'Give a reason.').max(500) : z.string().trim().max(500).optional() }),
       handler: async ({ params, body, user, ip }) => {
-        const req = await prisma.leaveRequest.findUnique({ where: { id: params.id } });
-        if (!req) throw notFound('Leave request');
-        if (req.requestedById === user.id) throw new AppError('FORBIDDEN', 'You cannot decide a leave request you entered yourself.');
-        const res = await prisma.leaveRequest.updateMany({
-          where: { id: params.id, status: 'REQUESTED' },
-          data: { status: action === 'approve' ? 'APPROVED' : 'REJECTED', decidedById: user.id, decidedByName: user.name, decidedAt: new Date(), decisionNote: body.note || null },
+        const updated = await prisma.$transaction(async (tx) => {
+          const req = await tx.leaveRequest.findUnique({ where: { id: params.id }, include: { leaveType: true } });
+          if (!req) throw notFound('Leave request');
+          await tx.$queryRaw`SELECT id FROM employees WHERE id = ${req.employeeId}::uuid FOR UPDATE`;
+          if (req.requestedById === user.id) throw new AppError('FORBIDDEN', 'You cannot decide a leave request you entered yourself.');
+          if (action === 'approve') {
+            const year = req.startDate.getUTCFullYear();
+            const custom = await tx.leaveEntitlement.findUnique({ where: { employeeId_leaveTypeId_year: { employeeId: req.employeeId, leaveTypeId: req.leaveTypeId, year } } });
+            const limit = custom ? custom.days : req.leaveType.annualDays;
+            if (limit !== null) {
+              const agg = await tx.leaveRequest.aggregate({
+                where: { employeeId: req.employeeId, leaveTypeId: req.leaveTypeId, status: 'APPROVED', id: { not: req.id }, startDate: { gte: monthStart(year, 1), lte: monthEnd(year, 12) } },
+                _sum: { days: true },
+              });
+              const approvedUsed = dec(agg._sum.days ?? 0);
+              if (approvedUsed.add(dec(req.days)).gt(limit)) {
+                throw new AppError('VALIDATION_ERROR', `Cannot approve: employee does not have enough ${req.leaveType.name} remaining for ${year}.`);
+              }
+            }
+          }
+          const res = await tx.leaveRequest.updateMany({
+            where: { id: params.id, status: 'REQUESTED' },
+            data: { status: action === 'approve' ? 'APPROVED' : 'REJECTED', decidedById: user.id, decidedByName: user.name, decidedAt: new Date(), decisionNote: body.note || null },
+          });
+          if (res.count !== 1) throw new AppError('CONFLICT', 'This request has already been decided or cancelled.');
+          await audit.tx(tx, { actorId: user.id, action: action === 'approve' ? 'leave.approved' : 'leave.rejected', entity: 'leave_request', entityId: params.id, before: { status: 'REQUESTED' }, after: { status: action === 'approve' ? 'APPROVED' : 'REJECTED' }, metadata: body.note ? { note: body.note } : undefined, ip });
+          return tx.leaveRequest.findUniqueOrThrow({ where: { id: params.id }, include });
         });
-        if (res.count !== 1) throw new AppError('CONFLICT', 'This request has already been decided or cancelled.');
-        await audit.write({ actorId: user.id, action: action === 'approve' ? 'leave.approved' : 'leave.rejected', entity: 'leave_request', entityId: params.id, before: { status: 'REQUESTED' }, after: { status: action === 'approve' ? 'APPROVED' : 'REJECTED' }, metadata: body.note ? { note: body.note } : undefined, ip });
         void notifyLeaveDecision(params.id);
-        return serializeLeave(await prisma.leaveRequest.findUniqueOrThrow({ where: { id: params.id }, include }));
+        return serializeLeave(updated);
       },
     });
   }
@@ -282,14 +308,26 @@ export function registerLeaveRoutes(r: ApiRegistry) {
     params: idParam,
     body: z.object({ note: z.string().trim().max(500).optional() }),
     handler: async ({ params, body, user, ip }) => {
-      const req = await prisma.leaveRequest.findUnique({ where: { id: params.id } });
-      if (!req) throw notFound('Leave request');
-      const allowed = req.status === 'REQUESTED' || (req.status === 'APPROVED' && user.permissions.has('leave.approve'));
-      if (!allowed) throw new AppError('INVALID_STATE', req.status === 'APPROVED' ? 'Only a leave approver can cancel approved leave.' : 'This request is already closed.');
-      const res = await prisma.leaveRequest.updateMany({ where: { id: params.id, status: req.status }, data: { status: 'CANCELLED', decisionNote: body.note || null, decidedById: user.id, decidedByName: user.name, decidedAt: new Date() } });
-      if (res.count !== 1) throw new AppError('CONFLICT', 'This request changed while you were working. Reload and try again.');
-      await audit.write({ actorId: user.id, action: 'leave.cancelled', entity: 'leave_request', entityId: params.id, before: { status: req.status }, after: { status: 'CANCELLED' }, ip });
-      return serializeLeave(await prisma.leaveRequest.findUniqueOrThrow({ where: { id: params.id }, include }));
+      const updated = await prisma.$transaction(async (tx) => {
+        const req = await tx.leaveRequest.findUnique({ where: { id: params.id } });
+        if (!req) throw notFound('Leave request');
+        const allowed = req.status === 'REQUESTED' || (req.status === 'APPROVED' && user.permissions.has('leave.approve'));
+        if (!allowed) throw new AppError('INVALID_STATE', req.status === 'APPROVED' ? 'Only a leave approver can cancel approved leave.' : 'This request is already closed.');
+        if (req.status === 'APPROVED') {
+          const finalisedRun = await tx.payrollRun.findFirst({
+            where: { year: req.startDate.getUTCFullYear(), month: req.startDate.getUTCMonth() + 1, status: 'FINALISED' },
+            select: { id: true },
+          });
+          if (finalisedRun) {
+            throw new AppError('INVALID_STATE', 'Cannot cancel approved leave after payroll for that month has been finalised. Reopen the payroll run first.');
+          }
+        }
+        const res = await tx.leaveRequest.updateMany({ where: { id: params.id, status: req.status }, data: { status: 'CANCELLED', decisionNote: body.note || null, decidedById: user.id, decidedByName: user.name, decidedAt: new Date() } });
+        if (res.count !== 1) throw new AppError('CONFLICT', 'This request changed while you were working. Reload and try again.');
+        await audit.tx(tx, { actorId: user.id, action: 'leave.cancelled', entity: 'leave_request', entityId: params.id, before: { status: req.status }, after: { status: 'CANCELLED' }, ip });
+        return tx.leaveRequest.findUniqueOrThrow({ where: { id: params.id }, include });
+      });
+      return serializeLeave(updated);
     },
   });
 }

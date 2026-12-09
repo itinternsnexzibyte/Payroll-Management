@@ -33,8 +33,10 @@ export interface RouteSpec<P extends z.ZodType | undefined, Q extends z.ZodType 
   description?: string;
   /** `false` = public endpoint. Otherwise an authenticated session is required. */
   auth?: boolean;
-  /** Permission code(s); the user needs at least one of them. Checked on the server for every request. */
+  /** Permission code(s); the user needs at least one of them (OR semantics). Checked on the server for every request. */
   permission?: string | string[];
+  /** Permission codes that the user must ALL hold (AND semantics). Checked on the server for every request. */
+  requireAllPermissions?: string[];
   /** Allows the route while the user still has to change a bootstrap password. */
   allowPendingPasswordChange?: boolean;
   params?: P;
@@ -78,6 +80,7 @@ export function clientIp(req: Request): string | null {
 export class ApiRegistry {
   readonly router: Router = express.Router();
   readonly docs: RouteDoc[] = [];
+  private readonly registered = new Set<string>();
 
   constructor(private readonly options: RegistryOptions) {}
 
@@ -86,6 +89,16 @@ export class ApiRegistry {
   ): void {
     const requiresAuth = spec.auth !== false;
     const permissions = spec.permission ? (Array.isArray(spec.permission) ? spec.permission : [spec.permission]) : undefined;
+    const allPermissions = spec.requireAllPermissions?.length ? spec.requireAllPermissions : undefined;
+    if (!requiresAuth && (permissions || allPermissions)) {
+      throw new Error(`Public route ${spec.method.toUpperCase()} ${spec.path} cannot declare permissions.`);
+    }
+    const routeKey = `${spec.method.toUpperCase()} ${spec.path}`;
+    if (this.registered.has(routeKey)) {
+      throw new Error(`Duplicate route registration: ${routeKey}`);
+    }
+    this.registered.add(routeKey);
+    const docPermissions = [...(permissions ?? []), ...(allPermissions ?? [])];
     this.docs.push({
       method: spec.method,
       path: spec.path,
@@ -93,7 +106,7 @@ export class ApiRegistry {
       summary: spec.summary,
       description: spec.description,
       auth: requiresAuth,
-      permission: permissions,
+      permission: docPermissions.length ? docPermissions : undefined,
       params: spec.params,
       query: spec.query,
       body: spec.body,
@@ -110,6 +123,9 @@ export class ApiRegistry {
           return next(new AppError('PASSWORD_CHANGE_REQUIRED', 'You must change your password before continuing.'));
         }
         if (permissions && !permissions.some((p) => user.permissions.has(p))) {
+          return next(new AppError('FORBIDDEN', 'You do not have permission to perform this action.'));
+        }
+        if (allPermissions && !allPermissions.every((p) => user.permissions.has(p))) {
           return next(new AppError('FORBIDDEN', 'You do not have permission to perform this action.'));
         }
         next();

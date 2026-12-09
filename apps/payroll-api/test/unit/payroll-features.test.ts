@@ -240,10 +240,13 @@ describe('payslip HTML rendering', () => {
 });
 
 describe('net pay in words', () => {
-  it('uses the Indian numbering system', () => {
+  it('uses the Indian numbering system and handles rounding carry & invalid inputs safely', () => {
     expect(amountInWords('110000.00')).toBe('One Lakh Ten Thousand Rupees only');
     expect(amountInWords('12345678.50')).toBe('One Crore Twenty Three Lakh Forty Five Thousand Six Hundred Seventy Eight Rupees and Fifty Paise only');
     expect(amountInWords('0.00')).toBe('Zero Rupees only');
+    expect(amountInWords('99.999')).toBe('One Hundred Rupees only');
+    expect(amountInWords('NaN')).toBe('Zero Rupees only');
+    expect(amountInWords('Infinity')).toBe('Zero Rupees only');
   });
 });
 

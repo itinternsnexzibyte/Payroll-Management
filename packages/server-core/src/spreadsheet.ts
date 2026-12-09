@@ -51,7 +51,16 @@ export async function parseSpreadsheet(file: UploadedFile): Promise<ParsedSheet>
     if (!ws) throw new AppError('VALIDATION_ERROR', 'The workbook has no worksheets.');
     const headerRow = ws.getRow(1);
     const colCount = ws.actualColumnCount;
-    for (let c = 1; c <= colCount; c++) headers.push(cellToText(headerRow.getCell(c).value).trim());
+    const seenHeaders = new Set<string>();
+    for (let c = 1; c <= colCount; c++) {
+      const h = cellToText(headerRow.getCell(c).value).trim();
+      if (h) {
+        const norm = h.toLowerCase();
+        if (seenHeaders.has(norm)) throw new AppError('VALIDATION_ERROR', `Duplicate column heading "${h}" in the uploaded spreadsheet.`);
+        seenHeaders.add(norm);
+      }
+      headers.push(h);
+    }
     ws.eachRow({ includeEmpty: false }, (row, rowNumber) => {
       if (rowNumber === 1) return;
       const rec: Record<string, string> = {};
@@ -65,8 +74,28 @@ export async function parseSpreadsheet(file: UploadedFile): Promise<ParsedSheet>
       if (any) rows.push(rec);
     });
   } else if (ext === 'csv') {
-    const text = file.buffer.toString('utf8').replace(/^﻿/, '');
-    const parsed = Papa.parse<Record<string, string>>(text, { header: true, skipEmptyLines: 'greedy', transformHeader: (h) => h.trim() });
+    const text = file.buffer.toString('utf8').replace(/^\uFEFF/, '');
+    const seenCsvHeaders = new Set<string>();
+    let dupCsvHeader: string | null = null;
+    const parsed = Papa.parse<Record<string, string>>(text, {
+      header: true,
+      skipEmptyLines: 'greedy',
+      transformHeader: (raw) => {
+        const h = raw.trim();
+        if (h) {
+          const norm = h.toLowerCase();
+          if (seenCsvHeaders.has(norm) && !dupCsvHeader) dupCsvHeader = h;
+          seenCsvHeaders.add(norm);
+        }
+        return h;
+      },
+    });
+    if (dupCsvHeader) throw new AppError('VALIDATION_ERROR', `Duplicate column heading "${dupCsvHeader}" in the uploaded CSV file.`);
+    const fatalCsvError = parsed.errors.find((e) => e.type === 'Quotes' || e.type === 'FieldMismatch');
+    if (fatalCsvError) {
+      const rowNum = typeof fatalCsvError.row === 'number' ? fatalCsvError.row + 2 : 1;
+      throw new AppError('VALIDATION_ERROR', `Malformed CSV at row ${rowNum}: ${fatalCsvError.message}`);
+    }
     headers = parsed.meta.fields ?? [];
     rows = parsed.data.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, String(v ?? '').trim()])));
   } else {

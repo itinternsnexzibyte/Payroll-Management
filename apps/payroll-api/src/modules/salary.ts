@@ -27,7 +27,26 @@ async function validateComponent(c: z.infer<typeof componentBase>, code: string)
   if (c.basis === 'PERCENTAGE') {
     if (!c.percentOfCode) fields.push({ path: 'percentOfCode', message: 'Choose the base component.' });
     else if (c.percentOfCode === code) fields.push({ path: 'percentOfCode', message: 'A component cannot be a percentage of itself.' });
-    else if (!(await prisma.salaryComponent.findUnique({ where: { code: c.percentOfCode } }))) fields.push({ path: 'percentOfCode', message: 'Unknown component code.' });
+    else {
+      const all = await prisma.salaryComponent.findMany({ select: { code: true, basis: true, percentOfCode: true } });
+      const byCode = new Map(all.map((x) => [x.code, x]));
+      if (!byCode.has(c.percentOfCode)) {
+        fields.push({ path: 'percentOfCode', message: 'Unknown component code.' });
+      } else {
+        // Detect multi-hop circular percentage chains (e.g. A -> B -> A)
+        const visited = new Set<string>([code]);
+        let cursor: string | null = c.percentOfCode;
+        while (cursor) {
+          if (visited.has(cursor)) {
+            fields.push({ path: 'percentOfCode', message: 'Circular percentage dependency detected.' });
+            break;
+          }
+          visited.add(cursor);
+          const next = byCode.get(cursor);
+          cursor = next?.basis === 'PERCENTAGE' ? next.percentOfCode : null;
+        }
+      }
+    }
   }
   if (c.basis === 'INPUT') {
     if (!c.inputKey) fields.push({ path: 'inputKey', message: 'Choose the monthly input that supplies the amount.' });
@@ -37,7 +56,12 @@ async function validateComponent(c: z.infer<typeof componentBase>, code: string)
       else if (def.dataType !== 'NUMBER') fields.push({ path: 'inputKey', message: 'The monthly input must be numeric.' });
     }
   }
-  if (c.basis === 'FORMULA' && !c.formulaRef) fields.push({ path: 'formulaRef', message: 'Enter the formula reference.' });
+  if (c.basis === 'FORMULA') {
+    if (!c.formulaRef) fields.push({ path: 'formulaRef', message: 'Enter the formula reference.' });
+    else if (!isStatutory(c.formulaRef) && !FORMULA_REGISTRY[c.formulaRef]) {
+      fields.push({ path: 'formulaRef', message: `Unknown formula reference "${c.formulaRef}".` });
+    }
+  }
   if (fields.length) throw new AppError('VALIDATION_ERROR', 'Please correct the component configuration.', { fields });
 }
 

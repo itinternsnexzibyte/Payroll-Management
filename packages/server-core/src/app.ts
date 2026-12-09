@@ -146,10 +146,12 @@ export function createBaseApp(opts: BaseAppOptions): Express {
       handler: (_req, _res, next) => next(new AppError('RATE_LIMITED', 'Too many sign-up attempts. Please wait and try again.')),
     }),
   );
+  const parsedRateLimit = Number(process.env.API_RATE_LIMIT_PER_MINUTE ?? 600);
+  const apiRateLimit = Number.isFinite(parsedRateLimit) && parsedRateLimit >= 1 ? Math.floor(parsedRateLimit) : 600;
   app.use(
     rateLimit({
       windowMs: 60_000,
-      limit: Number(process.env.API_RATE_LIMIT_PER_MINUTE ?? 600),
+      limit: apiRateLimit,
       standardHeaders: 'draft-7',
       legacyHeaders: false,
       handler: (_req, _res, next) => next(new AppError('RATE_LIMITED', 'Too many requests. Please slow down.')),

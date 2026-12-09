@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import {
   AppError,
@@ -188,7 +189,7 @@ export function registerOutputRoutes(r: ApiRegistry) {
     path: '/payroll-runs/:id/employees/:employeeId/payslip',
     tag: 'Payslips',
     summary: 'Payslip PDF for one employee. Finalised runs: generated once, stored and re-served. Otherwise: watermarked preview.',
-    permission: 'payslips.generate',
+    requireAllPermissions: ['payslips.generate', 'payroll.view_amounts'],
     produces: 'pdf',
     params: z.object({ id: z.string().uuid(), employeeId: z.string().uuid() }),
     query: z.object({ disposition: z.enum(['inline', 'attachment']).default('attachment') }),
@@ -202,11 +203,35 @@ export function registerOutputRoutes(r: ApiRegistry) {
       if (run.status === 'FINALISED') {
         const existing = await prisma.payslip.findFirst({ where: { payrollRunId: run.id, employeeId: params.employeeId, supersededAt: null }, orderBy: { generatedAt: 'desc' } });
         let pdf = existing ? await storage.read(existing.fileKey) : null;
+        if (pdf && existing && createHash('sha256').update(pdf).digest('hex') !== existing.sha256) {
+          pdf = null;
+        }
         if (!pdf) {
           pdf = await renderPdf(renderPayslipHtml(await payslipData(run.id, [params.employeeId])), { footerText: `Payslip ${periodLabel(run.year, run.month)} · ${member.employeeCode}` });
           const saved = await storage.save(pdf, 'pdf', 'payslips');
-          await prisma.payslip.create({ data: { payrollRunId: run.id, employeeId: params.employeeId, fileKey: saved.key, sha256: saved.sha256, sizeBytes: saved.size, generatedById: user.id } });
-          await audit.write({ actorId: user.id, action: 'payslip.generated', entity: 'payroll_run', entityId: run.id, metadata: { employeeCode: member.employeeCode }, ip });
+          try {
+            await prisma.$transaction(async (tx) => {
+              await tx.$queryRaw`SELECT id FROM payroll_runs WHERE id = ${run.id}::uuid FOR UPDATE`;
+              const fresh = await tx.payrollRun.findUniqueOrThrow({ where: { id: run.id }, select: { status: true } });
+              if (fresh.status !== 'FINALISED') throw new AppError('INVALID_STATE', 'Payroll run is no longer finalised.');
+              if (existing) {
+                await tx.payslip.update({ where: { id: existing.id }, data: { fileKey: saved.key, sha256: saved.sha256, sizeBytes: saved.size, generatedById: user.id, generatedAt: new Date() } });
+              } else {
+                await tx.payslip.create({ data: { payrollRunId: run.id, employeeId: params.employeeId, fileKey: saved.key, sha256: saved.sha256, sizeBytes: saved.size, generatedById: user.id } });
+              }
+              await audit.tx(tx, { actorId: user.id, action: 'payslip.generated', entity: 'payroll_run', entityId: run.id, metadata: { employeeCode: member.employeeCode }, ip });
+            });
+          } catch (err) {
+            await storage.delete(saved.key);
+            if ((err as { code?: string })?.code === 'P2002') {
+              const concurrent = await prisma.payslip.findFirst({ where: { payrollRunId: run.id, employeeId: params.employeeId, supersededAt: null } });
+              const concurrentPdf = concurrent ? await storage.read(concurrent.fileKey) : null;
+              if (concurrentPdf) pdf = concurrentPdf;
+              else throw err;
+            } else {
+              throw err;
+            }
+          }
         }
         await audit.write({ actorId: user.id, action: 'payslip.downloaded', entity: 'payroll_run', entityId: run.id, metadata: { employeeCode: member.employeeCode }, ip });
         return sendPdf(res, pdf, filename, query.disposition === 'inline');
@@ -221,25 +246,49 @@ export function registerOutputRoutes(r: ApiRegistry) {
     path: '/payroll-runs/:id/payslips/generate',
     tag: 'Payslips',
     summary: 'Generate and store payslips for all employees of a finalised run',
-    permission: 'payslips.generate',
+    requireAllPermissions: ['payslips.generate', 'payroll.view_amounts'],
     params: idParam,
     handler: async ({ params, user, ip }) => {
       const run = await prisma.payrollRun.findUnique({ where: { id: params.id } });
       if (!run) throw notFound('Payroll run');
       if (run.status !== 'FINALISED') throw new AppError('INVALID_STATE', 'Payslips can be generated only after the payroll is finalised. Use preview for draft results.');
       const members = await prisma.payrollRunEmployee.findMany({ where: { payrollRunId: run.id }, orderBy: { employeeCode: 'asc' } });
-      const existing = new Set((await prisma.payslip.findMany({ where: { payrollRunId: run.id, supersededAt: null } })).map((p) => p.employeeId));
+      const existingRows = await prisma.payslip.findMany({ where: { payrollRunId: run.id, supersededAt: null } });
+      const existingByEmp = new Map(existingRows.map((p) => [p.employeeId, p]));
       let generated = 0;
+      let alreadyPresent = 0;
       for (const m of members) {
-        if (existing.has(m.employeeId)) continue;
+        const existingRow = existingByEmp.get(m.employeeId);
+        if (existingRow && (await storage.exists(existingRow.fileKey))) {
+          alreadyPresent++;
+          continue;
+        }
         const pdf = await renderPdf(renderPayslipHtml(await payslipData(run.id, [m.employeeId])), { footerText: `Payslip ${periodLabel(run.year, run.month)} · ${m.employeeCode}` });
         const saved = await storage.save(pdf, 'pdf', 'payslips');
-        await prisma.payslip.create({ data: { payrollRunId: run.id, employeeId: m.employeeId, fileKey: saved.key, sha256: saved.sha256, sizeBytes: saved.size, generatedById: user.id } });
-        generated++;
+        try {
+          await prisma.$transaction(async (tx) => {
+            await tx.$queryRaw`SELECT id FROM payroll_runs WHERE id = ${run.id}::uuid FOR UPDATE`;
+            const fresh = await tx.payrollRun.findUniqueOrThrow({ where: { id: run.id }, select: { status: true } });
+            if (fresh.status !== 'FINALISED') throw new AppError('INVALID_STATE', 'Payroll run is no longer finalised.');
+            if (existingRow) {
+              await tx.payslip.update({ where: { id: existingRow.id }, data: { fileKey: saved.key, sha256: saved.sha256, sizeBytes: saved.size, generatedById: user.id, generatedAt: new Date() } });
+            } else {
+              await tx.payslip.create({ data: { payrollRunId: run.id, employeeId: m.employeeId, fileKey: saved.key, sha256: saved.sha256, sizeBytes: saved.size, generatedById: user.id } });
+            }
+          });
+          generated++;
+        } catch (err) {
+          await storage.delete(saved.key);
+          if ((err as { code?: string })?.code === 'P2002') {
+            alreadyPresent++;
+            continue;
+          }
+          throw err;
+        }
       }
-      await audit.write({ actorId: user.id, action: 'payslip.bulk_generated', entity: 'payroll_run', entityId: run.id, metadata: { generated, alreadyPresent: existing.size }, ip });
+      await audit.write({ actorId: user.id, action: 'payslip.bulk_generated', entity: 'payroll_run', entityId: run.id, metadata: { generated, alreadyPresent }, ip });
       if (generated > 0) void notifyRun(run.id, 'PAYSLIPS');
-      return { generated, alreadyPresent: existing.size, total: members.length };
+      return { generated, alreadyPresent, total: members.length };
     },
   });
 
@@ -248,7 +297,7 @@ export function registerOutputRoutes(r: ApiRegistry) {
     path: '/payroll-runs/:id/payslips/bulk',
     tag: 'Payslips',
     summary: 'All payslips of a run in one print-ready PDF (one employee per page)',
-    permission: 'payslips.generate',
+    requireAllPermissions: ['payslips.generate', 'payroll.view_amounts'],
     produces: 'pdf',
     params: idParam,
     handler: async ({ params, res, user, ip }) => {
@@ -871,7 +920,13 @@ export function registerOutputRoutes(r: ApiRegistry) {
             }
             return Object.fromEntries([...grouped.entries()].map(([k, v]) => [k, money(v)]));
           })(),
-          deductionsMap: Object.fromEntries(empLines.filter((l) => l.componentType === 'DEDUCTION').map((l) => [l.componentCode, money(amountOf(l))])),
+          deductionsMap: (() => {
+            const grouped = new Map<string, Dec>();
+            for (const l of empLines.filter((x) => x.componentType === 'DEDUCTION')) {
+              grouped.set(l.componentCode, (grouped.get(l.componentCode) ?? new Dec(0)).add(amountOf(l)));
+            }
+            return Object.fromEntries([...grouped.entries()].map(([k, v]) => [k, money(v)]));
+          })(),
           ...figures(empLines),
         };
       });

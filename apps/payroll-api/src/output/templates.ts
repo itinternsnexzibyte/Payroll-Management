@@ -207,10 +207,14 @@ function indianWords(n: number): string {
 
 /** "110000.00" → "One Lakh Ten Thousand Rupees only"; paise are added when present. */
 export function amountInWords(amount: string): string {
-  const negative = amount.trim().startsWith('-');
-  const [rupeesRaw, paiseRaw = '0'] = amount.trim().replace(/^-/, '').split('.');
-  const paise = Math.round(Number(`0.${paiseRaw}`) * 100);
-  return `${negative ? 'Minus ' : ''}${indianWords(Number(rupeesRaw))} Rupees${paise ? ` and ${twoDigits(paise)} Paise` : ''} only`;
+  const trimmed = String(amount ?? '').trim();
+  const parsed = Number(trimmed);
+  if (!trimmed || !Number.isFinite(parsed)) return 'Zero Rupees only';
+  const negative = parsed < 0;
+  const totalPaise = Math.round(Math.abs(parsed) * 100);
+  const rupees = Math.floor(totalPaise / 100);
+  const paise = totalPaise % 100;
+  return `${negative && totalPaise > 0 ? 'Minus ' : ''}${indianWords(rupees)} Rupees${paise ? ` and ${twoDigits(paise)} Paise` : ''} only`;
 }
 
 export const renderPayslipHtml = (data: PayslipData) => payslipTemplate(data);

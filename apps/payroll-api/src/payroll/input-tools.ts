@@ -74,7 +74,7 @@ export function registerInputToolRoutes(r: ApiRegistry) {
     path: '/payroll-runs/:id/inputs/template',
     tag: 'Payroll Runs',
     summary: 'Download an XLSX template of this run’s employees and input columns (with current values)',
-    permission: 'payroll.input',
+    requireAllPermissions: ['payroll.input', 'payroll.view_amounts'],
     produces: 'xlsx',
     params: idParam,
     handler: async ({ params, res }) => {
@@ -160,8 +160,8 @@ export function registerInputToolRoutes(r: ApiRegistry) {
     method: 'post',
     path: '/payroll-runs/:id/inputs/fill',
     tag: 'Payroll Runs',
-    summary: 'Fill the mapped input columns from approved leave, active advances and approved bonuses (overwrites those columns only)',
-    permission: 'payroll.input',
+    summary: 'Fill the mapped input columns from approved leave, active advances and approved health insurance (overwrites those columns only)',
+    requireAllPermissions: ['payroll.input', 'payroll.view_amounts'],
     params: idParam,
     handler: ({ params, user, ip }) => fillFromModules(params.id, user, ip),
   });

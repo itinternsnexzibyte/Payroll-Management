@@ -52,35 +52,39 @@ export function prepareDatabase(logger: Logger): Promise<void> {
 }
 
 const CLEANUP_LOCK_ID = 742_901_331;
+let cleanupRunning = false;
 
-/** Prunes stale expired/revoked sessions and consumed/expired signup verifications under a DB advisory lock. */
+/** Prunes stale expired/revoked sessions and consumed/expired signup verifications under a transaction-scoped DB advisory lock. */
 export async function cleanupExpiredAuthRecords(logger: Pick<Logger, 'info' | 'error'>): Promise<void> {
+  if (cleanupRunning) return;
+  cleanupRunning = true;
   try {
-    const [{ locked }] = await prisma.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_lock(${CLEANUP_LOCK_ID}) AS locked`;
-    if (!locked) return;
-    try {
+    const counts = await prisma.$transaction(async (tx) => {
+      const [{ locked }] = await tx.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_xact_lock(${CLEANUP_LOCK_ID}) AS locked`;
+      if (!locked) return null;
       const now = new Date();
       const sessionCutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
       const verificationCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
       const [sessions, verifications] = await Promise.all([
-        prisma.session.deleteMany({
+        tx.session.deleteMany({
           where: {
             OR: [{ expiresAt: { lt: sessionCutoff } }, { revokedAt: { lt: sessionCutoff } }],
           },
         }),
-        prisma.emailVerification.deleteMany({
+        tx.emailVerification.deleteMany({
           where: {
             OR: [{ expiresAt: { lt: verificationCutoff } }, { consumedAt: { lt: verificationCutoff } }],
           },
         }),
       ]);
-      if (sessions.count || verifications.count) {
-        logger.info({ sessions: sessions.count, verifications: verifications.count }, 'Pruned expired auth records');
-      }
-    } finally {
-      await prisma.$queryRaw`SELECT pg_advisory_unlock(${CLEANUP_LOCK_ID})`;
+      return { sessions: sessions.count, verifications: verifications.count };
+    });
+    if (counts && (counts.sessions || counts.verifications)) {
+      logger.info(counts, 'Pruned expired auth records');
     }
   } catch (err) {
     logger.error({ err: err instanceof Error ? err.message : String(err) }, 'Expired auth cleanup failed');
+  } finally {
+    cleanupRunning = false;
   }
 }

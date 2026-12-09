@@ -55,6 +55,8 @@ export interface AuthStore {
   findUserByEmail(email: string): Promise<AuthUserRecord | null>;
   findUserById(id: string): Promise<AuthUserRecord | null>;
   setLoginFailure(userId: string, failedLoginCount: number, lockedUntil: Date | null): Promise<void>;
+  /** Optional atomic increment + lockout under a row lock so concurrent failed logins cannot bypass lockout. */
+  recordLoginFailureAtomically?(userId: string, maxFailedAttempts: number, lockoutMinutes: number, now: Date): Promise<{ failedAttempts: number; lockedUntil: Date | null }>;
   recordLoginSuccess(userId: string): Promise<void>;
   createSession(data: { userId: string; tokenHash: string; expiresAt: Date; ip: string | null; userAgent: string | null }): Promise<{ id: string }>;
   findSessionByTokenHash(tokenHash: string): Promise<SessionRecord | null>;
@@ -62,6 +64,8 @@ export interface AuthStore {
   revokeSession(id: string): Promise<void>;
   revokeUserSessions(userId: string, exceptSessionId?: string): Promise<void>;
   updatePassword(userId: string, passwordHash: string): Promise<void>;
+  /** Optional atomic password change + revocation of other sessions in a single transaction. */
+  updatePasswordAndRevokeOtherSessions?(userId: string, passwordHash: string, keepSessionId: string): Promise<void>;
 }
 
 export interface AuthConfig {
@@ -135,9 +139,17 @@ export class AuthService {
     }
     const valid = await verifyPassword(password, user.passwordHash);
     if (!valid) {
-      const failed = user.failedLoginCount + 1;
-      const lock = failed >= this.config.maxFailedAttempts ? new Date(now.getTime() + this.config.lockoutMinutes * 60_000) : null;
-      await this.store.setLoginFailure(user.id, lock ? 0 : failed, lock);
+      let failed: number;
+      let lock: Date | null;
+      if (this.store.recordLoginFailureAtomically) {
+        const res = await this.store.recordLoginFailureAtomically(user.id, this.config.maxFailedAttempts, this.config.lockoutMinutes, now);
+        failed = res.failedAttempts;
+        lock = res.lockedUntil;
+      } else {
+        failed = user.failedLoginCount + 1;
+        lock = failed >= this.config.maxFailedAttempts ? new Date(now.getTime() + this.config.lockoutMinutes * 60_000) : null;
+        await this.store.setLoginFailure(user.id, lock ? 0 : failed, lock);
+      }
       await this.audit.write({ actorId: user.id, action: lock ? 'auth.account_locked' : 'auth.login_failed', entity: 'user', entityId: user.id, ip, metadata: { failedAttempts: failed } });
       throw new AppError('INVALID_CREDENTIALS', 'The email or password is incorrect.');
     }
@@ -187,8 +199,13 @@ export class AuthService {
     if (currentPassword === newPassword) {
       throw new AppError('VALIDATION_ERROR', 'Choose a password different from the current one.', { fields: [{ path: 'newPassword', message: 'Must differ from the current password.' }] });
     }
-    await this.store.updatePassword(user.id, await hashPassword(newPassword));
-    await this.store.revokeUserSessions(user.id, authUser.sessionId);
+    const hash = await hashPassword(newPassword);
+    if (this.store.updatePasswordAndRevokeOtherSessions) {
+      await this.store.updatePasswordAndRevokeOtherSessions(user.id, hash, authUser.sessionId);
+    } else {
+      await this.store.updatePassword(user.id, hash);
+      await this.store.revokeUserSessions(user.id, authUser.sessionId);
+    }
     await this.audit.write({ actorId: user.id, action: 'auth.password_changed', entity: 'user', entityId: user.id, ip: req.ip ?? null });
   }
 

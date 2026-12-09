@@ -19,12 +19,13 @@ const userSelect = {
   employee: { select: { id: true, employeeCode: true, fullName: true } },
 } satisfies Prisma.UserSelect;
 
-async function assertNotRemovingLastAdmin(userId: string, nextRoleId: string | undefined, nextStatus: string | undefined) {
-  const user = await prisma.user.findUnique({ where: { id: userId }, include: { role: true } });
+async function assertNotRemovingLastAdmin(tx: Prisma.TransactionClient, userId: string, nextRoleId: string | undefined, nextStatus: string | undefined) {
+  await tx.$queryRaw`SELECT u.id FROM users u JOIN roles r ON r.id = u."roleId" WHERE r.code = 'ADMIN' AND u.status = 'ACTIVE' FOR UPDATE`;
+  const user = await tx.user.findUnique({ where: { id: userId }, include: { role: true } });
   if (!user || user.role.code !== 'ADMIN' || user.status !== 'ACTIVE') return;
   const leavingAdmin = (nextRoleId && nextRoleId !== user.roleId) || nextStatus === 'DISABLED';
   if (!leavingAdmin) return;
-  const otherAdmins = await prisma.user.count({ where: { role: { code: 'ADMIN' }, status: 'ACTIVE', id: { not: userId } } });
+  const otherAdmins = await tx.user.count({ where: { role: { code: 'ADMIN' }, status: 'ACTIVE', id: { not: userId } } });
   if (otherAdmins === 0) throw new AppError('INVALID_STATE', 'At least one active Administrator must remain.');
 }
 
@@ -87,29 +88,34 @@ export function registerUserRoutes(r: ApiRegistry) {
     params: idParam,
     body: z.object({ name: z.string().trim().min(2).max(120).optional(), roleId: z.string().uuid().optional(), status: z.enum(['ACTIVE', 'DISABLED']).optional(), employeeId: z.string().uuid().nullable().optional() }),
     handler: async ({ params, body, user, ip }) => {
-      const existing = await prisma.user.findUnique({ where: { id: params.id }, include: { role: true } });
-      if (!existing) throw notFound('User');
-      if (params.id === user.id && (body.status === 'DISABLED' || (body.roleId && body.roleId !== existing.roleId))) {
-        throw new AppError('INVALID_STATE', 'You cannot disable your own account or change your own role.');
-      }
-      if (body.roleId) {
-        const role = await prisma.role.findUnique({ where: { id: body.roleId } });
-        if (!role) throw notFound('Role');
-        if (role.code === 'VIEWER' && !config.VIEWER_ROLE_ENABLED) throw new AppError('INVALID_STATE', 'The Viewer role is not enabled.');
-      }
-      await assertNotRemovingLastAdmin(params.id, body.roleId, body.status);
-      if (body.employeeId) {
-        if (!(await prisma.employee.findUnique({ where: { id: body.employeeId } }))) throw notFound('Employee');
-        const taken = await prisma.user.findFirst({ where: { employeeId: body.employeeId, id: { not: params.id } } });
-        if (taken) throw new AppError('CONFLICT', `This employee is already linked to ${taken.email}.`, { fields: [{ path: 'employeeId', message: 'Already linked to another account.' }] });
-      }
-      const updated = await prisma.user.update({ where: { id: params.id }, data: { ...body, updatedById: user.id }, select: userSelect });
-      if (body.status === 'DISABLED' || (body.roleId && body.roleId !== existing.roleId)) {
-        await prisma.session.updateMany({ where: { userId: params.id, revokedAt: null }, data: { revokedAt: new Date() } });
-      }
-      const changes = diff({ name: existing.name, roleId: existing.roleId, status: existing.status }, { name: updated.name, roleId: updated.role.id, status: updated.status });
-      await audit.write({ actorId: user.id, action: 'user.updated', entity: 'user', entityId: params.id, ...changes, ip });
-      return updated;
+      return prisma.$transaction(async (tx) => {
+        const existing = await tx.user.findUnique({ where: { id: params.id }, include: { role: true } });
+        if (!existing) throw notFound('User');
+        if (existing.status === 'PENDING' && body.status === 'ACTIVE') {
+          throw new AppError('INVALID_STATE', 'Pending account requests must be approved through the approval action.');
+        }
+        if (params.id === user.id && (body.status === 'DISABLED' || (body.roleId && body.roleId !== existing.roleId))) {
+          throw new AppError('INVALID_STATE', 'You cannot disable your own account or change your own role.');
+        }
+        if (body.roleId) {
+          const role = await tx.role.findUnique({ where: { id: body.roleId } });
+          if (!role) throw notFound('Role');
+          if (role.code === 'VIEWER' && !config.VIEWER_ROLE_ENABLED) throw new AppError('INVALID_STATE', 'The Viewer role is not enabled.');
+        }
+        await assertNotRemovingLastAdmin(tx, params.id, body.roleId, body.status);
+        if (body.employeeId) {
+          if (!(await tx.employee.findUnique({ where: { id: body.employeeId } }))) throw notFound('Employee');
+          const taken = await tx.user.findFirst({ where: { employeeId: body.employeeId, id: { not: params.id } } });
+          if (taken) throw new AppError('CONFLICT', `This employee is already linked to ${taken.email}.`, { fields: [{ path: 'employeeId', message: 'Already linked to another account.' }] });
+        }
+        const updated = await tx.user.update({ where: { id: params.id }, data: { ...body, updatedById: user.id }, select: userSelect });
+        if (body.status === 'DISABLED' || (body.roleId && body.roleId !== existing.roleId)) {
+          await tx.session.updateMany({ where: { userId: params.id, revokedAt: null }, data: { revokedAt: new Date() } });
+        }
+        const changes = diff({ name: existing.name, roleId: existing.roleId, status: existing.status }, { name: updated.name, roleId: updated.role.id, status: updated.status });
+        await audit.tx(tx, { actorId: user.id, action: 'user.updated', entity: 'user', entityId: params.id, ...changes, ip });
+        return updated;
+      });
     },
   });
 
@@ -124,12 +130,15 @@ export function registerUserRoutes(r: ApiRegistry) {
     handler: async ({ params, body, user, ip }) => {
       const target = await prisma.user.findUnique({ where: { id: params.id } });
       if (!target) throw notFound('User');
-      await prisma.user.update({
-        where: { id: params.id },
-        data: { passwordHash: await hashPassword(body.temporaryPassword), mustChangePassword: true, failedLoginCount: 0, lockedUntil: null, updatedById: user.id },
+      const passwordHash = await hashPassword(body.temporaryPassword);
+      await prisma.$transaction(async (tx) => {
+        await tx.user.update({
+          where: { id: params.id },
+          data: { passwordHash, mustChangePassword: true, failedLoginCount: 0, lockedUntil: null, updatedById: user.id },
+        });
+        await tx.session.updateMany({ where: { userId: params.id, revokedAt: null }, data: { revokedAt: new Date() } });
+        await audit.tx(tx, { actorId: user.id, action: 'user.password_reset', entity: 'user', entityId: params.id, ip });
       });
-      await prisma.session.updateMany({ where: { userId: params.id, revokedAt: null }, data: { revokedAt: new Date() } });
-      await audit.write({ actorId: user.id, action: 'user.password_reset', entity: 'user', entityId: params.id, ip });
       return undefined;
     },
   });
