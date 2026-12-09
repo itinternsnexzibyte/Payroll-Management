@@ -56,14 +56,14 @@ export function registerAutoPayrollRoutes(r: ApiRegistry) {
       }
 
       if (!Object.values(settings.inputMappings).some(Boolean)) {
-        steps.push({ step: 'Fill leave, advances and bonuses', status: 'SKIPPED', detail: 'No input columns are mapped (Payroll settings → Input mappings).' });
+        steps.push({ step: 'Fill leave, advances and health insurance', status: 'SKIPPED', detail: 'No input columns are mapped (Payroll settings → Input mappings).' });
       } else {
         try {
           const res = await fillFromModules(run.id, user, ip);
           const parts = Object.entries(res.summary).map(([k, v]) => `${k.replace(/([A-Z])/g, ' $1').toLowerCase()}: ${v.employees} employee(s)`);
-          steps.push({ step: 'Fill leave, advances and bonuses', status: res.errors.length ? 'FAILED' : 'DONE', detail: parts.join('; ') || 'Nothing to fill.' });
+          steps.push({ step: 'Fill leave, advances and health insurance', status: res.errors.length ? 'FAILED' : 'DONE', detail: parts.join('; ') || 'Nothing to fill.' });
         } catch (e) {
-          steps.push({ step: 'Fill leave, advances and bonuses', status: 'FAILED', detail: e instanceof AppError ? e.message : 'Inputs could not be filled.' });
+          steps.push({ step: 'Fill leave, advances and health insurance', status: 'FAILED', detail: e instanceof AppError ? e.message : 'Inputs could not be filled.' });
         }
       }
 

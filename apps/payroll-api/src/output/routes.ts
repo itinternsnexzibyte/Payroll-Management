@@ -21,9 +21,12 @@ import { DEFAULT_LOGO_DATA_URL } from './brand-logo';
 import { amountInWords, renderPayslipHtml, type PayslipData, type ReportColumn, type ReportData } from './templates';
 import {
   renderCompactPayslipsHtml,
+  renderEmployeeStatementHtml,
   renderPaySheetRegisterHtml,
   type CompactPayslipItem,
   type CompactPayslipsData,
+  type EmployeeStatementData,
+  type EmployeeStatementRow,
   type PaySheetRegisterData,
   type PaySheetRegisterRow,
 } from './statutory-templates';
@@ -1053,33 +1056,268 @@ export function registerOutputRoutes(r: ApiRegistry) {
     query: z.object({ employeeId: z.string().uuid(), year: z.coerce.number().int().min(2000).max(2100).optional(), format: formatQ }),
     handler: async ({ query, res, user, ip }) => {
       if (!canSeeAmounts(user)) throw new AppError('FORBIDDEN', 'You do not have permission to view payroll amounts.');
-      const emp = await prisma.employee.findUnique({ where: { id: query.employeeId } });
+      const [emp, settings] = await Promise.all([
+        prisma.employee.findUnique({
+          where: { id: query.employeeId },
+          include: { department: true, designation: true, bankAccount: true },
+        }),
+        getSettings(),
+      ]);
       if (!emp) throw notFound('Employee');
+
       const rowsDb = await prisma.payrollRunEmployee.findMany({
         where: { employeeId: emp.id, payrollRun: { status: { not: 'DRAFT' }, ...(query.year ? { year: query.year } : {}) } },
         include: { payrollRun: true },
         orderBy: [{ payrollRun: { year: 'asc' } }, { payrollRun: { month: 'asc' } }],
       });
-      let g = new Dec(0), d = new Dec(0), n = new Dec(0);
-      const rows = rowsDb.map((m) => {
-        g = g.add(dec(m.gross)); d = d.add(dec(m.deductions)); n = n.add(dec(m.net));
-        return { period: periodLabel(m.payrollRun.year, m.payrollRun.month), status: m.payrollRun.status.replace('_', ' '), gross: m.gross?.toString() ?? '', deductions: m.deductions?.toString() ?? '', net: m.net?.toString() ?? '' };
+
+      const runIds = rowsDb.map((m) => m.payrollRunId);
+      const lines = runIds.length
+        ? await prisma.payrollLine.findMany({
+            where: { employeeId: emp.id, payrollRunId: { in: runIds } },
+            orderBy: [{ sortOrder: 'asc' }, { componentCode: 'asc' }],
+          })
+        : [];
+
+      const brand = settings.branding;
+      const companyName = brand.companyName || config.PAYSLIP_COMPANY_NAME;
+      const companyAddress = brand.address ?? 'PLOT NO: 29, IInd FLOOR, PHASE II, PAIGHA COLONY,\nS.P ROAD, SECUNDERABAD. 500003 TELANGANA.';
+      const employerPfNumber = brand.employerPfNumber || 'AP/HYD/1358124';
+      const employerEsiCode = brand.employerEsiCode || '52-00-052639-000-1099';
+      const advanceKey = settings.inputMappings.advanceRecovery;
+
+      const isBasic = (code: string, name: string) => /^BASIC$/i.test(code) || /\bbasic\b/i.test(name);
+      const isDa = (code: string, name: string) => /^DA$/i.test(code) || /dearness/i.test(name);
+      const isHra = (code: string, name: string) => /^HRA$/i.test(code) || /house\s*rent/i.test(name);
+      const isSpecial = (code: string, name: string) => /^SPECIAL/i.test(code) || /special/i.test(name);
+      const isConv = (code: string, name: string) => /^CONV/i.test(code) || /conveyance/i.test(name);
+
+      let totBasic = new Dec(0);
+      let totSpecial = new Dec(0);
+      let totConv = new Dec(0);
+      let totOtherEarn = new Dec(0);
+      let totGross = new Dec(0);
+      let totEpf = new Dec(0);
+      let totEsi = new Dec(0);
+      let totPt = new Dec(0);
+      let totAdv = new Dec(0);
+      let totLopAndOther = new Dec(0);
+      let totDed = new Dec(0);
+      let totEpfWages = new Dec(0);
+      let totEsiWages = new Dec(0);
+      let totEmployerPf = new Dec(0);
+      let totEmployerEsi = new Dec(0);
+      let totNet = new Dec(0);
+
+      const stmtRows: EmployeeStatementRow[] = rowsDb.map((m, idx) => {
+        const monthLines = lines.filter((l) => l.payrollRunId === m.payrollRunId);
+        const earnLines = monthLines.filter((l) => l.componentType === 'EARNING');
+        const dedLines = monthLines.filter((l) => l.componentType === 'DEDUCTION');
+        const summary = (m.calcSummary ?? {}) as Partial<CalcSummary>;
+        const daysInMonth = new Date(Date.UTC(m.payrollRun.year, m.payrollRun.month, 0)).getUTCDate();
+        const employedDays = summary.employedDays ?? employedDaysInMonth(emp, m.payrollRun.year, m.payrollRun.month);
+        const lopDays = summary.lopDays ?? '0';
+        const payableDays = summary.payableDays ?? String(employedDays);
+
+        let basic = new Dec(0);
+        let special = new Dec(0);
+        let conveyance = new Dec(0);
+        let otherEarning = new Dec(0);
+        for (const l of earnLines) {
+          const amt = new Dec(l.amount.toString());
+          if (isBasic(l.componentCode, l.componentName)) basic = basic.add(amt);
+          else if (isSpecial(l.componentCode, l.componentName) || isDa(l.componentCode, l.componentName) || isHra(l.componentCode, l.componentName)) special = special.add(amt);
+          else if (isConv(l.componentCode, l.componentName)) conveyance = conveyance.add(amt);
+          else otherEarning = otherEarning.add(amt);
+        }
+
+        let epf = new Dec(0);
+        let esi = new Dec(0);
+        let pt = new Dec(0);
+        let advance = new Dec(0);
+        let lopAndOtherDed = new Dec(0);
+        let epfWages = new Dec(0);
+        let esiWages = new Dec(0);
+        let empEmployerPf = new Dec(0);
+        let empEmployerEsi = new Dec(0);
+
+        for (const l of dedLines) {
+          const det = (l.calcDetail ?? {}) as Record<string, unknown>;
+          const amt = new Dec(l.amount.toString());
+          if (det.formulaRef === 'STATUTORY_PF' || /^(E?PF)(_|$)/i.test(l.componentCode)) {
+            epf = epf.add(amt);
+            if (typeof det.pfWages === 'string') epfWages = new Dec(det.pfWages);
+            if (typeof det.employerContribution === 'string') empEmployerPf = empEmployerPf.add(new Dec(det.employerContribution));
+          } else if (det.formulaRef === 'STATUTORY_ESI' || /^ESI(C)?(_|$)/i.test(l.componentCode)) {
+            esi = esi.add(amt);
+            if (det.esiCovered === 'yes' || amt.gt(0)) {
+              if (typeof det.esiWages === 'string') esiWages = new Dec(det.esiWages);
+              if (typeof det.employerContribution === 'string') empEmployerEsi = empEmployerEsi.add(new Dec(det.employerContribution));
+            }
+          } else if (/^(PT|PROF_TAX|PROFESSIONAL_TAX)$/i.test(l.componentCode) || /professional tax/i.test(l.componentName)) {
+            pt = pt.add(amt);
+          } else if ((advanceKey && det.inputKey === advanceKey) || /^(SALARY_)?ADV(ANCE)?(_REC(OVERY)?)?$/i.test(l.componentCode)) {
+            advance = advance.add(amt);
+          } else {
+            lopAndOtherDed = lopAndOtherDed.add(amt);
+          }
+        }
+
+        const grossDec = m.gross ? new Dec(m.gross.toString()) : basic.add(special).add(conveyance).add(otherEarning);
+        const dedDec = m.deductions ? new Dec(m.deductions.toString()) : epf.add(esi).add(pt).add(advance).add(lopAndOtherDed);
+        const netDec = m.net ? new Dec(m.net.toString()) : grossDec.sub(dedDec);
+
+        totBasic = totBasic.add(basic);
+        totSpecial = totSpecial.add(special);
+        totConv = totConv.add(conveyance);
+        totOtherEarn = totOtherEarn.add(otherEarning);
+        totGross = totGross.add(grossDec);
+        totEpf = totEpf.add(epf);
+        totEsi = totEsi.add(esi);
+        totPt = totPt.add(pt);
+        totAdv = totAdv.add(advance);
+        totLopAndOther = totLopAndOther.add(lopAndOtherDed);
+        totDed = totDed.add(dedDec);
+        totEpfWages = totEpfWages.add(epfWages);
+        totEsiWages = totEsiWages.add(esiWages);
+        totEmployerPf = totEmployerPf.add(empEmployerPf);
+        totEmployerEsi = totEmployerEsi.add(empEmployerEsi);
+        totNet = totNet.add(netDec);
+
+        return {
+          sno: idx + 1,
+          period: periodLabel(m.payrollRun.year, m.payrollRun.month),
+          status: m.payrollRun.status.replace('_', ' '),
+          payableDays,
+          lopDays,
+          daysInMonth: String(summary.daysInMonth ?? daysInMonth),
+          basic: money(basic),
+          special: money(special),
+          conveyance: money(conveyance),
+          otherEarning: money(otherEarning),
+          gross: money(grossDec),
+          epf: money(epf),
+          esi: money(esi),
+          pt: money(pt),
+          advance: money(advance),
+          lopAndOtherDed: money(lopAndOtherDed),
+          totalDeductions: money(dedDec),
+          epfWages: money(epfWages),
+          esiWages: money(esiWages),
+          netPay: money(netDec),
+        };
       });
+
+      const hasUnfinalised = rowsDb.some((m) => m.payrollRun.status !== 'FINALISED');
+      const periodBadge = query.year ? `YEAR ${query.year}` : 'ALL PERIODS';
+      const pfDisplay = emp.pfNumber || `${employerPfNumber}/${emp.employeeCode}`;
+      const esiDisplay = emp.esiNumber || (totEsi.gt(0) ? 'PENDING' : 'EXEMPTED');
+      const bankSummary = emp.bankAccount ? `${emp.bankAccount.bankName} · XXXXXXXX${emp.bankAccount.accountLast4}` : 'N/A';
+
+      if (query.format !== 'json') await audit.write({ actorId: user.id, action: 'report.exported', entity: 'employee', entityId: emp.id, metadata: { report: 'employee-statement', format: query.format }, ip });
+
+      if (query.format === 'pdf') {
+        const statementData: EmployeeStatementData = {
+          companyName,
+          companyAddress,
+          employerEsiCode,
+          employerPfNumber,
+          periodBadge,
+          hasUnfinalised,
+          employee: {
+            employeeCode: emp.employeeCode,
+            employeeName: emp.fullName,
+            department: emp.department?.name ?? 'N/A',
+            designation: emp.designation?.name ?? 'N/A',
+            dateJoined: fmtDay(emp.joiningDate),
+            pfNumber: pfDisplay,
+            esiNumber: esiDisplay,
+            uan: emp.uanNumber ?? 'N/A',
+            pan: emp.panNumber ?? 'N/A',
+            bankSummary,
+          },
+          rows: stmtRows,
+          totals: {
+            basic: money(totBasic),
+            special: money(totSpecial),
+            conveyance: money(totConv),
+            otherEarning: money(totOtherEarn),
+            gross: money(totGross),
+            epf: money(totEpf),
+            esi: money(totEsi),
+            pt: money(totPt),
+            advance: money(totAdv),
+            lopAndOtherDed: money(totLopAndOther),
+            totalDeductions: money(totDed),
+            epfWages: money(totEpfWages),
+            esiWages: money(totEsiWages),
+            employerPf: money(totEmployerPf),
+            employerEsi: money(totEmployerEsi),
+            netPay: money(totNet),
+            netInWords: amountInWords(money(totNet)),
+          },
+        };
+        const pdf = await renderPdf(renderEmployeeStatementHtml(statementData), {
+          landscape: true,
+          margin: { top: '8mm', right: '8mm', bottom: '12mm', left: '8mm' },
+          footerText: `${companyName} · Employee Salary Statement (${emp.employeeCode}) · ${periodBadge}`,
+        });
+        return sendPdf(res, pdf, `salary-statement-${emp.employeeCode}${query.year ? `-${query.year}` : ''}.pdf`, false);
+      }
+
       const report: ReportData = {
         title: `Salary Statement — ${emp.fullName} (${emp.employeeCode})`,
-        subtitle: `${query.year ? `Year ${query.year}` : 'All periods'} · generated ${fmtNow()}`,
-        banners: [...(rowsDb.some((m) => m.payrollRun.status !== 'FINALISED') ? ['Includes payroll months that are not finalised.'] : [])],
+        subtitle: `${companyName} · ${query.year ? `Year ${query.year}` : 'All periods'} · PF: ${pfDisplay} · ESI: ${esiDisplay}`,
+        banners: [...(hasUnfinalised ? ['Includes payroll months that are not finalised.'] : [])],
         columns: [
           { header: 'Month', key: 'period' },
-          { header: 'Payroll Status', key: 'status' },
+          { header: 'Status', key: 'status' },
+          { header: 'Payable Days', key: 'days' },
+          { header: 'Basic', key: 'basic', numeric: true },
+          { header: 'Special Allowance (DA & HRA)', key: 'special', numeric: true },
+          { header: 'Conveyance', key: 'conveyance', numeric: true },
           { header: 'Gross', key: 'gross', numeric: true },
+          { header: 'EPF', key: 'epf', numeric: true },
+          { header: 'ESI', key: 'esi', numeric: true },
+          { header: 'Prof. Tax', key: 'pt', numeric: true },
+          { header: 'Advance', key: 'advance', numeric: true },
+          { header: 'LOP / Other', key: 'lopAndOtherDed', numeric: true },
           { header: 'Deductions', key: 'deductions', numeric: true },
           { header: 'Net Pay', key: 'net', numeric: true },
         ],
-        rows,
-        totals: { period: 'Total', status: '', gross: money(g), deductions: money(d), net: money(n) },
+        rows: stmtRows.map((row) => ({
+          period: row.period,
+          status: row.status,
+          days: `${row.payableDays}/${row.daysInMonth}`,
+          basic: row.basic,
+          special: row.special,
+          conveyance: row.conveyance,
+          gross: row.gross,
+          epf: row.epf,
+          esi: row.esi,
+          pt: row.pt,
+          advance: row.advance,
+          lopAndOtherDed: row.lopAndOtherDed,
+          deductions: row.totalDeductions,
+          net: row.netPay,
+        })),
+        totals: {
+          period: 'Total',
+          status: '',
+          days: '',
+          basic: money(totBasic),
+          special: money(totSpecial),
+          conveyance: money(totConv),
+          gross: money(totGross),
+          epf: money(totEpf),
+          esi: money(totEsi),
+          pt: money(totPt),
+          advance: money(totAdv),
+          lopAndOtherDed: money(totLopAndOther),
+          deductions: money(totDed),
+          net: money(totNet),
+        },
       };
-      if (query.format !== 'json') await audit.write({ actorId: user.id, action: 'report.exported', entity: 'employee', entityId: emp.id, metadata: { report: 'employee-statement', format: query.format }, ip });
       return sendReport(res, query.format, report, `salary-statement-${emp.employeeCode}`);
     },
   });
@@ -1092,7 +1330,7 @@ export function registerOutputRoutes(r: ApiRegistry) {
     summary: 'Dashboard figures from live data (amounts only with permission)',
     handler: async ({ user }) => {
       const now = new Date();
-      const [activeEmployees, drafts, awaitingReview, awaitingApproval, recentFinalised, current, recentEvents, trend, pendingLeave, pendingHealthInsurance, pendingSalaryAdvances, pendingBonuses] = await Promise.all([
+      const [activeEmployees, drafts, awaitingReview, awaitingApproval, recentFinalised, current, recentEvents, trend, pendingLeave, pendingHealthInsurance, pendingSalaryAdvances] = await Promise.all([
         user.permissions.has('employees.view') ? prisma.employee.count({ where: { status: 'ACTIVE' } }) : Promise.resolve(null),
         prisma.payrollRun.count({ where: { status: { in: ['DRAFT', 'CALCULATED'] } } }),
         prisma.payrollRun.count({ where: { status: 'UNDER_REVIEW' } }),
@@ -1108,9 +1346,6 @@ export function registerOutputRoutes(r: ApiRegistry) {
         user.permissions.has('loans.manage') || user.permissions.has('payroll.approve')
           ? prisma.salaryAdvanceRequest.count({ where: { status: 'REQUESTED' } })
           : Promise.resolve(0),
-        user.permissions.has('bonuses.manage') || user.permissions.has('payroll.approve')
-          ? prisma.bonusEntry.count({ where: { status: 'PROPOSED' } })
-          : Promise.resolve(0),
       ]);
       const show = canSeeAmounts(user);
       return {
@@ -1123,8 +1358,8 @@ export function registerOutputRoutes(r: ApiRegistry) {
           leave: pendingLeave,
           healthInsurance: pendingHealthInsurance,
           salaryAdvances: pendingSalaryAdvances,
-          bonuses: pendingBonuses,
-          total: pendingLeave + pendingHealthInsurance + pendingSalaryAdvances + pendingBonuses,
+          bonuses: 0,
+          total: pendingLeave + pendingHealthInsurance + pendingSalaryAdvances,
         },
         rulesApproved: config.PAYROLL_RULES_APPROVED,
         recentFinalised: recentFinalised.map((r) => ({ id: r.id, period: periodLabel(r.year, r.month), finalisedAt: r.finalisedAt, employeeCount: r.employeeCount, totalNet: show ? r.totalNet?.toString() ?? null : null })),

@@ -6,6 +6,7 @@ import { applyTemplate, templateProblems } from '../../src/modules/salary-templa
 import { amountInWords, renderPayslipHtml, type PayslipData } from '../../src/output/templates';
 import {
   renderCompactPayslipsHtml,
+  renderEmployeeStatementHtml,
   renderEpfoEcrHtml,
   renderEsicContractorHtml,
   renderEsicHistoryHtml,
@@ -480,5 +481,80 @@ describe('statutory PDF HTML templates', () => {
     expect(historyHtml).toContain('Contribution History Of 52000526380001099 for Oct2026');
     expect(historyHtml).toContain('Total IP Contribution');
     expect(historyHtml).toContain('5220551299');
+  });
+
+  it('renders Employee Salary Statement in official Pay Sheet / Payslip boxed format without timestamp', () => {
+    const html = renderEmployeeStatementHtml({
+      companyName: 'ALCADE ENGINEERS PRIVATE LIMITED',
+      companyAddress: 'PLOT NO: 29, IInd FLOOR, PHASE II, PAIGHA COLONY,\nS.P ROAD, SECUNDERABAD. 500003 TELANGANA.',
+      employerEsiCode: '52-00-052639-000-1099',
+      employerPfNumber: 'AP/HYD/1358124',
+      periodBadge: 'YEAR 2026',
+      hasUnfinalised: false,
+      employee: {
+        employeeCode: 'EMP-101',
+        employeeName: 'Ruchira',
+        department: 'Engineering',
+        designation: 'Team Lead',
+        dateJoined: '01 Apr 2025',
+        pfNumber: 'AP/HYD/1358124/EMP-101',
+        esiNumber: 'EXEMPTED',
+        uan: '100760170824',
+        pan: 'ABCDE1234F',
+        bankSummary: 'HDFC Bank · XXXXXXXX1234',
+      },
+      rows: [
+        {
+          sno: 1,
+          period: 'September 2026',
+          status: 'FINALISED',
+          payableDays: '30',
+          lopDays: '0',
+          daysInMonth: '30',
+          basic: '30000.00',
+          special: '24000.00',
+          conveyance: '1600.00',
+          otherEarning: '0.00',
+          gross: '55600.00',
+          epf: '1800.00',
+          esi: '0.00',
+          pt: '200.00',
+          advance: '0.00',
+          lopAndOtherDed: '0.00',
+          totalDeductions: '2000.00',
+          epfWages: '15000.00',
+          esiWages: '0.00',
+          netPay: '53600.00',
+        },
+      ],
+      totals: {
+        basic: '30000.00',
+        special: '24000.00',
+        conveyance: '1600.00',
+        otherEarning: '0.00',
+        gross: '55600.00',
+        epf: '1800.00',
+        esi: '0.00',
+        pt: '200.00',
+        advance: '0.00',
+        lopAndOtherDed: '0.00',
+        totalDeductions: '2000.00',
+        epfWages: '15000.00',
+        esiWages: '0.00',
+        employerPf: '1950.00',
+        employerEsi: '0.00',
+        netPay: '53600.00',
+        netInWords: 'Fifty Three Thousand Six Hundred Rupees only',
+      },
+    });
+    expect(html).toContain('ALCADE ENGINEERS PRIVATE LIMITED');
+    expect(html).toContain('EMPLOYEE SALARY STATEMENT');
+    expect(html).toContain('AP/HYD/1358124');
+    expect(html).toContain('52-00-052639-000-1099');
+    expect(html).toContain('SPECIAL (DA &amp; HRA)');
+    expect(html).toContain('SALARY STATEMENT SUMMARY');
+    expect(html).toContain('Fifty Three Thousand Six Hundred Rupees only');
+    expect(html).toContain('This is Computer Generated Salary Statement. Signature not required.');
+    expect(html).not.toMatch(/generated\s+\d{4}-\d{2}-\d{2}/i);
   });
 });

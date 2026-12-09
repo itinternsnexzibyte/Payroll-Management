@@ -127,7 +127,7 @@ interface AutoResult {
   steps: { step: string; status: 'DONE' | 'SKIPPED' | 'FAILED'; detail: string }[];
 }
 
-/** Creates the month's run, fills inputs from attendance, leave, advances and bonuses, and calculates. */
+/** Creates the month's run, fills inputs from attendance, leave, advances and health insurance, and calculates. */
 function AutoRunDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const router = useRouter();
   const qc = useQueryClient();
@@ -188,7 +188,7 @@ function AutoRunDialog({ open, onClose }: { open: boolean; onClose: () => void }
       ) : (
         <div className="space-y-4">
           <p className="text-sm text-muted">
-            Salaries come from each employee&apos;s salary structure — nothing is typed by hand. This creates the month&apos;s run (or reuses a draft), fills loss-of-pay, attendance, advances and bonuses from their modules, and calculates. Review, approval and finalisation stay with you.
+            Salaries come from each employee&apos;s salary structure — nothing is typed by hand. This creates the month&apos;s run (or reuses a draft), fills loss-of-pay, attendance, advances and health insurance from their modules, and calculates. Review, approval and finalisation stay with you.
           </p>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Month" htmlFor="auto-month">

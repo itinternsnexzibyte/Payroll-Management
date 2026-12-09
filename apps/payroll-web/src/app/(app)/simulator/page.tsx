@@ -58,7 +58,7 @@ export default function SimulatorPage() {
     <RequirePermission permission="payroll.view_amounts">
       <PageHeader
         title="Payroll digital twin"
-        description="Simulate increments, new hires, bonuses, overtime and restructuring on a copy of the live workforce. Nothing here changes payroll records."
+        description="Simulate increments, new hires, overtime and restructuring on a copy of the live workforce. Nothing here changes payroll records."
         breadcrumbs={[{ label: 'Analytics', href: '/analytics' }, { label: 'Digital twin' }]}
       />
       <Simulator />
@@ -178,12 +178,6 @@ function Simulator() {
               }}
             />
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Bonus (% of gross)" htmlFor="bp">
-                <Input id="bp" inputMode="decimal" value={String(s.bonusPercentOfGross)} onChange={(e) => setS({ ...s, bonusPercentOfGross: n(e.target.value) })} />
-              </Field>
-              <Field label="Bonus (flat ₹ each)" htmlFor="bf">
-                <Input id="bf" inputMode="decimal" value={String(s.bonusFlat)} onChange={(e) => setS({ ...s, bonusFlat: n(e.target.value) })} />
-              </Field>
               <Field label="Overtime hours / employee" htmlFor="oh">
                 <Input id="oh" inputMode="decimal" value={String(s.overtimeHours)} onChange={(e) => setS({ ...s, overtimeHours: n(e.target.value) })} />
               </Field>

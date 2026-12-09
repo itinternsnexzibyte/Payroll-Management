@@ -373,7 +373,7 @@ function EmployeeDialog({ e, d, onClose, onSaved }: { e: ReconEmployee; d: Recon
                 </Select>
               </Field>
             </div>
-            <Field label="Explanation" htmlFor="explain-note" required error={error ?? undefined} hint="For example: salary revision from September, festival bonus, left on 31 July.">
+            <Field label="Explanation" htmlFor="explain-note" required error={error ?? undefined} hint="For example: salary revision from September, overtime adjustment, left on 31 July.">
               <Textarea id="explain-note" value={note} onChange={(ev) => setNote(ev.target.value)} maxLength={1000} invalid={!!error} />
             </Field>
             <div className="flex justify-end gap-2">

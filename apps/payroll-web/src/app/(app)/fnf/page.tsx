@@ -89,7 +89,7 @@ function Workspace() {
   const [includeGratuity, setIncludeGratuity] = useState(true);
   const [noticeShortfallDays, setNoticeShortfallDays] = useState('0');
   const [otherEarnings, setOtherEarnings] = useState('0');
-  const [otherEarningsLabel, setOtherEarningsLabel] = useState('Reimbursements / Bonus');
+  const [otherEarningsLabel, setOtherEarningsLabel] = useState('Reimbursements / Other earnings');
   const [otherDeductions, setOtherDeductions] = useState('0');
   const [otherDeductionsLabel, setOtherDeductionsLabel] = useState('Asset / Other recoveries');
   const [remarks, setRemarks] = useState('');

@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, BookOpen, Calculator, CheckCheck, Download, Eye, FileStack, Lock, Printer, RotateCcw, Send, Undo2 } from 'lucide-react';
+import { ArrowLeftRight, BookOpen, Calculator, CheckCheck, Eye, FileStack, Lock, Printer, RotateCcw, Send, Undo2 } from 'lucide-react';
 import {
   Alert,
   Badge,

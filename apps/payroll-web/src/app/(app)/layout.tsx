@@ -1,15 +1,13 @@
 'use client';
 import { Suspense } from 'react';
-import { Activity, ArrowLeftRight, Banknote, BarChart3, Beaker, BookOpen, Building2, CalendarCheck2, CalendarDays, CalendarRange, ClipboardList, FileCheck2, FileText, Fingerprint, FlaskConical, Gift, HandCoins, HeartPulse, Landmark, LayoutDashboard, LineChart, Microscope, Network, ScrollText, Settings2, ShieldAlert, ShieldCheck, Upload, Users, UsersRound, Wallet } from 'lucide-react';
+import { ArrowLeftRight, Banknote, BarChart3, Beaker, BookOpen, Building2, CalendarCheck2, CalendarDays, CalendarRange, ClipboardList, FileCheck2, FileText, FlaskConical, HandCoins, HeartPulse, Landmark, LayoutDashboard, LineChart, Microscope, Network, ScrollText, Settings2, ShieldAlert, ShieldCheck, Upload, Users, UsersRound, Wallet } from 'lucide-react';
 import { SearchPalette } from '@/components/search-palette';
 import { AppShell, BrandMark, Spinner, type NavItem } from '@nexzi/ui';
 
 const NAV: NavItem[] = [
   { label: 'Dashboard', href: '/', icon: LayoutDashboard, permission: 'payroll.view' },
   { label: 'Payroll runs', href: '/payroll', icon: CalendarCheck2, permission: 'payroll.view', section: 'Payroll' },
-  { label: 'Readiness monitor', href: '/readiness', icon: Activity, permission: 'payroll.view', section: 'Payroll' },
   { label: 'Payroll alerts', href: '/alerts', icon: ShieldAlert, permission: 'payroll.view_amounts', section: 'Payroll' },
-  { label: 'Fraud investigation', href: '/fraud', icon: Fingerprint, permission: 'payroll.view_amounts', section: 'Payroll' },
   { label: 'Calculation explainer', href: '/explainer', icon: Microscope, permission: 'payroll.view_amounts', section: 'Payroll' },
   { label: 'Reconciliation', href: '/reconciliation', icon: ArrowLeftRight, permission: 'reports.view', section: 'Payroll' },
   { label: 'Analytics', href: '/analytics', icon: LineChart, permission: 'reports.view', section: 'Payroll' },
@@ -20,7 +18,6 @@ const NAV: NavItem[] = [
   { label: 'Bank salary payments', href: '/bank', icon: Banknote, permission: ['bank.view', 'bank.manage', 'bank.export'], section: 'Payroll' },
   { label: 'Loans & advances', href: '/advances', icon: HandCoins, permission: ['loans.manage', 'payroll.approve'], section: 'Payroll' },
   { label: 'Health insurance', href: '/health-insurance', icon: HeartPulse, permission: ['employees.manage', 'payroll.input', 'payroll.approve', 'leave.approve'], section: 'People' },
-  { label: 'Bonuses', href: '/bonuses', icon: Gift, permission: ['bonuses.manage', 'payroll.approve'], section: 'Payroll' },
   { label: 'Employees', href: '/employees', icon: UsersRound, permission: 'employees.view', section: 'People' },
   { label: 'Organisation structure', href: '/organization', icon: Network, permission: 'employees.view', section: 'People' },
   { label: 'Clients', href: '/clients', icon: Building2, permission: 'clients.view', section: 'People' },

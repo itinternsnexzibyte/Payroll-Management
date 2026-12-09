@@ -2,7 +2,7 @@
 /**
  * Runs against an ALREADY-DEPLOYED Payroll Management instance over HTTPS (no localhost DB needed).
  * Adds Ruchira, Radhakrishna, Yeshwanth, Anas, and Prashanth (reusing any existing matching records)
- * and executes all HR, attendance, leave, health insurance, salary advance, bonus, payroll, payslip,
+ * and executes all HR, attendance, leave, health insurance, salary advance, payroll, payslip,
  * bank export, Form 16, EPFO ECR, and ESIC activities for September, October, and November 2026.
  *
  * Usage (PowerShell):
@@ -201,7 +201,6 @@ async function main() {
   const inputKeys = new Set(existingInputs.map((i) => i.key));
   for (const def of [
     { key: 'LOP_DAYS', label: 'Loss of Pay (days)', dataType: 'NUMBER', mandatory: false, minValue: '0', maxValue: '31', sortOrder: 10, active: true },
-    { key: 'BONUS_INPUT', label: 'Bonus', dataType: 'NUMBER', mandatory: false, minValue: '0', sortOrder: 20, active: true },
   ]) {
     if (!inputKeys.has(def.key)) {
       await admin.post('/payroll-input-definitions', def, [201]);
@@ -209,14 +208,13 @@ async function main() {
     }
   }
 
-  // 3. Salary Components (Basic 50%, Special Allowance [DA & HRA] 20%, Conveyance, Bonus, PT, PF, ESI — no separate DA/HRA, no Incentives)
+  // 3. Salary Components (Basic 50%, Special Allowance [DA & HRA] 20%, Conveyance, PT, PF, ESI — no separate DA/HRA, no Bonus/Incentives)
   const existingComps = toList(await admin.get('/salary-components'));
   const compsByCode = new Map(existingComps.map((c) => [c.code, c]));
   const desiredComps = [
     { code: 'BASIC', name: 'Basic Salary', type: 'EARNING', basis: 'FIXED', sortOrder: 1, active: true, showOnPayslip: true },
     { code: 'SPECIAL', name: 'Special Allowance (DA & HRA)', type: 'EARNING', basis: 'PERCENTAGE', percentOfCode: 'BASIC', defaultPercentage: '20', sortOrder: 2, active: true, showOnPayslip: true },
     { code: 'CONVEYANCE', name: 'Conveyance Allowance', type: 'EARNING', basis: 'FIXED', sortOrder: 5, active: true, showOnPayslip: true },
-    { code: 'BONUS', name: 'Performance Bonus', type: 'EARNING', basis: 'INPUT', inputKey: 'BONUS_INPUT', sortOrder: 6, active: true, showOnPayslip: true },
     { code: 'PF', name: 'Provident Fund', type: 'DEDUCTION', basis: 'PERCENTAGE', percentOfCode: 'BASIC', defaultPercentage: '12', sortOrder: 10, active: true, showOnPayslip: true },
     { code: 'PT', name: 'Professional Tax', type: 'DEDUCTION', basis: 'FIXED', sortOrder: 20, active: true, showOnPayslip: true },
   ];
@@ -261,7 +259,7 @@ async function main() {
       unpaidLeaveDays: 'LOP_DAYS',
       advanceRecovery: 'ADVANCE_RECOVERY',
       healthInsurance: 'HEALTH_INS',
-      bonus: 'BONUS_INPUT',
+      bonus: null,
       incentive: null,
     },
   });
@@ -501,31 +499,7 @@ async function main() {
     leaveDatesByEmp.set(lv.key, set);
   }
 
-  // 11. Bonuses (Oct & Nov 2026)
-  console.log('Recording and approving Bonuses for Oct & Nov 2026...');
-  const bonusesPlan = [
-    { key: 'ruchira', year: 2026, month: 10, amount: '5000', reason: 'Q3 delivery & Diwali bonus' },
-    { key: 'yeshwanth', year: 2026, month: 10, amount: '3000', reason: 'Q3 sales milestone bonus' },
-    { key: 'prashanth', year: 2026, month: 10, amount: '2500', reason: 'Quarter-end audit closure bonus' },
-    { key: 'radhakrishna', year: 2026, month: 11, amount: '1500', reason: 'Spot performance bonus (Nov 2026)' },
-  ];
-  for (const b of bonusesPlan) {
-    const existing = (await admin.get(`/bonuses?year=${b.year}&month=${b.month}`)).items || [];
-    if (existing.some((x) => x.employee.id === empIds[b.key] && x.status === 'APPROVED')) continue;
-    const res = await payrollUser.req('POST', '/bonuses', {
-      employeeId: empIds[b.key],
-      kind: 'BONUS',
-      year: b.year,
-      month: b.month,
-      amount: b.amount,
-      reason: b.reason,
-    });
-    if (res.status === 201) {
-      await admin.post(`/bonuses/${res.body.id}/approve`, { note: 'Approved by Finance/HR' });
-    }
-  }
-
-  // 12. Attendance, Calendar Events, and Monthly Payroll Lifecycle for Sep, Oct, Nov 2026
+  // 11. Attendance, Calendar Events, and Monthly Payroll Lifecycle for Sep, Oct, Nov 2026
   const existingRuns = (await admin.get('/payroll-runs?pageSize=100')).items || [];
   const monthsToRun = [
     { year: 2026, month: 9, label: 'September 2026', paymentDate: '2026-09-30', cutoff: '2026-09-25' },

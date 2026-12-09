@@ -15,7 +15,7 @@ interface FillResult {
   saved: number;
   errors: { employeeId: string; inputKey: string; message: string }[];
 }
-const SOURCE_LABEL: Record<string, string> = { unpaidLeaveDays: 'Unpaid leave days', advanceRecovery: 'Advance recovery', bonus: 'Bonus', incentive: 'Incentive' };
+const SOURCE_LABEL: Record<string, string> = { unpaidLeaveDays: 'Unpaid leave days', advanceRecovery: 'Advance recovery', healthInsurance: 'Health insurance' };
 
 /** Template download, file import and "fill from modules" for a payroll run's monthly inputs. */
 export function InputTools({ runId, onChanged, hasUnsaved }: { runId: string; onChanged: () => void; hasUnsaved: boolean }) {
@@ -83,8 +83,8 @@ export function InputTools({ runId, onChanged, hasUnsaved }: { runId: string; on
         Import file
       </Button>
       <input ref={fileRef} type="file" accept=".csv,.xlsx" className="hidden" aria-label="Import monthly inputs file" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
-      <Button size="sm" variant="secondary" icon={<Wand2 className="h-4 w-4" />} loading={busy === 'fill'} onClick={fill} title="Fill the mapped columns from approved leave, active advances and approved bonuses">
-        Fill from leave, advances &amp; bonuses
+      <Button size="sm" variant="secondary" icon={<Wand2 className="h-4 w-4" />} loading={busy === 'fill'} onClick={fill} title="Fill the mapped columns from approved leave, active advances and approved health insurance">
+        Fill from leave, advances &amp; health insurance
       </Button>
 
       {imported && (

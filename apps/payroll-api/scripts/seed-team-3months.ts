@@ -166,18 +166,12 @@ async function main() {
   await ensureComp({ code: 'PF', name: 'Provident Fund', type: 'DEDUCTION', basis: 'PERCENTAGE', percentOfCode: 'BASIC', defaultPercentage: new Prisma.Decimal(12), sortOrder: 10 });
   await ensureComp({ code: 'PT', name: 'Professional Tax', type: 'DEDUCTION', basis: 'FIXED', sortOrder: 20 });
 
-  // Monthly input columns for LOP and Bonus
+  // Monthly input column for LOP
   await prisma.payrollInputDefinition.upsert({
     where: { key: 'LOP_DAYS' },
     create: { key: 'LOP_DAYS', label: 'Loss of Pay (days)', dataType: 'NUMBER', mandatory: false, minValue: new Prisma.Decimal(0), maxValue: new Prisma.Decimal(31), sortOrder: 10, active: true },
     update: { active: true },
   });
-  await prisma.payrollInputDefinition.upsert({
-    where: { key: 'BONUS_INPUT' },
-    create: { key: 'BONUS_INPUT', label: 'Bonus', dataType: 'NUMBER', mandatory: false, minValue: new Prisma.Decimal(0), sortOrder: 20, active: true },
-    update: { active: true },
-  });
-  await ensureComp({ code: 'BONUS', name: 'Performance Bonus', type: 'EARNING', basis: 'INPUT', inputKey: 'BONUS_INPUT', sortOrder: 6 });
 
   // 3. Configure Statutory PF (12% EE / 13% ER, ceiling 15,000) & ESI (0.75% EE / 3.25% ER, threshold 21,000)
   await apiPost(admin, '/statutory/standard-setup', {});
@@ -217,7 +211,7 @@ async function main() {
       unpaidLeaveDays: 'LOP_DAYS',
       advanceRecovery: 'ADVANCE_RECOVERY',
       healthInsurance: 'HEALTH_INS',
-      bonus: 'BONUS_INPUT',
+      bonus: null,
       incentive: null,
     },
   });
@@ -517,26 +511,7 @@ async function main() {
     leaveDatesByEmp.set(lv.key, set);
   }
 
-  // 11. Bonuses (Proposed by Payroll User -> Approved by Admin)
-  const bonusesPlan = [
-    { key: 'ruchira', year: 2026, month: 10, amount: '5000', reason: 'Q3 delivery & Diwali bonus' },
-    { key: 'yeshwanth', year: 2026, month: 10, amount: '3000', reason: 'Q3 sales milestone bonus' },
-    { key: 'prashanth', year: 2026, month: 10, amount: '2500', reason: 'Quarter-end audit closure bonus' },
-    { key: 'radhakrishna', year: 2026, month: 11, amount: '1500', reason: 'Spot performance bonus (Nov 2026)' },
-  ];
-  for (const b of bonusesPlan) {
-    const proposed = await apiPost(payrollUser, '/bonuses', {
-      employeeId: empIds[b.key],
-      kind: 'BONUS',
-      year: b.year,
-      month: b.month,
-      amount: b.amount,
-      reason: b.reason,
-    });
-    await apiPost(admin, `/bonuses/${proposed.id}/approve`, { note: 'Approved by Finance/HR' });
-  }
-
-  // 12. Daily Attendance Records + Calendar Events + Monthly Payroll Lifecycle for Sep, Oct, Nov 2026
+  // 11. Daily Attendance Records + Calendar Events + Monthly Payroll Lifecycle for Sep, Oct, Nov 2026
   const monthsToRun = [
     { year: 2026, month: 9, label: 'September 2026', paymentDate: '2026-09-30', cutoff: '2026-09-25' },
     { year: 2026, month: 10, label: 'October 2026', paymentDate: '2026-10-31', cutoff: '2026-10-26' },

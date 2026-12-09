@@ -57,7 +57,7 @@ const ALERT_FIELDS: { key: Exclude<keyof AnomalyRules, 'enabled'>; label: string
   { key: 'netChangePercent', label: 'Net pay change (%)', hint: 'Alert when net pay differs from the last finalised month by at least this much.', min: 1 },
   { key: 'componentChangePercent', label: 'Component change (%)', hint: 'For fixed, percentage and formula components.', min: 1 },
   { key: 'minAbsoluteChange', label: 'Ignore differences below (amount)', hint: 'Avoids alerts on small amounts and rounding.', min: 0 },
-  { key: 'outlierMultiplier', label: 'Monthly amount outlier (× largest earlier)', hint: 'For amounts entered each month, such as bonus or deductions.', min: 1 },
+  { key: 'outlierMultiplier', label: 'Monthly amount outlier (× largest earlier)', hint: 'For amounts entered each month, such as salary advances or deductions.', min: 1 },
   { key: 'historyMonths', label: 'Months of history to compare', hint: 'Earlier finalised months used for monthly amounts.', min: 2, integer: true },
   { key: 'minHistoryMonths', label: 'Minimum history needed', hint: 'The outlier check waits until this many months exist.', min: 2, integer: true },
 ];
@@ -66,7 +66,6 @@ const MAPPINGS: { key: keyof Settings['inputMappings']; label: string; hint: str
   { key: 'unpaidLeaveDays', label: 'Unpaid leave days (LOP)', hint: 'Approved leave of unpaid leave types in the payroll month.' },
   { key: 'advanceRecovery', label: 'Salary advance / loan recovery', hint: 'The monthly instalment of the employee’s active salary advance or loan.' },
   { key: 'healthInsurance', label: 'Health insurance deduction', hint: 'Approved employee health insurance monthly premium (separate from statutory PF/ESI/TDS).' },
-  { key: 'bonus', label: 'Bonus', hint: 'Approved bonuses for the payroll month.' },
 ];
 const EMAILS: { key: keyof Settings['emailNotifications']; label: string }[] = [
   { key: 'reviewRequests', label: 'Email approvers when payroll is submitted for review' },
@@ -106,9 +105,9 @@ function ModulesForm() {
   };
   return (
     <div className="grid gap-6 xl:grid-cols-2">
-      <Card title="Inputs from leave, advances and bonuses">
+      <Card title="Inputs from leave, advances and health insurance">
         <p className="mb-4 text-sm text-muted">
-          On a payroll run, <strong>Fill from leave, advances &amp; bonuses</strong> writes these amounts into the input columns chosen here. The salary components that use those columns decide how they affect pay. Leave a row unmapped to skip it.
+          On a payroll run, <strong>Fill from leave, advances &amp; health insurance</strong> writes these amounts into the input columns chosen here. The salary components that use those columns decide how they affect pay. Leave a row unmapped to skip it.
         </p>
         <div className="space-y-4">
           {MAPPINGS.map((m) => (

@@ -56,7 +56,6 @@ function Editor() {
     void qc.invalidateQueries({ queryKey: ['epfo'] });
     void qc.invalidateQueries({ queryKey: ['run'] });
     void qc.invalidateQueries({ queryKey: ['runs'] });
-    void qc.invalidateQueries({ queryKey: ['readiness'] });
   };
   const save = useMutation({
     mutationFn: (body: Settings) => put<State>('/statutory', body),

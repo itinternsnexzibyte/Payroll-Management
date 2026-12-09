@@ -23,7 +23,7 @@ export function AlertStatusBadge({ a }: { a: Pick<Anomaly, 'status' | 'reviewOut
 }
 
 const OUTCOMES = [
-  { id: 'EXPECTED', label: 'Expected change', hint: 'The figure is right (e.g. approved bonus or revision).' },
+  { id: 'EXPECTED', label: 'Expected change', hint: 'The figure is right (e.g. approved salary revision).' },
   { id: 'CORRECTED', label: 'Corrected in payroll', hint: 'An input was wrong and has been fixed and recalculated.' },
   { id: 'NOT_AN_ISSUE', label: 'Not an issue', hint: 'The rule does not apply here.' },
 ];

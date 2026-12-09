@@ -11,8 +11,9 @@ export function middleware(req: NextRequest) {
     url.search = req.nextUrl.pathname === '/' ? '' : `?next=${encodeURIComponent(req.nextUrl.pathname + req.nextUrl.search)}`;
     return NextResponse.redirect(url);
   }
-  // Employee dashboard routes are disabled; redirect to the Admin dashboard.
-  if (req.nextUrl.pathname === '/my' || req.nextUrl.pathname.startsWith('/my/')) {
+  // Disabled routes (Employee portal, Readiness monitor, Fraud investigation, Bonuses) redirect to Dashboard.
+  const disabledPrefixes = ['/my', '/readiness', '/fraud', '/bonuses'];
+  if (disabledPrefixes.some((p) => req.nextUrl.pathname === p || req.nextUrl.pathname.startsWith(`${p}/`))) {
     const url = req.nextUrl.clone();
     url.pathname = '/';
     url.search = '';

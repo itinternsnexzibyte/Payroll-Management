@@ -300,7 +300,6 @@ export default function PaysheetPage() {
 }
 
 function UnifiedPaysheet() {
-  const { can } = useAuth();
   const toast = useToast();
   const [year, setYear] = useState('');
   const [runId, setRunId] = useState('');
