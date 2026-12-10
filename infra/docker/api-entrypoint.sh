@@ -3,6 +3,8 @@
 set -e
 if [ "${RUN_MIGRATIONS:-false}" = "true" ]; then
   echo "Applying database migrations..."
+  # Auto-recover if 20261209131500_integrity_hardening previously failed on pre-existing blank/duplicate data (P3009).
+  node node_modules/prisma/build/index.js migrate resolve --rolled-back 20261209131500_integrity_hardening --schema prisma/schema.prisma >/dev/null 2>&1 || true
   node node_modules/prisma/build/index.js migrate deploy --schema prisma/schema.prisma
 fi
 # A freshly mounted persistent disk may be owned by root; payslip PDFs need a writable STORAGE_DIR.

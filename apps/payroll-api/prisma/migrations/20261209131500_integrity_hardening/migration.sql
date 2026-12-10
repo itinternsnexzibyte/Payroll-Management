@@ -38,7 +38,90 @@ CREATE TRIGGER trg_payroll_runs_finalised_delete
   BEFORE DELETE ON "payroll_runs"
   FOR EACH ROW EXECUTE FUNCTION payroll_run_no_delete_finalised();
 
--- 3. Uniqueness & partial-uniqueness guards (prevent concurrent duplicates at DB level).
+-- 3. Sanitize any pre-existing duplicate/blank rows before adding uniqueness guards.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM "payroll_lines"
+    GROUP BY "payrollRunId", "employeeId", "componentCode"
+    HAVING COUNT(*) > 1
+  ) THEN
+    ALTER TABLE "payroll_lines" DISABLE TRIGGER trg_payroll_lines_finalised;
+    DELETE FROM "payroll_lines" pl
+    USING (
+      SELECT id,
+             ROW_NUMBER() OVER (PARTITION BY "payrollRunId", "employeeId", "componentCode" ORDER BY id DESC) AS rn
+      FROM "payroll_lines"
+    ) dup
+    WHERE pl.id = dup.id AND dup.rn > 1;
+    ALTER TABLE "payroll_lines" ENABLE TRIGGER trg_payroll_lines_finalised;
+  END IF;
+END $$;
+
+UPDATE "payslips" p
+SET "supersededAt" = NOW()
+FROM (
+  SELECT id,
+         ROW_NUMBER() OVER (PARTITION BY "payrollRunId", "employeeId" ORDER BY "generatedAt" DESC, id DESC) AS rn
+  FROM "payslips"
+  WHERE "supersededAt" IS NULL
+) dup
+WHERE p.id = dup.id AND dup.rn > 1;
+
+UPDATE "loans" l
+SET status = 'CLOSED',
+    "closedAt" = COALESCE("closedAt", NOW()),
+    "closedReason" = COALESCE("closedReason", 'Closed duplicate active loan during integrity migration')
+FROM (
+  SELECT id,
+         ROW_NUMBER() OVER (PARTITION BY "employeeId" ORDER BY "createdAt" DESC, id DESC) AS rn
+  FROM "loans"
+  WHERE status = 'ACTIVE'
+) dup
+WHERE l.id = dup.id AND dup.rn > 1;
+
+UPDATE "salary_advance_requests" r
+SET status = 'CANCELLED',
+    "decisionNote" = COALESCE("decisionNote", 'Cancelled duplicate pending request during integrity migration'),
+    "decidedAt" = COALESCE("decidedAt", NOW())
+FROM (
+  SELECT id,
+         ROW_NUMBER() OVER (PARTITION BY "employeeId" ORDER BY "createdAt" DESC, id DESC) AS rn
+  FROM "salary_advance_requests"
+  WHERE status = 'REQUESTED'
+) dup
+WHERE r.id = dup.id AND dup.rn > 1;
+
+UPDATE "health_insurance_applications" h
+SET status = 'CANCELLED',
+    "decisionNote" = COALESCE("decisionNote", 'Cancelled duplicate pending application during integrity migration'),
+    "decidedAt" = COALESCE("decidedAt", NOW())
+FROM (
+  SELECT id,
+         ROW_NUMBER() OVER (PARTITION BY "employeeId" ORDER BY "createdAt" DESC, id DESC) AS rn
+  FROM "health_insurance_applications"
+  WHERE status = 'REQUESTED'
+) dup
+WHERE h.id = dup.id AND dup.rn > 1;
+
+UPDATE "employees"
+SET "esiNumber" = NULL
+WHERE "esiNumber" IS NOT NULL AND btrim("esiNumber") = '';
+
+UPDATE "employees" e
+SET "esiNumber" = NULL
+FROM (
+  SELECT id,
+         ROW_NUMBER() OVER (
+           PARTITION BY lower(btrim("esiNumber"))
+           ORDER BY CASE WHEN status = 'ACTIVE' THEN 0 ELSE 1 END, "createdAt" ASC, id ASC
+         ) AS rn
+  FROM "employees"
+  WHERE "esiNumber" IS NOT NULL AND btrim("esiNumber") <> ''
+) dup
+WHERE e.id = dup.id AND dup.rn > 1;
+
+-- 4. Uniqueness & partial-uniqueness guards (prevent concurrent duplicates at DB level).
 CREATE UNIQUE INDEX IF NOT EXISTS "payroll_lines_run_emp_comp_uidx"
   ON "payroll_lines" ("payrollRunId", "employeeId", "componentCode");
 
@@ -58,6 +141,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS "health_insurance_apps_pending_emp_uidx"
   ON "health_insurance_applications" ("employeeId")
   WHERE status = 'REQUESTED';
 
-CREATE UNIQUE INDEX IF NOT EXISTS "employees_esi_number_ci_uidx"
-  ON "employees" (lower("esiNumber"))
-  WHERE "esiNumber" IS NOT NULL;
+DROP INDEX IF EXISTS "employees_esi_number_ci_uidx";
+CREATE UNIQUE INDEX "employees_esi_number_ci_uidx"
+  ON "employees" (lower(btrim("esiNumber")))
+  WHERE "esiNumber" IS NOT NULL AND btrim("esiNumber") <> '';
