@@ -115,7 +115,7 @@ export async function renderPdf(html: string, opts: PdfOptions = {}): Promise<Bu
         displayHeaderFooter: Boolean(opts.footerText),
         headerTemplate: '<span></span>',
         footerTemplate: opts.footerText
-          ? `<div style="font-size:7px;width:100%;padding:0 12mm;color:#555;display:flex;justify-content:space-between;"><span>${Handlebars.escapeExpression(opts.footerText)}</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>`
+          ? `<div style="font-family:'Segoe UI',Arial,sans-serif;font-size:7.5px;width:100%;margin:0 10mm;padding-top:4px;border-top:0.5px solid #cbd5e1;color:#64748b;display:flex;justify-content:space-between;align-items:center;"><span>${Handlebars.escapeExpression(opts.footerText)}</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>`
           : '<span></span>',
       });
       return Buffer.from(pdf);

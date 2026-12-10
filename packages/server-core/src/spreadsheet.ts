@@ -113,6 +113,7 @@ export interface SheetColumn {
   width?: number;
   /** Excel number format, e.g. '#,##0.00' for money. */
   numFmt?: string;
+  align?: 'left' | 'center' | 'right';
 }
 
 export interface SheetSpec {
@@ -120,37 +121,165 @@ export interface SheetSpec {
   title?: string[];
   columns: SheetColumn[];
   rows: Record<string, unknown>[];
+  /** Optional summary/totals row rendered below data rows with distinct accounting borders & fill. */
+  totalsRow?: Record<string, unknown>;
 }
 
-/** Builds an XLSX workbook with sanitised text cells. */
+const THIN_BORDER = { style: 'thin' as const, color: { argb: 'FFE2E8F0' } };
+const HEADER_BORDER = { style: 'thin' as const, color: { argb: 'FF334155' } };
+
+function displayLength(value: unknown, numFmt?: string): number {
+  if (value === null || value === undefined || value === '') return 0;
+  if (typeof value === 'number') {
+    const formatted = numFmt?.includes('0.00') ? value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : String(value);
+    return formatted.length + 2;
+  }
+  const s = String(value);
+  const longestLine = s.split(/\r?\n/).reduce((m, line) => Math.max(m, line.length), 0);
+  return longestLine;
+}
+
+/** Builds a clean, print-ready XLSX workbook with sanitised cells, auto-sized columns, and crisp styling. */
 export async function buildXlsx(sheets: SheetSpec[]): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'NexziByte';
+  wb.creator = 'NexziByte Payroll';
   wb.created = new Date();
   for (const s of sheets) {
-    const ws = wb.addWorksheet(s.name.slice(0, 31));
+    const ws = wb.addWorksheet(s.name.slice(0, 31), {
+      views: [{ showGridLines: true }],
+    });
+    const colCount = Math.max(1, s.columns.length);
     let start = 1;
-    for (const line of s.title ?? []) {
-      ws.getRow(start).getCell(1).value = String(sanitizeCell(line));
-      ws.getRow(start).font = { bold: start === 1 };
+
+    // Optional executive title banner (merged cleanly across the table width only)
+    const titles = (s.title ?? []).filter((t) => t !== undefined && t !== null && String(t).trim() !== '');
+    titles.forEach((rawLine, idx) => {
+      const row = ws.getRow(start);
+      const cell = row.getCell(1);
+      cell.value = String(sanitizeCell(rawLine));
+      if (colCount > 1) ws.mergeCells(start, 1, start, colCount);
+      if (idx === 0) {
+        cell.font = { name: 'Calibri', size: 13, bold: true, color: { argb: 'FF0F172A' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+        cell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+        row.height = 26;
+      } else if (idx === 1) {
+        cell.font = { name: 'Calibri', size: 10, color: { argb: 'FF475569' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+        cell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1, wrapText: true };
+        row.height = 20;
+      } else {
+        cell.font = { name: 'Calibri', size: 9.5, italic: true, color: { argb: 'FF92400E' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFBEB' } };
+        cell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1, wrapText: true };
+        row.height = 20;
+      }
+      for (let c = 1; c <= colCount; c++) {
+        const mc = row.getCell(c);
+        mc.border = {
+          top: idx === 0 ? { style: 'medium', color: { argb: 'FF0F172A' } } : undefined,
+          bottom: idx === titles.length - 1 ? { style: 'thin', color: { argb: 'FFCBD5E1' } } : undefined,
+          left: c === 1 ? { style: 'thin', color: { argb: 'FFCBD5E1' } } : undefined,
+          right: c === colCount ? { style: 'thin', color: { argb: 'FFCBD5E1' } } : undefined,
+        };
+      }
+      start++;
+    });
+    if (titles.length) {
+      ws.getRow(start).height = 8;
       start++;
     }
-    if (s.title?.length) start++;
-    const headerRow = ws.getRow(start);
-    s.columns.forEach((c, i) => {
-      headerRow.getCell(i + 1).value = c.header;
-      ws.getColumn(i + 1).width = c.width ?? Math.max(12, c.header.length + 2);
-      if (c.numFmt) ws.getColumn(i + 1).numFmt = c.numFmt;
+
+    // Track smart column widths
+    const maxLengths = s.columns.map((c) => {
+      const headerWords = c.header.split(/\s+/).reduce((m, w) => Math.max(m, w.length), 0);
+      const headerFit = Math.min(c.header.length + 3, Math.max(headerWords + 4, 16));
+      return Math.max(10, c.width ?? 0, headerFit);
     });
-    headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF401018' } };
+
+    // Header row — styled strictly on columns 1..colCount (no infinite bar across empty columns)
+    const headerRow = ws.getRow(start);
+    let maxHeaderLines = 1;
+    s.columns.forEach((c, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = c.header;
+      const align = c.align ?? (c.numFmt ? 'right' : 'left');
+      cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+      cell.alignment = { vertical: 'middle', horizontal: align, wrapText: true };
+      cell.border = { top: HEADER_BORDER, bottom: { style: 'medium', color: { argb: 'FF0F172A' } }, left: HEADER_BORDER, right: HEADER_BORDER };
+      if (c.header.length > 26) maxHeaderLines = Math.max(maxHeaderLines, Math.ceil(c.header.length / 24));
+    });
+    headerRow.height = Math.min(48, Math.max(25, maxHeaderLines * 15 + 8));
+
+    // Data rows with subtle zebra striping & hairline gridlines
     s.rows.forEach((r, idx) => {
       const row = ws.getRow(start + 1 + idx);
+      row.height = 20;
+      const isZebra = idx % 2 === 1;
       s.columns.forEach((c, i) => {
         const v = r[c.key];
-        row.getCell(i + 1).value = (v === undefined || v === null ? null : (sanitizeCell(v) as ExcelJS.CellValue));
+        const cell = row.getCell(i + 1);
+        const sanitized = v === undefined || v === null ? null : (sanitizeCell(v) as ExcelJS.CellValue);
+        cell.value = sanitized;
+        const align = c.align ?? (c.numFmt || typeof v === 'number' ? 'right' : 'left');
+        cell.font = { name: 'Calibri', size: 10, color: { argb: 'FF0F172A' } };
+        if (isZebra) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+        cell.alignment = { vertical: 'middle', horizontal: align, wrapText: false };
+        if (c.numFmt) cell.numFmt = c.numFmt;
+        cell.border = { top: THIN_BORDER, bottom: THIN_BORDER, left: THIN_BORDER, right: THIN_BORDER };
+        maxLengths[i] = Math.max(maxLengths[i], displayLength(sanitized, c.numFmt) + 3);
       });
     });
+
+    // Optional totals row with crisp accounting emphasis
+    if (s.totalsRow) {
+      const totRow = ws.getRow(start + 1 + s.rows.length);
+      totRow.height = 23;
+      s.columns.forEach((c, i) => {
+        const v = s.totalsRow![c.key];
+        const cell = totRow.getCell(i + 1);
+        const sanitized = v === undefined || v === null ? null : (sanitizeCell(v) as ExcelJS.CellValue);
+        cell.value = sanitized;
+        const align = c.align ?? (c.numFmt || typeof v === 'number' ? 'right' : 'left');
+        cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F172A' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+        cell.alignment = { vertical: 'middle', horizontal: align };
+        if (c.numFmt) cell.numFmt = c.numFmt;
+        cell.border = {
+          top: { style: 'medium', color: { argb: 'FF0F172A' } },
+          bottom: { style: 'double', color: { argb: 'FF0F172A' } },
+          left: THIN_BORDER,
+          right: THIN_BORDER,
+        };
+        maxLengths[i] = Math.max(maxLengths[i], displayLength(sanitized, c.numFmt) + 3);
+      });
+    }
+
+    // Apply bounded auto-fit column widths
+    s.columns.forEach((c, i) => {
+      const col = ws.getColumn(i + 1);
+      const bounded = Math.min(44, Math.max(10, Math.ceil(maxLengths[i])));
+      col.width = c.width ? Math.min(48, Math.max(c.width, bounded)) : bounded;
+    });
+
+    // Freeze header row & configure clean print layout
+    ws.views = [{ state: 'frozen', ySplit: start, showGridLines: true }];
+    if (titles.length && s.rows.length > 0) {
+      ws.autoFilter = {
+        from: { row: start, column: 1 },
+        to: { row: start + s.rows.length, column: colCount },
+      };
+    }
+    ws.pageSetup = {
+      paperSize: 9, // A4
+      orientation: colCount > 6 ? 'landscape' : 'portrait',
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 0,
+      printTitlesRow: `${start}:${start}`,
+      margins: { left: 0.35, right: 0.35, top: 0.45, bottom: 0.45, header: 0.2, footer: 0.2 },
+    };
   }
   const out = await wb.xlsx.writeBuffer();
   return Buffer.from(out as ArrayBuffer);

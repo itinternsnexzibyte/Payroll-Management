@@ -1,31 +1,57 @@
-import { createTemplateEngine } from '@nexzi/server-core';
+import { createTemplateEngine, Dec, formatIndianAmount } from '@nexzi/server-core';
 
 const hb = createTemplateEngine();
 hb.registerHelper('dash', (v: unknown) => {
-  if (v === null || v === undefined || v === '' || v === '0.00' || v === '0') return '-';
-  return String(v);
+  if (v === null || v === undefined || v === '' || v === '0.00' || v === '0') return '—';
+  const s = String(v).trim();
+  if (/^-?\d+(\.\d+)?$/.test(s)) return formatIndianAmount(s);
+  return s;
+});
+hb.registerHelper('sumDash', (...args: unknown[]) => {
+  // Last argument is Handlebars options object
+  const vals = args.slice(0, -1);
+  let total = new Dec(0);
+  for (const v of vals) {
+    if (v === null || v === undefined || v === '') continue;
+    const s = String(v).trim();
+    if (/^-?\d+(\.\d+)?$/.test(s)) total = total.add(new Dec(s));
+  }
+  if (total.isZero()) return '—';
+  return formatIndianAmount(total.toFixed(2));
+});
+hb.registerHelper('sumMoney', (...args: unknown[]) => {
+  const vals = args.slice(0, -1);
+  let total = new Dec(0);
+  for (const v of vals) {
+    if (v === null || v === undefined || v === '') continue;
+    const s = String(v).trim();
+    if (/^-?\d+(\.\d+)?$/.test(s)) total = total.add(new Dec(s));
+  }
+  return formatIndianAmount(total.toFixed(2));
 });
 
-const EPFO_EMBLEM_SVG = `<svg width="46" height="46" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-  <circle cx="32" cy="32" r="30" fill="none" stroke="#111" stroke-width="2.5"/>
-  <circle cx="32" cy="32" r="24" fill="none" stroke="#111" stroke-width="1.2" stroke-dasharray="3 2"/>
-  <circle cx="32" cy="32" r="14" fill="none" stroke="#111" stroke-width="1.5"/>
-  <text x="32" y="35" text-anchor="middle" font-family="Arial,sans-serif" font-size="10" font-weight="bold" fill="#111">EPFO</text>
-  <text x="32" y="14" text-anchor="middle" font-family="Arial,sans-serif" font-size="5.5" font-weight="bold" fill="#111">INDIA</text>
-  <text x="32" y="54" text-anchor="middle" font-family="Arial,sans-serif" font-size="5" font-weight="bold" fill="#111">PF ORGANISATION</text>
+const EPFO_EMBLEM_SVG = `<svg width="44" height="44" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <circle cx="32" cy="32" r="30" fill="#f8fafc" stroke="#0f172a" stroke-width="2.2"/>
+  <circle cx="32" cy="32" r="24" fill="none" stroke="#475569" stroke-width="1.1" stroke-dasharray="3 2"/>
+  <circle cx="32" cy="32" r="14" fill="#0f172a"/>
+  <text x="32" y="35.5" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="9.5" font-weight="bold" fill="#fff">EPFO</text>
+  <text x="32" y="13.5" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="5.5" font-weight="bold" fill="#0f172a">INDIA</text>
+  <text x="32" y="54.5" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="4.8" font-weight="bold" fill="#0f172a">PF ORGANISATION</text>
 </svg>`;
 
-const ESIC_EMBLEM_SVG = `<svg width="54" height="54" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-  <circle cx="32" cy="32" r="30" fill="#222"/>
-  <circle cx="32" cy="32" r="25" fill="none" stroke="#fff" stroke-width="1.5"/>
-  <circle cx="32" cy="32" r="16" fill="#fff"/>
-  <text x="32" y="35" text-anchor="middle" font-family="Arial,sans-serif" font-size="10" font-weight="bold" fill="#111">ESIC</text>
-  <text x="32" y="12.5" text-anchor="middle" font-family="Arial,sans-serif" font-size="4.8" font-weight="bold" fill="#fff">SOCIAL SECURITY</text>
-  <text x="32" y="55" text-anchor="middle" font-family="Arial,sans-serif" font-size="4.6" font-weight="bold" fill="#fff">EMPLOYEES STATE INS.</text>
+const ESIC_EMBLEM_SVG = `<svg width="46" height="46" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <circle cx="32" cy="32" r="30" fill="#0f172a"/>
+  <circle cx="32" cy="32" r="25" fill="none" stroke="#cbd5e1" stroke-width="1.4"/>
+  <circle cx="32" cy="32" r="15" fill="#fff"/>
+  <text x="32" y="35.5" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="9.5" font-weight="bold" fill="#0f172a">ESIC</text>
+  <text x="32" y="12.5" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="4.7" font-weight="bold" fill="#fff">SOCIAL SECURITY</text>
+  <text x="32" y="55" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="4.5" font-weight="bold" fill="#fff">EMPLOYEES STATE INS.</text>
 </svg>`;
+
+const FONT_STACK = `'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, Helvetica, sans-serif`;
 
 // ============================================================================
-// 1. PAY SHEET MONTH-WISE SUMMARY — ALL EMPLOYEES (Landscape A4, Image 3 format)
+// 1. PAY SHEET MONTH-WISE SUMMARY — ALL EMPLOYEES (Landscape A4)
 // ============================================================================
 
 export interface PaySheetRegisterRow {
@@ -120,54 +146,65 @@ export interface PaySheetRegisterData {
 
 const PAYSHEET_REGISTER_CSS = `
   * { box-sizing: border-box; }
-  body { font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 7.5px; margin: 0; }
-  .hdr { display: flex; justify-content: space-between; align-items: stretch; border: 1px solid #222; margin-bottom: 4px; }
-  .hdr-left { width: 28%; border-right: 1px solid #222; padding: 3px 5px; }
-  .hdr-left table { width: 100%; border-collapse: collapse; }
-  .hdr-left td { padding: 1.5px 2px; border-bottom: 1px solid #bbb; font-size: 7px; }
-  .hdr-left tr:last-child td { border-bottom: 0; }
-  .hdr-mid { flex: 1; text-align: center; padding: 5px 8px; display: flex; flex-direction: column; justify-content: center; }
-  .hdr-co { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .3px; }
-  .hdr-addr { font-size: 7.5px; text-transform: uppercase; margin-top: 2px; white-space: pre-line; }
-  .hdr-title { font-size: 8.5px; font-weight: 700; margin-top: 4px; }
-  .hdr-month { display: inline-block; background: #222; color: #fff; padding: 1px 14px; font-size: 8.5px; font-weight: 700; margin-left: 6px; letter-spacing: .4px; }
-  .hdr-right { width: 13%; border-left: 1px solid #222; padding: 4px 5px; font-size: 7.5px; display: flex; flex-direction: column; justify-content: center; }
-  .hdr-right div { margin: 2px 0; }
+  body { font-family: ${FONT_STACK}; color: #0f172a; font-size: 8px; margin: 0; line-height: 1.35; }
+  .accent { height: 3.5px; background: #0f172a; border-radius: 2px; margin-bottom: 6px; }
+  .status-banner { background: #fffbeb; border: 1px solid #f59e0b; border-left: 3.5px solid #d97706; color: #92400e; padding: 4px 8px; margin-bottom: 6px; font-size: 8px; border-radius: 3px; font-weight: 600; }
+  .hdr { display: flex; justify-content: space-between; align-items: stretch; border: 1px solid #cbd5e1; border-radius: 4px; overflow: hidden; margin-bottom: 8px; background: #fff; }
+  .hdr-left { width: 25%; border-right: 1px solid #cbd5e1; padding: 5px 8px; background: #f8fafc; display: flex; flex-direction: column; justify-content: center; gap: 3px; }
+  .hdr-left .lbl { font-size: 6.8px; font-weight: 700; text-transform: uppercase; color: #64748b; letter-spacing: .3px; }
+  .hdr-kv { display: flex; justify-content: space-between; font-size: 7.5px; border-top: 1px solid #e2e8f0; padding-top: 2px; }
+  .hdr-kv b { color: #334155; }
+  .hdr-mid { flex: 1; text-align: center; padding: 6px 10px; display: flex; flex-direction: column; justify-content: center; }
+  .hdr-co { font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: .35px; color: #0f172a; }
+  .hdr-addr { font-size: 7.5px; color: #475569; text-transform: uppercase; margin-top: 2px; white-space: pre-line; }
+  .hdr-title { font-size: 8.5px; font-weight: 700; margin-top: 5px; color: #334155; }
+  .hdr-month { display: inline-block; background: #0f172a; color: #fff; padding: 1.5px 10px; font-size: 8px; font-weight: 700; margin-left: 5px; border-radius: 3px; letter-spacing: .5px; }
+  .hdr-right { width: 16%; border-left: 1px solid #cbd5e1; padding: 5px 8px; background: #f8fafc; font-size: 7.5px; display: flex; flex-direction: column; justify-content: center; gap: 3px; }
+  .hdr-right div { display: flex; justify-content: space-between; gap: 4px; }
+  .hdr-right b { color: #475569; }
   table.sheet { width: 100%; border-collapse: collapse; table-layout: fixed; }
-  table.sheet th, table.sheet td { border: 1px solid #444; padding: 2px 3px; vertical-align: top; }
-  table.sheet thead th { background: #d9dde2; font-weight: 700; text-align: center; font-size: 6.8px; text-transform: uppercase; }
-  table.sheet thead tr.sub th { background: #eceff2; font-size: 6.2px; font-weight: 700; padding: 1.5px 2px; }
-  .emp-block { page-break-inside: avoid; }
-  .emp-name { background: #9ba3ae; color: #111; font-weight: 800; text-transform: uppercase; padding: 1.5px 3px; font-size: 7.2px; }
-  .stack { display: flex; flex-direction: column; gap: 1px; }
-  .stack > div { border-bottom: 1px dotted #ccc; padding: 1px 0; min-height: 11px; }
-  .stack > div:last-child { border-bottom: 0; }
-  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  table.sheet thead { display: table-header-group; }
+  table.sheet th, table.sheet td { border: 1px solid #e2e8f0; padding: 4px 4.5px; vertical-align: middle; overflow-wrap: break-word; }
+  table.sheet thead tr.grp th { background: #0f172a; color: #fff; font-weight: 700; text-align: center; font-size: 7px; text-transform: uppercase; letter-spacing: .5px; border-color: #334155; padding: 4px 3px; }
+  table.sheet thead tr.sub th { background: #1e293b; color: #e2e8f0; font-size: 6.7px; font-weight: 700; text-align: right; text-transform: uppercase; letter-spacing: .25px; border-color: #334155; padding: 4px 4px; }
+  table.sheet thead tr.sub th.l { text-align: left; }
+  table.sheet thead tr.sub th.c { text-align: center; }
+  table.sheet tbody tr { page-break-inside: avoid; }
+  table.sheet tbody tr:nth-child(even) { background: #f8fafc; }
+  .emp-name { font-weight: 700; font-size: 8.2px; color: #0f172a; text-transform: uppercase; }
+  .emp-id { font-size: 7px; font-weight: 700; color: #475569; background: #e2e8f0; padding: 0.5px 4px; border-radius: 2px; margin-left: 4px; }
+  .emp-meta { font-size: 6.8px; color: #475569; margin-top: 1.5px; line-height: 1.3; }
+  .emp-meta b { color: #334155; font-weight: 600; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .ctr { text-align: center; }
-  .bold { font-weight: 700; }
-  .shade { background: #aeb6c0; font-weight: 800; }
-  .net-cell { background: #9ba3ae; font-weight: 800; font-size: 8px; }
-  tfoot td { background: #d9dde2; font-weight: 800; font-size: 7.5px; border-top: 2px solid #111; }
-  .sig { height: 22px; }
-  .status-banner { background: #fff7ed; border: 1px solid #b45309; color: #7c2d12; padding: 3px 6px; margin-bottom: 4px; font-size: 7.5px; }
-  .summary-wrap { margin-top: 8px; page-break-inside: avoid; }
-  .summary-title { text-align: center; font-weight: 800; font-size: 9px; letter-spacing: 2px; border: 1.5px solid #111; border-bottom: 0; background: #d9dde2; padding: 3px 0; text-transform: uppercase; }
-  table.summary-tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }
-  table.summary-tbl td { border: 1px solid #333; padding: 2.5px 5px; font-size: 7.5px; }
-  table.summary-tbl td.lbl { background: #eceff2; font-weight: 700; }
-  table.summary-tbl td.val { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
-  table.summary-tbl td.net-hi { background: #d9dde2; font-weight: 800; font-size: 8.5px; text-align: right; }
+  .sub-txt { display: block; font-size: 6.5px; color: #64748b; margin-top: 1px; }
+  .col-gross { background: #f1f5f9; font-weight: 700; color: #0f172a; }
+  .col-ded { background: #fef2f2; font-weight: 700; color: #991b1b; }
+  .col-net { background: #ecfdf5; font-weight: 800; color: #065f46; }
+  table.sheet tfoot td { background: #e2e8f0; color: #0f172a; font-weight: 800; font-size: 7.8px; border-top: 2px solid #0f172a; border-bottom: 2px solid #0f172a; padding: 5px 4.5px; }
+  table.sheet tfoot td.col-net { background: #d1fae5; color: #064e3b; }
+  .summary-grid { display: flex; gap: 10px; margin-top: 10px; page-break-inside: avoid; align-items: stretch; }
+  .sum-card { flex: 1; border: 1px solid #cbd5e1; border-radius: 4px; overflow: hidden; display: flex; flex-direction: column; }
+  .sum-hdr { background: #1e293b; color: #fff; font-weight: 700; font-size: 7.8px; letter-spacing: .8px; padding: 4.5px 9px; text-transform: uppercase; }
+  table.sum-tbl { width: 100%; border-collapse: collapse; flex: 1; }
+  table.sum-tbl td { border-bottom: 1px solid #e2e8f0; padding: 3.5px 8px; font-size: 7.8px; }
+  table.sum-tbl tr:last-child td { border-bottom: 0; }
+  table.sum-tbl td.k { color: #475569; font-weight: 600; width: 32%; background: #f8fafc; border-right: 1px solid #e2e8f0; }
+  table.sum-tbl td.v { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; width: 18%; border-right: 1px solid #e2e8f0; }
+  table.sum-tbl td.v:last-child { border-right: 0; }
+  table.sum-tbl tr.hi td { background: #f1f5f9; font-weight: 800; color: #0f172a; border-top: 1.5px solid #cbd5e1; }
+  table.sum-tbl tr.net-hi td { background: #ecfdf5; color: #065f46; font-weight: 800; font-size: 8.8px; border-top: 1.5px solid #10b981; }
+  .foot-note { margin-top: 7px; text-align: center; font-size: 7.5px; color: #64748b; }
 `;
 
 const paySheetRegisterTemplate = hb.compile(`<!doctype html><html><head><meta charset="utf-8"><style>${PAYSHEET_REGISTER_CSS}</style></head><body>
+<div class="accent"></div>
 {{#if draftBanner}}<div class="status-banner">{{draftBanner}}</div>{{/if}}
 <div class="hdr">
   <div class="hdr-left">
-    <table>
-      <tr><td colspan="2" class="bold">Name &amp; Address of the Factory / Estt</td></tr>
-      <tr><td class="bold">ESI CODE NO</td><td>{{employerEsiCode}}</td></tr>
-      <tr><td class="bold">PF CODE NO</td><td>{{employerPfNumber}}</td></tr>
-    </table>
+    <div class="lbl">Factory / Establishment Registration</div>
+    <div class="hdr-kv"><b>ESI CODE NO</b><span>{{employerEsiCode}}</span></div>
+    <div class="hdr-kv"><b>PF CODE NO</b><span>{{employerPfNumber}}</span></div>
   </div>
   <div class="hdr-mid">
     <div class="hdr-co">{{companyName}}</div>
@@ -175,214 +212,140 @@ const paySheetRegisterTemplate = hb.compile(`<!doctype html><html><head><meta ch
     <div class="hdr-title">PAY SHEET FOR THE MONTH OF <span class="hdr-month">{{periodUpper}}</span></div>
   </div>
   <div class="hdr-right">
-    <div><b>STATUS:</b> {{runStatus}}</div>
-    <div><b>FILE NO:</b> {{fileNo}}</div>
-    <div><b>EMPLOYEES:</b> {{rows.length}}</div>
+    <div><b>STATUS</b><span>{{runStatus}}</span></div>
+    <div><b>FILE NO</b><span>{{fileNo}}</span></div>
+    <div><b>EMPLOYEES</b><span>{{rows.length}}</span></div>
   </div>
 </div>
 
 <table class="sheet">
   <thead>
-    <tr>
-      <th style="width:2.5%">SNO</th>
-      <th style="width:5.5%">IDNO</th>
-      <th style="width:18%">EMPLOYEES DETAILS</th>
-      <th style="width:6.5%">ATTENDANCE</th>
-      <th colspan="3" style="width:17.5%">RATE OF PAY</th>
-      <th colspan="3" style="width:18.5%">EARNED WAGES</th>
-      <th colspan="3" style="width:18%">DEDUCTIONS</th>
-      <th style="width:13.5%">WAGES / NET</th>
+    <tr class="grp">
+      <th style="width:2.5%">#</th>
+      <th style="width:19.5%">Employee Details</th>
+      <th style="width:5.5%">Days</th>
+      <th style="width:6.8%">Rate</th>
+      <th colspan="4" style="width:26%">Earned Wages (INR)</th>
+      <th colspan="6" style="width:31.7%">Deductions (INR)</th>
+      <th style="width:8%">Net Pay</th>
     </tr>
     <tr class="sub">
-      <th>#</th>
-      <th>EMP ID</th>
-      <th>NAME / DESIG / PF / UAN / DOJ / ESI</th>
-      <th>PRE / LOP / PAYABLE</th>
-      <th>BASIC</th>
-      <th>SPECIAL (DA &amp; HRA) / CONV</th>
-      <th>OTHER / TOTAL</th>
-      <th>BASIC</th>
-      <th>SPECIAL (DA &amp; HRA) / CONV</th>
-      <th>OTHER / GROSS</th>
-      <th>EPF / P.TAX / ADV</th>
-      <th>ESI / LOP / TDS</th>
-      <th>OTHER / TOT DED</th>
-      <th>EPF / ESI / NET WAGES</th>
+      <th class="c">No</th>
+      <th class="l">Name · ID · Role · PF / UAN / ESI</th>
+      <th class="c">Pay/LOP</th>
+      <th>Monthly</th>
+      <th style="width:6.5%">Basic</th>
+      <th style="width:7.2%">Special (DA&amp;HRA)</th>
+      <th style="width:5.5%">Conv.</th>
+      <th style="width:6.8%">Gross</th>
+      <th style="width:5.2%">EPF</th>
+      <th style="width:4.8%">ESI</th>
+      <th style="width:4.8%">P.Tax</th>
+      <th style="width:5.5%">Advance</th>
+      <th style="width:5.2%">Other</th>
+      <th style="width:6.2%">Tot Ded</th>
+      <th>Net (INR)</th>
     </tr>
   </thead>
   <tbody>
     {{#each rows}}
-    <tr class="emp-block">
-      <td class="ctr bold">{{sno}}</td>
-      <td class="ctr bold">{{employeeCode}}</td>
+    <tr>
+      <td class="ctr" style="font-weight:700;color:#475569">{{sno}}</td>
       <td>
-        <div class="emp-name">{{employeeName}}</div>
-        <div class="stack">
-          <div>{{designation}}{{#if department}} · {{department}}{{/if}}</div>
-          <div><b>DOJ:</b> {{dateJoined}} &nbsp;|&nbsp; <b>ESI:</b> {{esiNumber}}</div>
-          <div><b>PF:</b> {{pfNumber}}</div>
-          <div><b>UAN:</b> {{uan}}</div>
-        </div>
+        <div><span class="emp-name">{{employeeName}}</span><span class="emp-id">{{employeeCode}}</span></div>
+        <div class="emp-meta">{{designation}}{{#if department}} · {{department}}{{/if}} · <b>DOJ:</b> {{dateJoined}}</div>
+        <div class="emp-meta"><b>PF:</b> {{pfNumber}} · <b>ESI:</b> {{esiNumber}} · <b>UAN:</b> {{uan}}</div>
       </td>
-      <td class="num">
-        <div class="stack">
-          <div><b>{{presentDays}}</b></div>
-          <div>{{leavesDays}}</div>
-          <div>{{payableDays}}</div>
-          <div>/{{daysInMonth}}</div>
-        </div>
-      </td>
-      <td class="num">
-        <div class="stack">
-          <div class="bold">{{money rate.basic}}</div>
-        </div>
-      </td>
-      <td class="num">
-        <div class="stack">
-          <div>{{dash rate.special}}</div>
-          <div>{{dash rate.conveyance}}</div>
-        </div>
-      </td>
-      <td class="num">
-        <div class="stack">
-          <div>{{dash rate.other}}</div>
-          <div class="shade">{{money rate.total}}</div>
-        </div>
-      </td>
-      <td class="num">
-        <div class="stack">
-          <div class="bold">{{money earned.basic}}</div>
-        </div>
-      </td>
-      <td class="num">
-        <div class="stack">
-          <div>{{dash earned.special}}</div>
-          <div>{{dash earned.conveyance}}</div>
-        </div>
-      </td>
-      <td class="num">
-        <div class="stack">
-          <div>{{dash earned.other}}</div>
-          <div class="shade">{{money earned.gross}}</div>
-        </div>
-      </td>
-      <td class="num">
-        <div class="stack">
-          <div>{{dash deductions.epf}}</div>
-          <div>{{dash deductions.pt}}</div>
-          <div>{{dash deductions.advance}}</div>
-        </div>
-      </td>
-      <td class="num">
-        <div class="stack">
-          <div>{{dash deductions.esi}}</div>
-          <div>{{dash deductions.lop}}</div>
-          <div>{{dash deductions.tds}}</div>
-        </div>
-      </td>
-      <td class="num">
-        <div class="stack">
-          <div>{{dash deductions.other}}</div>
-          <div class="shade">{{money deductions.totalDeductions}}</div>
-        </div>
-      </td>
-      <td class="num">
-        <div class="stack">
-          <div><b>EPF:</b> {{dash epfWages}}</div>
-          <div><b>ESI:</b> {{esiWages}}</div>
-          <div class="net-cell">NET: {{money netPay}}</div>
-          <div class="sig"></div>
-        </div>
-      </td>
+      <td class="ctr"><b>{{payableDays}}</b>/{{daysInMonth}}<span class="sub-txt">LOP: {{leavesDays}}</span></td>
+      <td class="num">{{money rate.total}}</td>
+      <td class="num">{{money earned.basic}}</td>
+      <td class="num">{{dash earned.special}}</td>
+      <td class="num">{{dash earned.conveyance}}</td>
+      <td class="num col-gross">{{money earned.gross}}</td>
+      <td class="num">{{dash deductions.epf}}</td>
+      <td class="num">{{dash deductions.esi}}</td>
+      <td class="num">{{dash deductions.pt}}</td>
+      <td class="num">{{dash deductions.advance}}</td>
+      <td class="num">{{sumDash deductions.lop deductions.tds deductions.other}}</td>
+      <td class="num col-ded">{{money deductions.totalDeductions}}</td>
+      <td class="num col-net">{{money netPay}}</td>
     </tr>
     {{/each}}
   </tbody>
   <tfoot>
     <tr>
-      <td colspan="4" class="ctr">TOTAL ({{rows.length}} EMPLOYEES)</td>
-      <td colspan="3" class="num">Rate Total: {{money totals.rateTotal}}</td>
-      <td class="num">Basic:<br>{{money totals.earnedBasic}}</td>
-      <td class="num">Special (DA &amp; HRA):<br>{{money totals.earnedSpecial}}</td>
-      <td class="num">Conv: {{money totals.earnedConveyance}}<br>Gross: {{money totals.gross}}</td>
-      <td class="num">EPF: {{money totals.epf}}<br>PT: {{money totals.pt}}<br>Adv: {{money totals.advance}}</td>
-      <td class="num">ESI: {{money totals.esi}}<br>LOP: {{money totals.lop}}<br>TDS: {{money totals.tds}}</td>
-      <td class="num">Tot Ded:<br>{{money totals.totalDeductions}}</td>
-      <td class="num">EPF W: {{money totals.epfWages}}<br>ESI W: {{money totals.esiWages}}<br>NET: {{money totals.netPay}}</td>
+      <td colspan="3" class="ctr">TOTAL ({{rows.length}} EMPLOYEES)</td>
+      <td class="num">{{money totals.rateTotal}}</td>
+      <td class="num">{{money totals.earnedBasic}}</td>
+      <td class="num">{{money totals.earnedSpecial}}</td>
+      <td class="num">{{money totals.earnedConveyance}}</td>
+      <td class="num">{{money totals.gross}}</td>
+      <td class="num">{{money totals.epf}}</td>
+      <td class="num">{{money totals.esi}}</td>
+      <td class="num">{{money totals.pt}}</td>
+      <td class="num">{{money totals.advance}}</td>
+      <td class="num">{{sumMoney totals.lop totals.tds}}</td>
+      <td class="num">{{money totals.totalDeductions}}</td>
+      <td class="num col-net">{{money totals.netPay}}</td>
     </tr>
   </tfoot>
 </table>
 
-<div class="summary-wrap">
-  <div class="summary-title">PAYSLIP SUMMARY — {{periodUpper}}</div>
-  <table class="summary-tbl">
-    <tr>
-      <td class="lbl" style="width:16%">EARNINGS</td>
-      <td class="lbl" style="width:17%">Basic Salary: {{money totals.earnedBasic}}</td>
-      <td class="lbl" style="width:21%">Special Allowance (DA &amp; HRA): {{money totals.earnedSpecial}}</td>
-      <td class="lbl" style="width:16%">Conveyance: {{money totals.earnedConveyance}}</td>
-      <td class="lbl" style="width:15%">TOTAL EARNINGS</td>
-      <td class="val" style="width:15%">{{money totals.gross}}</td>
-    </tr>
-    <tr>
-      <td class="lbl">CONTRIBUTIONS</td>
-      <td class="lbl" colspan="3">Employee Provident Fund (EPF): {{money totals.epf}}</td>
-      <td class="lbl">TOTAL CONTRIBUTIONS</td>
-      <td class="val">{{money totals.epf}}</td>
-    </tr>
-    <tr>
-      <td class="lbl">TAXES &amp; DEDUCTIONS</td>
-      <td class="lbl">ESI: {{money totals.esi}}</td>
-      <td class="lbl">Prof. Tax: {{money totals.pt}} &nbsp;|&nbsp; Advance: {{money totals.advance}}</td>
-      <td class="lbl">LOP: {{money totals.lop}} &nbsp;|&nbsp; TDS: {{money totals.tds}}</td>
-      <td class="lbl">TOTAL DEDUCTIONS</td>
-      <td class="val">{{money totals.totalDeductions}}</td>
-    </tr>
-    <tr>
-      <td class="lbl">EMPLOYER SHARE</td>
-      <td class="lbl">Employer PF: {{money summary.employerPf}}</td>
-      <td class="lbl" colspan="2">Employer ESI: {{money summary.employerEsi}}</td>
-      <td class="lbl">NET SALARY PAYABLE</td>
-      <td class="net-hi">{{money totals.netPay}}</td>
-    </tr>
-  </table>
+<div class="summary-grid">
+  <div class="sum-card">
+    <div class="sum-hdr">PAYSLIP SUMMARY — {{periodUpper}}</div>
+    <table class="sum-tbl">
+      <tr>
+        <td class="k">Basic Salary</td><td class="v">{{money totals.earnedBasic}}</td>
+        <td class="k">EPF (Employee)</td><td class="v">{{money totals.epf}}</td>
+      </tr>
+      <tr>
+        <td class="k">Special Allowance (DA &amp; HRA)</td><td class="v">{{money totals.earnedSpecial}}</td>
+        <td class="k">ESI (Employee)</td><td class="v">{{money totals.esi}}</td>
+      </tr>
+      <tr>
+        <td class="k">Conveyance</td><td class="v">{{money totals.earnedConveyance}}</td>
+        <td class="k">Prof. Tax / Advance</td><td class="v">{{money totals.pt}} / {{money totals.advance}}</td>
+      </tr>
+      <tr>
+        <td class="k">Employer PF / ESI</td><td class="v">{{money summary.employerPf}} / {{money summary.employerEsi}}</td>
+        <td class="k">LOP / TDS</td><td class="v">{{money totals.lop}} / {{money totals.tds}}</td>
+      </tr>
+      <tr class="hi">
+        <td class="k">Total Earnings (Gross)</td><td class="v">{{money totals.gross}}</td>
+        <td class="k">Total Deductions</td><td class="v">{{money totals.totalDeductions}}</td>
+      </tr>
+    </table>
+  </div>
+
+  <div class="sum-card">
+    <div class="sum-hdr">STATUTORY SUMMARY</div>
+    <table class="sum-tbl">
+      <tr>
+        <td class="k">Total Employees</td><td class="v">{{summary.totalEmployees}}</td>
+        <td class="k">EPF Wages</td><td class="v">{{money totals.epfWages}}</td>
+      </tr>
+      <tr>
+        <td class="k">EPF Covered / Exempt</td><td class="v">{{summary.epfCoveredEmployees}} / {{summary.epfExemptEmployees}}</td>
+        <td class="k">Employer PF</td><td class="v">{{money summary.employerPf}}</td>
+      </tr>
+      <tr>
+        <td class="k">ESI Covered / Exempt</td><td class="v">{{summary.esiCoveredEmployees}} / {{summary.esiExemptEmployees}}</td>
+        <td class="k">ESI Wages</td><td class="v">{{money totals.esiWages}}</td>
+      </tr>
+      <tr>
+        <td class="k">EPF / ESI Exempt Gross</td><td class="v">{{money summary.epfExemptGross}} / {{money summary.esiExemptWages}}</td>
+        <td class="k">Employer ESI</td><td class="v">{{money summary.employerEsi}}</td>
+      </tr>
+      <tr class="net-hi">
+        <td class="k" colspan="2" style="background:#ecfdf5;color:#065f46;border-right:0;">NET WAGES PAID</td>
+        <td class="v" colspan="2" style="color:#065f46;">₹ {{money totals.netPay}}</td>
+      </tr>
+    </table>
+  </div>
 </div>
 
-<div class="summary-wrap">
-  <div class="summary-title">STATUTORY SUMMARY</div>
-  <table class="summary-tbl">
-    <tr>
-      <td class="lbl" style="width:15%">Total No of Employees</td><td class="val" style="width:7%">{{summary.totalEmployees}}</td>
-      <td class="lbl" style="width:12%">GROSS WAGES</td><td class="val" style="width:10%">{{money totals.gross}}</td>
-      <td class="lbl" style="width:11%">PROF.TAX DED</td><td class="val" style="width:9%">{{money totals.pt}}</td>
-      <td class="lbl" style="width:11%">ADVANCE DED</td><td class="val" style="width:9%">{{money totals.advance}}</td>
-      <td class="lbl" style="width:16%" colspan="2">NET WAGES PAID</td>
-    </tr>
-    <tr>
-      <td class="lbl">No of EPF Covered Employees</td><td class="val">{{summary.epfCoveredEmployees}}</td>
-      <td class="lbl">EPF WAGES</td><td class="val">{{money totals.epfWages}}</td>
-      <td class="lbl">EPF DED (EE)</td><td class="val">{{money totals.epf}}</td>
-      <td class="lbl">EMPLOYER PF</td><td class="val">{{money summary.employerPf}}</td>
-      <td class="net-hi" colspan="2" rowspan="3">{{money totals.netPay}}</td>
-    </tr>
-    <tr>
-      <td class="lbl">No of ESI Covered Employees</td><td class="val">{{summary.esiCoveredEmployees}}</td>
-      <td class="lbl">ESI WAGES</td><td class="val">{{money totals.esiWages}}</td>
-      <td class="lbl">ESI DED (EE)</td><td class="val">{{money totals.esi}}</td>
-      <td class="lbl">EMPLOYER ESI</td><td class="val">{{money summary.employerEsi}}</td>
-    </tr>
-    <tr>
-      <td class="lbl">EPF Exempt Empls</td><td class="val">{{summary.epfExemptEmployees}}</td>
-      <td class="lbl">EPF Exempt Gross</td><td class="val">{{money summary.epfExemptGross}}</td>
-      <td class="lbl">LOP / TDS DED</td><td class="val">{{money totals.lop}} / {{money totals.tds}}</td>
-      <td class="lbl">TOTAL DED</td><td class="val">{{money totals.totalDeductions}}</td>
-    </tr>
-    <tr>
-      <td class="lbl">ESI Exempt Empl</td><td class="val">{{summary.esiExemptEmployees}}</td>
-      <td class="lbl">ESI Exempt Wages</td><td class="val">{{money summary.esiExemptWages}}</td>
-      <td class="lbl" colspan="6" style="text-align:center;font-weight:600;background:#fff">Note : This is Computer Generated Pay Sheet. Signature not required</td>
-    </tr>
-  </table>
-</div>
+<div class="foot-note"><b>Note:</b> This is a Computer Generated Pay Sheet. Signature not required.</div>
 </body></html>`);
 
 export const renderPaySheetRegisterHtml = (data: PaySheetRegisterData) =>
@@ -392,7 +355,7 @@ export const renderPaySheetRegisterHtml = (data: PaySheetRegisterData) =>
   });
 
 // ============================================================================
-// 2. INDIVIDUAL PAYSLIPS — COMPACT 3-PER-PAGE CLASSIC FORMAT (Image 4 format)
+// 2. INDIVIDUAL PAYSLIPS — COMPACT 3-PER-PAGE FORMAT
 // ============================================================================
 
 export interface CompactPayslipItem {
@@ -451,35 +414,34 @@ export interface CompactPayslipsData {
 
 const COMPACT_SLIP_CSS = `
   * { box-sizing: border-box; }
-  body { font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 8.5px; margin: 0; }
-  .slip-card { border: 1.5px solid #111; margin-bottom: 10px; page-break-inside: avoid; }
+  body { font-family: ${FONT_STACK}; color: #0f172a; font-size: 8.5px; margin: 0; line-height: 1.35; }
+  .slip-card { border: 1.2px solid #94a3b8; border-top: 3px solid #0f172a; border-radius: 4px; overflow: hidden; margin-bottom: 12px; page-break-inside: avoid; }
   .slip-card:nth-child(3n) { page-break-after: always; }
   .slip-card:last-child { page-break-after: auto; margin-bottom: 0; }
-  .slip-top { display: flex; justify-content: space-between; align-items: flex-start; padding: 5px 8px 4px; border-bottom: 1px solid #111; }
-  .slip-co { flex: 1; text-align: center; }
-  .slip-co h1 { font-size: 11.5px; font-weight: 800; margin: 0; text-transform: uppercase; }
-  .slip-co .addr { font-size: 7.8px; text-transform: uppercase; margin-top: 2px; white-space: pre-line; }
-  .file-box { border: 1px solid #111; text-align: center; min-width: 58px; font-size: 7.5px; }
-  .file-box .fh { background: #e5e7eb; border-bottom: 1px solid #111; font-weight: 700; padding: 1.5px 4px; }
-  .file-box .fv { padding: 2px 4px; font-weight: 700; }
-  .slip-bar { display: flex; justify-content: space-between; align-items: center; background: #d1d5db; border-bottom: 1px solid #111; padding: 2.5px 8px; font-weight: 700; font-size: 8.5px; }
+  .wm-bar { background: #fffbeb; border-bottom: 1px solid #f59e0b; color: #92400e; padding: 2.5px 8px; font-size: 7.5px; font-weight: 700; text-align: center; }
+  .slip-top { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border-bottom: 1px solid #cbd5e1; background: #f8fafc; }
+  .slip-co h1 { font-size: 11px; font-weight: 800; margin: 0; text-transform: uppercase; color: #0f172a; letter-spacing: .25px; }
+  .slip-co .addr { font-size: 7.5px; color: #475569; margin-top: 1.5px; white-space: pre-line; }
+  .file-box { border: 1px solid #cbd5e1; border-radius: 3px; text-align: center; min-width: 64px; font-size: 7.3px; background: #fff; overflow: hidden; }
+  .file-box .fh { background: #1e293b; color: #fff; font-weight: 700; padding: 1.5px 6px; letter-spacing: .4px; }
+  .file-box .fv { padding: 2.5px 6px; font-weight: 700; color: #0f172a; }
+  .slip-bar { display: flex; justify-content: space-between; align-items: center; background: #0f172a; color: #fff; padding: 3.5px 10px; font-weight: 700; font-size: 8.2px; letter-spacing: .3px; }
   .meta-tbl { width: 100%; border-collapse: collapse; }
-  .meta-tbl td { border: 1px solid #555; padding: 2px 5px; font-size: 8px; }
-  .meta-tbl td.k { background: #f3f4f6; font-weight: 700; width: 22%; }
-  .meta-tbl td.v { font-weight: 600; width: 28%; }
+  .meta-tbl td { border: 1px solid #e2e8f0; padding: 3px 7px; font-size: 7.8px; }
+  .meta-tbl td.k { background: #f8fafc; color: #475569; font-weight: 700; width: 20%; text-transform: uppercase; font-size: 7px; letter-spacing: .2px; }
+  .meta-tbl td.v { font-weight: 600; color: #0f172a; width: 30%; }
   .cols-tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }
-  .cols-tbl th { background: #d9dde2; border: 1px solid #333; padding: 2.5px 4px; text-align: center; font-size: 8px; font-weight: 800; }
-  .cols-tbl td { border: 1px solid #555; padding: 0; vertical-align: top; }
+  .cols-tbl th { background: #1e293b; color: #fff; border: 1px solid #334155; padding: 3.5px 6px; text-align: left; font-size: 7.3px; font-weight: 700; text-transform: uppercase; letter-spacing: .35px; }
+  .cols-tbl td { border: 1px solid #cbd5e1; padding: 0; vertical-align: top; }
   .inner { width: 100%; border-collapse: collapse; }
-  .inner td { border: 0; border-bottom: 1px solid #d1d5db; padding: 1.8px 4px; font-size: 7.8px; }
+  .inner td { border: 0; border-bottom: 1px solid #f1f5f9; padding: 2.5px 6px; font-size: 7.8px; }
   .inner tr:last-child td { border-bottom: 0; }
-  .inner .num { text-align: right; font-variant-numeric: tabular-nums; }
-  .inner .tot td { font-weight: 800; background: #eceff2; border-top: 1px solid #333; }
-  .net-box { margin: 5px 4px 4px; border: 1.5px solid #111; background: #e5e7eb; padding: 4px 6px; text-align: center; }
-  .net-box .lbl { font-size: 7.5px; font-weight: 800; text-transform: uppercase; }
-  .net-box .amt { font-size: 11px; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; }
-  .slip-foot { padding: 3px 8px; font-size: 7.5px; border-top: 1px solid #333; display: flex; justify-content: space-between; }
-  .wm-bar { background: #fff7ed; border-bottom: 1px solid #b45309; color: #7c2d12; padding: 2px 8px; font-size: 7.5px; font-weight: 700; text-align: center; }
+  .inner .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .inner .tot td { font-weight: 700; background: #f1f5f9; color: #0f172a; border-top: 1px solid #cbd5e1; padding: 3px 6px; }
+  .net-box { margin: 5px 6px 6px; border: 1px solid #10b981; border-left: 3.5px solid #059669; background: #ecfdf5; border-radius: 3px; padding: 4.5px 7px; display: flex; justify-content: space-between; align-items: center; }
+  .net-box .lbl { font-size: 7.2px; font-weight: 800; text-transform: uppercase; color: #065f46; letter-spacing: .3px; }
+  .net-box .amt { font-size: 10.5px; font-weight: 800; color: #064e3b; font-variant-numeric: tabular-nums; }
+  .slip-foot { padding: 3.5px 10px; font-size: 7.3px; color: #64748b; background: #f8fafc; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; }
 `;
 
 const compactPayslipsTemplate = hb.compile(`<!doctype html><html><head><meta charset="utf-8"><style>${COMPACT_SLIP_CSS}</style></head><body>
@@ -503,68 +465,67 @@ const compactPayslipsTemplate = hb.compile(`<!doctype html><html><head><meta cha
   </div>
   <table class="meta-tbl">
     <tr>
-      <td class="k">NAME OF THE EMPLOYEE</td><td class="v">{{employeeName}}</td>
-      <td class="k">DATE OF JOINING</td><td class="v">{{dateJoined}}</td>
+      <td class="k">Name of Employee</td><td class="v">{{employeeName}}</td>
+      <td class="k">Date of Joining</td><td class="v">{{dateJoined}}</td>
     </tr>
     <tr>
-      <td class="k">DEPARTMENT</td><td class="v">{{department}}</td>
-      <td class="k">PF A/C NO</td><td class="v">{{pfNumber}}</td>
+      <td class="k">Department</td><td class="v">{{department}}</td>
+      <td class="k">PF A/C No</td><td class="v">{{pfNumber}}</td>
     </tr>
     <tr>
-      <td class="k">DESIGNATION</td><td class="v">{{designation}}</td>
-      <td class="k">ESIACNO</td><td class="v">{{esiNumber}}</td>
+      <td class="k">Designation</td><td class="v">{{designation}}</td>
+      <td class="k">ESI A/C No</td><td class="v">{{esiNumber}}</td>
     </tr>
   </table>
   <table class="cols-tbl">
     <thead>
       <tr>
-        <th style="width:24%">RATE OF PAY</th>
-        <th style="width:24%">ATTENDANCE DETAILS</th>
-        <th style="width:26%">EARNED WAGES</th>
-        <th style="width:26%">DEDUCTIONS</th>
+        <th style="width:24%">Rate of Pay</th>
+        <th style="width:22%">Attendance</th>
+        <th style="width:26%">Earned Wages</th>
+        <th style="width:28%">Deductions</th>
       </tr>
     </thead>
     <tbody>
       <tr>
         <td>
           <table class="inner">
-            <tr><td>BASIC</td><td class="num">{{money rate.basic}}</td></tr>
-            <tr><td>SPECIAL (DA &amp; HRA)</td><td class="num">{{money rate.special}}</td></tr>
-            <tr><td>CONVEYANCE</td><td class="num">{{money rate.conveyance}}</td></tr>
-            <tr><td>OTH_ALL</td><td class="num">{{money rate.other}}</td></tr>
-            <tr class="tot"><td>TOTAL</td><td class="num">{{money rate.total}}</td></tr>
+            <tr><td>Basic</td><td class="num">{{money rate.basic}}</td></tr>
+            <tr><td>Special (DA &amp; HRA)</td><td class="num">{{money rate.special}}</td></tr>
+            <tr><td>Conveyance</td><td class="num">{{money rate.conveyance}}</td></tr>
+            <tr><td>Other Allow.</td><td class="num">{{dash rate.other}}</td></tr>
+            <tr class="tot"><td>Total</td><td class="num">{{money rate.total}}</td></tr>
           </table>
         </td>
         <td>
           <table class="inner">
-            <tr><td>PRESENT DAYS</td><td class="num">{{presentDays}}</td></tr>
-            <tr><td>LEAVES / LOP</td><td class="num">{{leavesDays}}</td></tr>
-            <tr><td>PAYABLE DAYS</td><td class="num">{{payableDays}}</td></tr>
-            <tr><td>MONTH DAYS</td><td class="num">{{daysInMonth}}</td></tr>
+            <tr><td>Present Days</td><td class="num">{{presentDays}}</td></tr>
+            <tr><td>Leaves / LOP</td><td class="num">{{leavesDays}}</td></tr>
+            <tr><td>Payable Days</td><td class="num">{{payableDays}}</td></tr>
+            <tr><td>Month Days</td><td class="num">{{daysInMonth}}</td></tr>
           </table>
         </td>
         <td>
           <table class="inner">
-            <tr><td>BASIC</td><td class="num">{{money earned.basic}}</td></tr>
-            <tr><td>SPECIAL (DA &amp; HRA)</td><td class="num">{{money earned.special}}</td></tr>
-            <tr><td>CONVEYANCE</td><td class="num">{{money earned.conveyance}}</td></tr>
-            <tr><td>OTH_ALL</td><td class="num">{{money earned.other}}</td></tr>
-            <tr class="tot"><td>TOTAL</td><td class="num">{{money earned.total}}</td></tr>
+            <tr><td>Basic</td><td class="num">{{money earned.basic}}</td></tr>
+            <tr><td>Special (DA &amp; HRA)</td><td class="num">{{money earned.special}}</td></tr>
+            <tr><td>Conveyance</td><td class="num">{{money earned.conveyance}}</td></tr>
+            <tr><td>Other Allow.</td><td class="num">{{dash earned.other}}</td></tr>
+            <tr class="tot"><td>Gross Earned</td><td class="num">{{money earned.total}}</td></tr>
           </table>
         </td>
         <td>
           <table class="inner">
-            <tr><td>EPF</td><td class="num">{{money deductions.epf}}</td></tr>
-            <tr><td>ESI</td><td class="num">{{money deductions.esi}}</td></tr>
-            <tr><td>PROF.TAX</td><td class="num">{{money deductions.pt}}</td></tr>
-            <tr><td>ADVANCE</td><td class="num">{{money deductions.advance}}</td></tr>
-            <tr><td>LOP / OTHER</td><td class="num">{{money deductions.lop}}</td></tr>
-            <tr><td>TDS</td><td class="num">{{money deductions.tds}}</td></tr>
-            <tr class="tot"><td>TOTAL DED</td><td class="num">{{money deductions.total}}</td></tr>
+            <tr><td>EPF</td><td class="num">{{dash deductions.epf}}</td></tr>
+            <tr><td>ESI</td><td class="num">{{dash deductions.esi}}</td></tr>
+            <tr><td>Prof. Tax</td><td class="num">{{dash deductions.pt}}</td></tr>
+            <tr><td>Advance</td><td class="num">{{dash deductions.advance}}</td></tr>
+            <tr><td>LOP / TDS</td><td class="num">{{sumDash deductions.lop deductions.tds}}</td></tr>
+            <tr class="tot"><td>Total Ded.</td><td class="num">{{money deductions.total}}</td></tr>
           </table>
           <div class="net-box">
-            <div class="lbl">NET WAGES PAID</div>
-            <div class="amt">₹ {{money netPay}}</div>
+            <span class="lbl">NET WAGES PAID</span>
+            <span class="amt">₹ {{money netPay}}</span>
           </div>
         </td>
       </tr>
@@ -572,7 +533,7 @@ const compactPayslipsTemplate = hb.compile(`<!doctype html><html><head><meta cha
   </table>
   <div class="slip-foot">
     <span><b>Note:</b> This is Computer Generated Slip. Signature not required.</span>
-    <span>Payroll Status: {{../runStatus}}</span>
+    <span>Status: <b>{{../runStatus}}</b></span>
   </div>
 </div>
 {{/each}}
@@ -585,7 +546,7 @@ export const renderCompactPayslipsHtml = (data: CompactPayslipsData) =>
   });
 
 // ============================================================================
-// 3. EPFO ELECTRONIC CHALLAN CUM RETURN (ECR) (Landscape A4, Image 5 format)
+// 3. EPFO ELECTRONIC CHALLAN CUM RETURN (ECR) (Landscape A4)
 // ============================================================================
 
 export interface EpfoEcrDocData {
@@ -636,28 +597,35 @@ export interface EpfoEcrDocData {
 
 const EPFO_ECR_CSS = `
   * { box-sizing: border-box; }
-  body { font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 9.5px; margin: 0; }
-  .epfo-hdr { display: flex; align-items: center; justify-content: center; gap: 14px; margin-bottom: 10px; }
+  body { font-family: ${FONT_STACK}; color: #0f172a; font-size: 9.2px; margin: 0; line-height: 1.4; }
+  .accent { height: 4px; background: #0f172a; border-radius: 2px; margin-bottom: 10px; }
+  .banner { border: 1px solid #f59e0b; border-left: 3.5px solid #d97706; background: #fffbeb; color: #92400e; padding: 5px 10px; margin-bottom: 8px; font-size: 8.5px; border-radius: 3px; }
+  .epfo-hdr { display: flex; align-items: center; justify-content: center; gap: 14px; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1.5px solid #cbd5e1; }
   .epfo-hdr-text { text-align: center; }
-  .epfo-hdr-text h1 { font-size: 13px; font-weight: 800; margin: 0; letter-spacing: .3px; }
-  .epfo-hdr-text h2 { font-size: 11px; font-weight: 700; margin: 3px 0 0; }
-  table.ecr { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
-  table.ecr th, table.ecr td { border: 1px solid #333; padding: 4px 6px; }
-  table.ecr .sec { background: #e5e7eb; font-weight: 800; text-align: left; font-size: 9.5px; }
-  table.ecr .k { font-weight: 700; width: 24%; background: #f9fafb; }
-  table.ecr .v { width: 26%; }
-  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .epfo-hdr-text h1 { font-size: 13.5px; font-weight: 800; margin: 0; letter-spacing: .4px; color: #0f172a; }
+  .epfo-hdr-text h2 { font-size: 10.5px; font-weight: 700; margin: 3px 0 0; color: #475569; letter-spacing: .3px; }
+  table.ecr { width: 100%; border-collapse: collapse; margin-bottom: 10px; border: 1px solid #cbd5e1; }
+  table.ecr th, table.ecr td { border: 1px solid #e2e8f0; padding: 5px 8px; }
+  table.ecr .sec { background: #1e293b; color: #fff; font-weight: 700; text-align: left; font-size: 8.8px; letter-spacing: .4px; text-transform: uppercase; border-color: #334155; }
+  table.ecr .k { font-weight: 600; width: 25%; background: #f8fafc; color: #475569; }
+  table.ecr .v { width: 25%; color: #0f172a; font-weight: 600; }
+  table.ecr tr.remit td { background: #ecfdf5; color: #065f46; font-weight: 800; font-size: 10px; border-top: 1.5px solid #10b981; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .ctr { text-align: center; }
-  .banner { border: 1px solid #b45309; background: #fff7ed; color: #7c2d12; padding: 4px 8px; margin-bottom: 6px; font-size: 8.5px; }
   .page2 { page-break-before: always; }
-  table.sched { width: 100%; border-collapse: collapse; font-size: 8.5px; }
-  table.sched th, table.sched td { border: 1px solid #333; padding: 3.5px 5px; }
-  table.sched th { background: #e5e7eb; font-weight: 700; text-align: left; }
+  table.sched { width: 100%; border-collapse: collapse; font-size: 8.3px; }
+  table.sched thead { display: table-header-group; }
+  table.sched th, table.sched td { border: 1px solid #e2e8f0; padding: 5px 5.5px; }
+  table.sched th { background: #1e293b; color: #fff; font-weight: 700; text-align: left; font-size: 7.6px; text-transform: uppercase; letter-spacing: .25px; border-color: #334155; }
   table.sched th.num { text-align: right; }
-  table.sched tfoot td { background: #e5e7eb; font-weight: 800; border-top: 2px solid #111; }
+  table.sched th.ctr { text-align: center; }
+  table.sched tbody tr { page-break-inside: avoid; }
+  table.sched tbody tr:nth-child(even) { background: #f8fafc; }
+  table.sched tfoot td { background: #e2e8f0; color: #0f172a; font-weight: 800; border-top: 2px solid #0f172a; border-bottom: 2px solid #0f172a; padding: 6px 5.5px; }
 `;
 
 const epfoEcrTemplate = hb.compile(`<!doctype html><html><head><meta charset="utf-8"><style>${EPFO_ECR_CSS}</style></head><body>
+<div class="accent"></div>
 {{#each banners}}<div class="banner">{{this}}</div>{{/each}}
 <div class="epfo-hdr">
   ${EPFO_EMBLEM_SVG}
@@ -668,9 +636,10 @@ const epfoEcrTemplate = hb.compile(`<!doctype html><html><head><meta charset="ut
 </div>
 
 <table class="ecr">
+  <tr><td colspan="4" class="sec">Establishment &amp; Return Details</td></tr>
   <tr>
     <td class="k">Name of Establishment</td>
-    <td colspan="3" style="font-weight:700">{{companyName}}</td>
+    <td colspan="3" style="font-weight:800;font-size:10px;color:#0f172a;">{{companyName}}</td>
   </tr>
   <tr>
     <td class="k">Establishment Id</td><td class="v">{{establishmentId}}</td>
@@ -685,7 +654,7 @@ const epfoEcrTemplate = hb.compile(`<!doctype html><html><head><meta charset="ut
     <td class="k">Return Month</td><td class="v">{{returnMonth}}</td>
   </tr>
   <tr>
-    <td class="k">Contribution Rate (%)</td><td class="v">{{contributionRate}} (Employer: {{employerRate}}%)</td>
+    <td class="k">Contribution Rate (%)</td><td class="v">{{contributionRate}}% (Employer: {{employerRate}}%)</td>
     <td class="k">ECR Type</td><td class="v">ECR</td>
   </tr>
   <tr>
@@ -698,64 +667,65 @@ const epfoEcrTemplate = hb.compile(`<!doctype html><html><head><meta charset="ut
   </tr>
   <tr>
     <td class="k">Remarks</td><td class="v">{{remarks}}</td>
-    <td class="k">Total Members</td><td class="v"><b>{{totalMembers}}</b></td>
+    <td class="k">Total PF Eligible Members</td><td class="v">{{totalMembers}}</td>
   </tr>
-  <tr><td colspan="4" class="sec">Contribution and Remittance Details (In Rupees) :</td></tr>
+  <tr><td colspan="4" class="sec">Contribution and Remittance Details (In Rupees)</td></tr>
   <tr>
-    <td class="k">Total EPF Contribution (Employee A/c 1)</td><td class="v num"><b>{{money totals.employeePf}}</b></td>
-    <td class="k">Total EPS Contribution (A/c 10)</td><td class="v num"><b>{{money totals.eps}}</b></td>
-  </tr>
-  <tr>
-    <td class="k">Total EPF-EPS Contribution (Employer A/c 1)</td><td class="v num"><b>{{money totals.employerEpf}}</b></td>
-    <td class="k">Total Refund Advance</td><td class="v num">0.00</td>
+    <td class="k">Total EPF Contribution (Employee A/c 1)</td><td class="v num">₹ {{money totals.employeePf}}</td>
+    <td class="k">Total EPS Contribution (A/c 10)</td><td class="v num">₹ {{money totals.eps}}</td>
   </tr>
   <tr>
-    <td class="k">Total EDLI Contribution (A/c 21)</td><td class="v num"><b>{{money totals.edli}}</b></td>
-    <td class="k">Total Admin Charges (A/c 2)</td><td class="v num"><b>{{money totals.adminCharges}}</b></td>
+    <td class="k">Total EPF-EPS Contribution (Employer A/c 1)</td><td class="v num">₹ {{money totals.employerEpf}}</td>
+    <td class="k">Total Refund Advance</td><td class="v num">₹ 0.00</td>
   </tr>
   <tr>
-    <td class="k">Total Employer PF Contribution ({{employerRate}}%)</td><td class="v num"><b>{{money totals.employerPf}}</b></td>
-    <td class="k">Total Remittance Payable</td><td class="v num"><b>{{money totals.totalRemittance}}</b></td>
+    <td class="k">Total EDLI Contribution (A/c 21)</td><td class="v num">₹ {{money totals.edli}}</td>
+    <td class="k">Total Admin Charges (A/c 2)</td><td class="v num">₹ {{money totals.adminCharges}}</td>
   </tr>
-  <tr><td colspan="4" class="sec">PMRPY Upfront Benefit Details (In Rupees) :</td></tr>
+  <tr class="remit">
+    <td class="k" style="background:#ecfdf5;color:#065f46;">Total Employer PF Contribution ({{employerRate}}%)</td><td class="v num" style="color:#065f46;">₹ {{money totals.employerPf}}</td>
+    <td class="k" style="background:#ecfdf5;color:#065f46;">Total Remittance Payable</td><td class="v num" style="color:#064e3b;">₹ {{money totals.totalRemittance}}</td>
+  </tr>
+  <tr><td colspan="4" class="sec">PMRPY Upfront Benefit Details (In Rupees)</td></tr>
   <tr>
-    <td class="k">Total PMRPY Upfront EPF Amount</td><td class="v num">0</td>
-    <td class="k">Total PMRPY Upfront EPS</td><td class="v num">0</td>
+    <td class="k">Total PMRPY Upfront EPF Amount</td><td class="v num">0.00</td>
+    <td class="k">Total PMRPY Upfront EPS</td><td class="v num">0.00</td>
   </tr>
   <tr>
-    <td class="k">PMRPY benefit remarks</td><td colspan="3">NA</td>
+    <td class="k">PMRPY Benefit Remarks</td><td colspan="3" style="color:#64748b;">NA</td>
   </tr>
-  <tr><td colspan="4" class="sec">ABRY Upfront Benefit Details (In Rupees) :</td></tr>
+  <tr><td colspan="4" class="sec">ABRY Upfront Benefit Details (In Rupees)</td></tr>
   <tr>
     <td class="k" rowspan="2">Total ABRY Benefit Amount</td>
-    <td class="ctr bold">Employee EPF Share</td>
-    <td class="ctr bold">Employer EPS Share</td>
-    <td class="ctr bold">Employer EPF Share</td>
+    <td class="ctr" style="background:#f8fafc;font-weight:700;color:#475569;">Employee EPF Share</td>
+    <td class="ctr" style="background:#f8fafc;font-weight:700;color:#475569;">Employer EPS Share</td>
+    <td class="ctr" style="background:#f8fafc;font-weight:700;color:#475569;">Employer EPF Share</td>
   </tr>
   <tr>
-    <td class="num">0</td>
-    <td class="num">0</td>
-    <td class="num">0</td>
+    <td class="num">0.00</td>
+    <td class="num">0.00</td>
+    <td class="num">0.00</td>
   </tr>
   <tr>
-    <td class="k">ABRY benefit remarks</td><td colspan="3">NA</td>
+    <td class="k">ABRY Benefit Remarks</td><td colspan="3" style="color:#64748b;">NA</td>
   </tr>
 </table>
 
 <div class="page2">
+  <div class="accent"></div>
   <div class="epfo-hdr">
     <div class="epfo-hdr-text">
       <h1>MEMBER-WISE EPFO ECR SCHEDULE — {{wageMonth}}</h1>
-      <h2>{{companyName}} · Establishment Id: {{establishmentId}} · PF Code: {{employerPfNumber}}</h2>
+      <h2>{{companyName}} &nbsp;·&nbsp; Establishment Id: {{establishmentId}} &nbsp;·&nbsp; PF Code: {{employerPfNumber}}</h2>
     </div>
   </div>
   <table class="sched">
     <thead>
       <tr>
-        <th style="width:4%">S.No</th>
+        <th class="ctr" style="width:4%">S.No</th>
         <th style="width:8%">Emp ID</th>
         <th style="width:12%">UAN</th>
-        <th style="width:18%">Member Name</th>
+        <th style="width:17%">Member Name</th>
         <th class="num">Gross Wages</th>
         <th class="num">EPF Wages</th>
         <th class="num">EPS Wages</th>
@@ -765,16 +735,16 @@ const epfoEcrTemplate = hb.compile(`<!doctype html><html><head><meta charset="ut
         <th class="num">EPS (A/c 10)</th>
         <th class="num">EDLI (A/c 21)</th>
         <th class="num">ER PF Total</th>
-        <th class="num">NCP Days</th>
+        <th class="num" style="width:5.5%">NCP</th>
       </tr>
     </thead>
     <tbody>
       {{#each records}}
       <tr>
-        <td class="ctr">{{sno}}</td>
-        <td>{{employeeCode}}</td>
-        <td>{{uan}}</td>
-        <td>{{memberName}}</td>
+        <td class="ctr" style="color:#475569;font-weight:600;">{{sno}}</td>
+        <td style="font-weight:600;">{{employeeCode}}</td>
+        <td style="font-variant-numeric:tabular-nums;">{{uan}}</td>
+        <td style="font-weight:600;">{{memberName}}</td>
         <td class="num">{{money grossWages}}</td>
         <td class="num">{{money epfWages}}</td>
         <td class="num">{{money epsWages}}</td>
@@ -783,7 +753,7 @@ const epfoEcrTemplate = hb.compile(`<!doctype html><html><head><meta charset="ut
         <td class="num">{{money employerEpf}}</td>
         <td class="num">{{money eps}}</td>
         <td class="num">{{money edli}}</td>
-        <td class="num">{{money employerPf}}</td>
+        <td class="num" style="font-weight:700;">{{money employerPf}}</td>
         <td class="num">{{ncpDays}}</td>
       </tr>
       {{/each}}
@@ -810,8 +780,7 @@ const epfoEcrTemplate = hb.compile(`<!doctype html><html><head><meta charset="ut
 export const renderEpfoEcrHtml = (data: EpfoEcrDocData) => epfoEcrTemplate(data);
 
 // ============================================================================
-// 4 & 5. ESIC MONTHLY CONTRIBUTION DETAILS (CONTRACTOR-WISE) & CONTRIBUTION HISTORY
-//        (Landscape A4, Image 6 & Image 7 formats)
+// 4 & 5. ESIC MONTHLY CONTRIBUTION (CONTRACTOR-WISE) & CONTRIBUTION HISTORY
 // ============================================================================
 
 export interface EsicEmployeeRecord {
@@ -857,28 +826,37 @@ export interface EsicDocData {
 
 const ESIC_CONTRACTOR_CSS = `
   * { box-sizing: border-box; }
-  body { font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 9.5px; margin: 0; }
-  .title { text-align: center; font-size: 13px; font-weight: 800; margin-bottom: 10px; }
-  .meta { display: flex; justify-content: space-between; font-size: 10px; font-weight: 700; margin-bottom: 10px; }
-  .box { border: 1.2px solid #222; padding: 0; margin-bottom: 12px; }
-  .grp-hdr { padding: 4px 8px; font-weight: 700; border-bottom: 1px solid #222; background: #f8f9fa; }
+  body { font-family: ${FONT_STACK}; color: #0f172a; font-size: 9.2px; margin: 0; line-height: 1.4; }
+  .accent { height: 4px; background: #0f172a; border-radius: 2px; margin-bottom: 10px; }
+  .banner { border: 1px solid #f59e0b; border-left: 3.5px solid #d97706; background: #fffbeb; color: #92400e; padding: 5px 10px; margin-bottom: 8px; font-size: 8.5px; border-radius: 3px; }
+  .hdr { text-align: center; padding-bottom: 8px; margin-bottom: 10px; border-bottom: 1.5px solid #cbd5e1; }
+  .title { font-size: 13.5px; font-weight: 800; color: #0f172a; letter-spacing: .2px; }
+  .meta { display: flex; justify-content: space-between; align-items: center; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 4px; padding: 7px 12px; font-size: 9.5px; font-weight: 700; color: #1e293b; margin-bottom: 12px; }
+  .box { border: 1px solid #cbd5e1; border-radius: 4px; overflow: hidden; margin-bottom: 12px; page-break-inside: avoid; }
+  .grp-hdr { padding: 6px 10px; font-weight: 700; font-size: 9.5px; color: #0f172a; background: #f1f5f9; border-bottom: 1px solid #cbd5e1; }
   table.esic { width: 100%; border-collapse: collapse; }
-  table.esic th { border-bottom: 1.2px solid #222; padding: 5px 6px; text-align: left; font-weight: 700; font-size: 9px; }
-  table.esic th.num, table.esic td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  table.esic th { background: #1e293b; color: #fff; padding: 5.5px 7px; text-align: left; font-weight: 700; font-size: 8.2px; text-transform: uppercase; letter-spacing: .3px; border: 1px solid #334155; }
+  table.esic td { border: 1px solid #e2e8f0; padding: 5px 7px; font-size: 9px; }
+  table.esic tbody tr:nth-child(even) { background: #f8fafc; }
+  table.esic th.num, table.esic td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   table.esic th.ctr, table.esic td.ctr { text-align: center; }
-  table.esic td { padding: 4px 6px; font-size: 9.5px; }
-  .grp-tot { display: flex; justify-content: flex-end; gap: 36px; border-top: 1.2px solid #222; padding: 5px 8px; font-weight: 700; font-size: 9.5px; }
-  .sum-wrap { border: 1.2px solid #222; padding: 3px; margin-top: 10px; }
-  table.sum { width: 100%; border-collapse: collapse; }
-  table.sum th { border-bottom: 1.2px solid #222; padding: 5px 8px; text-align: left; font-weight: 700; font-size: 9px; }
-  table.sum td { padding: 5px 8px; font-size: 9.5px; font-variant-numeric: tabular-nums; }
-  .end { text-align: center; margin-top: 14px; font-size: 9px; color: #333; }
-  .banner { border: 1px solid #b45309; background: #fff7ed; color: #7c2d12; padding: 4px 8px; margin-bottom: 8px; font-size: 8.5px; }
+  .grp-tot { display: flex; justify-content: flex-end; gap: 32px; background: #f1f5f9; border-top: 1.5px solid #cbd5e1; padding: 6px 10px; font-weight: 700; font-size: 9.2px; color: #0f172a; font-variant-numeric: tabular-nums; }
+  .sum-card { border: 1px solid #cbd5e1; border-radius: 4px; overflow: hidden; margin-top: 10px; page-break-inside: avoid; }
+  .sum-hdr { background: #0f172a; color: #fff; font-weight: 700; font-size: 8.5px; letter-spacing: .6px; text-transform: uppercase; padding: 5px 10px; }
+  table.sum { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  table.sum th { background: #f8fafc; color: #475569; border-bottom: 1px solid #cbd5e1; border-right: 1px solid #e2e8f0; padding: 5px 8px; text-align: right; font-weight: 700; font-size: 8px; text-transform: uppercase; letter-spacing: .2px; }
+  table.sum td { border-right: 1px solid #e2e8f0; padding: 7px 8px; text-align: right; font-size: 10.5px; font-weight: 800; color: #0f172a; font-variant-numeric: tabular-nums; }
+  table.sum th:last-child, table.sum td:last-child { border-right: 0; }
+  table.sum td.hi { background: #ecfdf5; color: #065f46; }
+  .end { text-align: center; margin-top: 14px; font-size: 8.5px; color: #64748b; letter-spacing: .4px; }
 `;
 
 const esicContractorTemplate = hb.compile(`<!doctype html><html><head><meta charset="utf-8"><style>${ESIC_CONTRACTOR_CSS}</style></head><body>
+<div class="accent"></div>
 {{#if draftNote}}<div class="banner">{{draftNote}}</div>{{/if}}
-<div class="title">Monthly Contribution Details (Contractor-wise) for the month of {{periodShort}}</div>
+<div class="hdr">
+  <div class="title">Monthly Contribution Details (Contractor-wise) for the month of {{periodShort}}</div>
+</div>
 <div class="meta">
   <span>Employer Code : {{employerEsiCode}}</span>
   <span>Employer Name : {{companyName}}</span>
@@ -891,59 +869,60 @@ const esicContractorTemplate = hb.compile(`<!doctype html><html><head><meta char
     <table class="esic">
       <thead>
         <tr>
-          <th style="width:6%">S.No</th>
+          <th class="ctr" style="width:6%">S.No</th>
           <th style="width:16%">Employee IP Number</th>
           <th style="width:28%">Employee Name</th>
           <th class="num" style="width:10%">Days Worked</th>
           <th class="num" style="width:14%">Monthly Wages</th>
-          <th class="ctr" style="width:8%">IsDisable</th>
-          <th class="ctr" style="width:8%">Reason</th>
-          <th class="num" style="width:10%">IP Contribution</th>
+          <th class="ctr" style="width:8%">Is Disable</th>
+          <th class="ctr" style="width:7%">Reason</th>
+          <th class="num" style="width:11%">IP Contribution</th>
         </tr>
       </thead>
       <tbody>
         {{#each records}}
         <tr>
-          <td>{{sno}}</td>
-          <td>{{ipNumber}}</td>
-          <td style="text-transform:uppercase">{{employeeName}}</td>
+          <td class="ctr" style="color:#475569;font-weight:600;">{{sno}}</td>
+          <td style="font-variant-numeric:tabular-nums;font-weight:600;">{{ipNumber}}</td>
+          <td style="text-transform:uppercase;font-weight:600;">{{employeeName}}</td>
           <td class="num">{{daysWorked}}</td>
           <td class="num">{{money monthlyWages}}</td>
           <td class="ctr">{{isDisable}}</td>
           <td class="ctr">{{reason}}</td>
-          <td class="num">{{money ipContribution}}</td>
+          <td class="num" style="font-weight:700;">{{money ipContribution}}</td>
         </tr>
         {{/each}}
       </tbody>
     </table>
     <div class="grp-tot">
-      <span>Total MonthlyWages : &nbsp;{{money totalMonthlyWages}}</span>
-      <span>Total IP Contribution : &nbsp;{{money totalIpContribution}}</span>
+      <span>Total Monthly Wages : &nbsp;₹ {{money totalMonthlyWages}}</span>
+      <span>Total IP Contribution : &nbsp;₹ {{money totalIpContribution}}</span>
     </div>
   </div>
   {{/each}}
 {{else}}
-  <div class="box" style="padding:14px;text-align:center;">No ESI-eligible employees in this payroll period (gross wages ≤ ₹21,000).</div>
+  <div class="box" style="padding:16px;text-align:center;color:#64748b;">No ESI-eligible employees in this payroll period (gross wages ≤ ₹21,000).</div>
 {{/if}}
 
-<div class="sum-wrap">
+<div class="sum-card">
+  <div class="sum-hdr">ESIC Monthly Contribution Summary</div>
   <table class="sum">
     <thead>
       <tr>
-        <th>TotalIpContribution</th>
-        <th>TotalEmployerContribution</th>
-        <th>TotalContribution</th>
-        <th>TotalGovernmentContribution</th>
-        <th>TotalMonthlyWages</th>
+        <th>Total IP Contribution</th>
+        <th>Total Employer Contribution</th>
+        <th>Total Contribution</th>
+        <th>Total Govt. Contribution</th>
+        <th>Total Monthly Wages</th>
       </tr>
     </thead>
     <tbody>
       <tr>
-        <td>{{money totals.totalIpContribution}}</td>
-        <td>{{money totals.totalEmployerContribution}}</td>
-        <td>{{money totals.totalContribution}}</td>
-        <td>{{money totals.totalGovernmentContribution}}</td>
-        <td>{{money totals.totalMonthlyWages}}</td>
+        <td>₹ {{money totals.totalIpContribution}}</td>
+        <td>₹ {{money totals.totalEmployerContribution}}</td>
+        <td class="hi">₹ {{money totals.totalContribution}}</td>
+        <td>₹ {{money totals.totalGovernmentContribution}}</td>
+        <td>₹ {{money totals.totalMonthlyWages}}</td>
       </tr>
     </tbody>
   </table>
@@ -959,58 +938,54 @@ export const renderEsicContractorHtml = (data: EsicDocData) =>
 
 const ESIC_HISTORY_CSS = `
   * { box-sizing: border-box; }
-  body { font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 9.5px; margin: 0; }
-  .top { display: flex; align-items: center; margin-bottom: 10px; }
-  .emblem { width: 64px; }
-  .hdr { flex: 1; text-align: center; padding-right: 64px; }
-  .hdr h1 { font-size: 16px; font-weight: 700; margin: 0; text-decoration: underline; }
-  .hdr .sub { font-size: 11px; margin-top: 6px; }
-  table.top-sum { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
-  table.top-sum th { background: #e5e7eb; border: 1px solid #222; padding: 5px 8px; text-align: left; font-weight: 700; font-size: 9px; }
-  table.top-sum td { border: 1px solid #222; padding: 5px 8px; font-size: 9.5px; font-variant-numeric: tabular-nums; }
+  body { font-family: ${FONT_STACK}; color: #0f172a; font-size: 9.2px; margin: 0; line-height: 1.4; }
+  .accent { height: 4px; background: #0f172a; border-radius: 2px; margin-bottom: 10px; }
+  .banner { border: 1px solid #f59e0b; border-left: 3.5px solid #d97706; background: #fffbeb; color: #92400e; padding: 5px 10px; margin-bottom: 8px; font-size: 8.5px; border-radius: 3px; }
+  .top { display: flex; align-items: center; justify-content: center; gap: 14px; padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1.5px solid #cbd5e1; }
+  .hdr { text-align: center; }
+  .hdr h1 { font-size: 15px; font-weight: 800; margin: 0; color: #0f172a; letter-spacing: .2px; }
+  .hdr .sub { font-size: 10px; color: #475569; margin-top: 3px; font-weight: 600; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 12px; }
+  .kpi { border: 1px solid #cbd5e1; border-radius: 4px; padding: 7px 10px; background: #f8fafc; }
+  .kpi.hi { background: #ecfdf5; border-color: #10b981; }
+  .kpi .k { font-size: 7.5px; font-weight: 700; text-transform: uppercase; color: #64748b; letter-spacing: .25px; }
+  .kpi.hi .k { color: #065f46; }
+  .kpi .v { font-size: 11px; font-weight: 800; color: #0f172a; margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .kpi.hi .v { color: #064e3b; }
   table.hist { width: 100%; border-collapse: collapse; }
-  table.hist th { background: #e5e7eb; border: 1px solid #222; padding: 5px 6px; text-align: left; font-weight: 700; font-size: 9px; }
-  table.hist td { border: 1px solid #222; padding: 4.5px 6px; font-size: 9.5px; }
-  table.hist th.num, table.hist td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  table.hist thead { display: table-header-group; }
+  table.hist th { background: #1e293b; color: #fff; border: 1px solid #334155; padding: 6px 7px; text-align: left; font-weight: 700; font-size: 8.2px; text-transform: uppercase; letter-spacing: .3px; }
+  table.hist td { border: 1px solid #e2e8f0; padding: 5.5px 7px; font-size: 9px; }
+  table.hist tbody tr { page-break-inside: avoid; }
+  table.hist tbody tr:nth-child(even) { background: #f8fafc; }
+  table.hist th.num, table.hist td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   table.hist th.ctr, table.hist td.ctr { text-align: center; }
-  .banner { border: 1px solid #b45309; background: #fff7ed; color: #7c2d12; padding: 4px 8px; margin-bottom: 8px; font-size: 8.5px; }
+  table.hist tfoot td { background: #e2e8f0; font-weight: 800; border-top: 2px solid #0f172a; border-bottom: 2px solid #0f172a; padding: 6px 7px; }
 `;
 
 const esicHistoryTemplate = hb.compile(`<!doctype html><html><head><meta charset="utf-8"><style>${ESIC_HISTORY_CSS}</style></head><body>
+<div class="accent"></div>
 {{#if draftNote}}<div class="banner">{{draftNote}}</div>{{/if}}
 <div class="top">
-  <div class="emblem">${ESIC_EMBLEM_SVG}</div>
+  <div>${ESIC_EMBLEM_SVG}</div>
   <div class="hdr">
     <h1>Employees' State Insurance Corporation</h1>
-    <div class="sub">Contribution History Of {{employerEsiCode}} for {{periodCompact}}</div>
+    <div class="sub">Contribution History Of {{employerEsiCode}} for {{periodCompact}} &nbsp;·&nbsp; {{companyName}}</div>
   </div>
 </div>
 
-<table class="top-sum">
-  <thead>
-    <tr>
-      <th>Total IP Contribution</th>
-      <th>Total Employer Contribution</th>
-      <th>Total Contribution</th>
-      <th>Total Government Contribution</th>
-      <th>Total Monthly Wages</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td>{{money totals.totalIpContribution}}</td>
-      <td>{{money totals.totalEmployerContribution}}</td>
-      <td>{{money totals.totalContribution}}</td>
-      <td>{{money totals.totalGovernmentContribution}}</td>
-      <td>{{money totals.totalMonthlyWages}}</td>
-    </tr>
-  </tbody>
-</table>
+<div class="kpi-grid">
+  <div class="kpi"><div class="k">Total IP Contribution</div><div class="v">₹ {{money totals.totalIpContribution}}</div></div>
+  <div class="kpi"><div class="k">Total Employer Contribution</div><div class="v">₹ {{money totals.totalEmployerContribution}}</div></div>
+  <div class="kpi hi"><div class="k">Total Contribution</div><div class="v">₹ {{money totals.totalContribution}}</div></div>
+  <div class="kpi"><div class="k">Total Govt. Contribution</div><div class="v">₹ {{money totals.totalGovernmentContribution}}</div></div>
+  <div class="kpi"><div class="k">Total Monthly Wages</div><div class="v">₹ {{money totals.totalMonthlyWages}}</div></div>
+</div>
 
 <table class="hist">
   <thead>
     <tr>
-      <th class="ctr" style="width:6%">SNo.</th>
+      <th class="ctr" style="width:6%">S.No</th>
       <th class="ctr" style="width:9%">Is Disable</th>
       <th style="width:16%">IP Number</th>
       <th style="width:28%">IP Name</th>
@@ -1024,20 +999,30 @@ const esicHistoryTemplate = hb.compile(`<!doctype html><html><head><meta charset
     {{#if records.length}}
       {{#each records}}
       <tr>
-        <td class="ctr">{{sno}}</td>
+        <td class="ctr" style="color:#475569;font-weight:600;">{{sno}}</td>
         <td class="ctr">{{isDisable}}</td>
-        <td>{{ipNumber}}</td>
-        <td style="text-transform:uppercase">{{employeeName}}</td>
+        <td style="font-variant-numeric:tabular-nums;font-weight:600;">{{ipNumber}}</td>
+        <td style="text-transform:uppercase;font-weight:600;">{{employeeName}}</td>
         <td class="num">{{daysWorked}}</td>
         <td class="num">{{money monthlyWages}}</td>
-        <td class="num">{{money ipContribution}}</td>
+        <td class="num" style="font-weight:700;">{{money ipContribution}}</td>
         <td class="ctr">{{reason}}</td>
       </tr>
       {{/each}}
     {{else}}
-      <tr><td colspan="8" class="ctr" style="padding:12px;">No ESI-eligible employees in this payroll period (gross wages ≤ ₹21,000).</td></tr>
+      <tr><td colspan="8" class="ctr" style="padding:14px;color:#64748b;">No ESI-eligible employees in this payroll period (gross wages ≤ ₹21,000).</td></tr>
     {{/if}}
   </tbody>
+  {{#if records.length}}
+  <tfoot>
+    <tr>
+      <td colspan="5">Total ({{records.length}} insured person(s))</td>
+      <td class="num">₹ {{money totals.totalMonthlyWages}}</td>
+      <td class="num">₹ {{money totals.totalIpContribution}}</td>
+      <td class="ctr">—</td>
+    </tr>
+  </tfoot>
+  {{/if}}
 </table>
 </body></html>`);
 
@@ -1048,7 +1033,7 @@ export const renderEsicHistoryHtml = (data: EsicDocData) =>
   });
 
 // ============================================================================
-// 5. EMPLOYEE SALARY STATEMENT — MONTH-BY-MONTH (Landscape A4, Pay Sheet / Payslip format)
+// 6. EMPLOYEE SALARY STATEMENT — MONTH-BY-MONTH (Landscape A4)
 // ============================================================================
 
 export interface EmployeeStatementRow {
@@ -1117,56 +1102,64 @@ export interface EmployeeStatementData {
 
 const EMPLOYEE_STATEMENT_CSS = `
   * { box-sizing: border-box; }
-  body { font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 8px; margin: 0; }
-  .hdr { display: flex; justify-content: space-between; align-items: stretch; border: 1.5px solid #111; margin-bottom: 5px; }
-  .hdr-left { width: 28%; border-right: 1px solid #222; padding: 3px 6px; }
-  .hdr-left table { width: 100%; border-collapse: collapse; }
-  .hdr-left td { padding: 2px 2px; border-bottom: 1px solid #bbb; font-size: 7.5px; }
-  .hdr-left tr:last-child td { border-bottom: 0; }
-  .hdr-mid { flex: 1; text-align: center; padding: 5px 8px; display: flex; flex-direction: column; justify-content: center; }
-  .hdr-co { font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: .3px; }
-  .hdr-addr { font-size: 7.8px; text-transform: uppercase; margin-top: 2px; white-space: pre-line; }
-  .hdr-title { font-size: 8.8px; font-weight: 700; margin-top: 5px; }
-  .hdr-badge { display: inline-block; background: #222; color: #fff; padding: 1.5px 12px; font-size: 8.5px; font-weight: 700; margin-left: 6px; letter-spacing: .4px; }
-  .hdr-right { width: 15%; border-left: 1px solid #222; padding: 4px 6px; font-size: 7.8px; display: flex; flex-direction: column; justify-content: center; }
-  .hdr-right div { margin: 2px 0; }
-  .status-banner { background: #fff7ed; border: 1px solid #b45309; color: #7c2d12; padding: 3px 6px; margin-bottom: 5px; font-size: 7.8px; font-weight: 600; }
-  table.meta-tbl { width: 100%; border-collapse: collapse; margin-bottom: 6px; border: 1.5px solid #111; }
-  table.meta-tbl td { border: 1px solid #444; padding: 3px 6px; font-size: 8px; }
-  table.meta-tbl td.k { background: #eceff2; font-weight: 700; width: 14%; text-transform: uppercase; font-size: 7.4px; }
-  table.meta-tbl td.v { font-weight: 600; width: 19.3%; }
+  body { font-family: ${FONT_STACK}; color: #0f172a; font-size: 8.2px; margin: 0; line-height: 1.35; }
+  .accent { height: 3.5px; background: #0f172a; border-radius: 2px; margin-bottom: 6px; }
+  .status-banner { background: #fffbeb; border: 1px solid #f59e0b; border-left: 3.5px solid #d97706; color: #92400e; padding: 4px 8px; margin-bottom: 6px; font-size: 8px; font-weight: 600; border-radius: 3px; }
+  .hdr { display: flex; justify-content: space-between; align-items: stretch; border: 1px solid #cbd5e1; border-radius: 4px; overflow: hidden; margin-bottom: 7px; background: #fff; }
+  .hdr-left { width: 25%; border-right: 1px solid #cbd5e1; padding: 5px 8px; background: #f8fafc; display: flex; flex-direction: column; justify-content: center; gap: 3px; }
+  .hdr-left .lbl { font-size: 6.8px; font-weight: 700; text-transform: uppercase; color: #64748b; letter-spacing: .3px; }
+  .hdr-kv { display: flex; justify-content: space-between; font-size: 7.5px; border-top: 1px solid #e2e8f0; padding-top: 2px; }
+  .hdr-kv b { color: #334155; }
+  .hdr-mid { flex: 1; text-align: center; padding: 6px 10px; display: flex; flex-direction: column; justify-content: center; }
+  .hdr-co { font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: .35px; color: #0f172a; }
+  .hdr-addr { font-size: 7.5px; color: #475569; text-transform: uppercase; margin-top: 2px; white-space: pre-line; }
+  .hdr-title { font-size: 8.8px; font-weight: 700; margin-top: 5px; color: #334155; }
+  .hdr-badge { display: inline-block; background: #0f172a; color: #fff; padding: 1.5px 10px; font-size: 8px; font-weight: 700; margin-left: 5px; border-radius: 3px; letter-spacing: .5px; }
+  .hdr-right { width: 16%; border-left: 1px solid #cbd5e1; padding: 5px 8px; background: #f8fafc; font-size: 7.5px; display: flex; flex-direction: column; justify-content: center; gap: 3px; }
+  .hdr-right div { display: flex; justify-content: space-between; gap: 4px; }
+  .hdr-right b { color: #475569; }
+  table.meta-tbl { width: 100%; border-collapse: collapse; margin-bottom: 8px; border: 1px solid #cbd5e1; }
+  table.meta-tbl td { border: 1px solid #e2e8f0; padding: 4px 7px; font-size: 8px; }
+  table.meta-tbl td.k { background: #f8fafc; color: #475569; font-weight: 700; width: 13.5%; text-transform: uppercase; font-size: 7px; letter-spacing: .25px; }
+  table.meta-tbl td.v { font-weight: 600; color: #0f172a; width: 19.8%; }
   table.stmt { width: 100%; border-collapse: collapse; table-layout: fixed; }
-  table.stmt th, table.stmt td { border: 1px solid #444; padding: 3px 4px; vertical-align: middle; }
-  table.stmt thead th { background: #d9dde2; font-weight: 800; text-align: center; font-size: 7px; text-transform: uppercase; }
-  table.stmt thead tr.sub th { background: #eceff2; font-size: 6.5px; font-weight: 700; padding: 2px 3px; }
+  table.stmt thead { display: table-header-group; }
+  table.stmt th, table.stmt td { border: 1px solid #e2e8f0; padding: 4px 4.5px; vertical-align: middle; overflow-wrap: break-word; }
+  table.stmt thead tr.grp th { background: #0f172a; color: #fff; font-weight: 700; text-align: center; font-size: 7px; text-transform: uppercase; letter-spacing: .45px; border-color: #334155; }
+  table.stmt thead tr.sub th { background: #1e293b; color: #e2e8f0; font-size: 6.6px; font-weight: 700; text-align: right; text-transform: uppercase; letter-spacing: .2px; border-color: #334155; padding: 3.5px 4px; }
+  table.stmt thead tr.sub th.l { text-align: left; }
+  table.stmt thead tr.sub th.c { text-align: center; }
   table.stmt tbody tr { page-break-inside: avoid; }
-  table.stmt tbody tr:nth-child(even) { background: #fafafa; }
-  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  table.stmt tbody tr:nth-child(even) { background: #f8fafc; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .ctr { text-align: center; }
   .bold { font-weight: 700; }
-  .shade { background: #e2e6eb; font-weight: 800; }
-  .net-cell { background: #cfd5dd; font-weight: 800; }
-  .sub-txt { display: block; font-size: 6.5px; color: #555; font-weight: 600; }
-  table.stmt tfoot td { background: #d9dde2; font-weight: 800; font-size: 7.8px; border-top: 2px solid #111; }
-  .summary-wrap { margin-top: 8px; page-break-inside: avoid; }
-  .summary-title { text-align: center; font-weight: 800; font-size: 9px; letter-spacing: 1.8px; border: 1.5px solid #111; border-bottom: 0; background: #d9dde2; padding: 3px 0; text-transform: uppercase; }
-  table.summary-tbl { width: 100%; border-collapse: collapse; table-layout: fixed; border: 1.5px solid #111; }
-  table.summary-tbl td { border: 1px solid #333; padding: 3px 6px; font-size: 8px; }
-  table.summary-tbl td.lbl { background: #eceff2; font-weight: 700; }
-  table.summary-tbl td.val { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
-  table.summary-tbl td.net-hi { background: #cfd5dd; font-weight: 800; font-size: 9.5px; text-align: right; font-variant-numeric: tabular-nums; }
-  .words-cell { font-weight: 700; background: #fff; }
+  .shade { background: #f1f5f9; font-weight: 700; color: #0f172a; }
+  .ded-shade { background: #fef2f2; font-weight: 700; color: #991b1b; }
+  .net-cell { background: #ecfdf5; font-weight: 800; color: #065f46; }
+  .sub-txt { display: block; font-size: 6.4px; color: #64748b; font-weight: 600; margin-top: 1px; }
+  table.stmt tfoot td { background: #e2e8f0; color: #0f172a; font-weight: 800; font-size: 7.8px; border-top: 2px solid #0f172a; border-bottom: 2px solid #0f172a; padding: 5px 4.5px; }
+  table.stmt tfoot td.net-cell { background: #d1fae5; color: #064e3b; }
+  .summary-wrap { margin-top: 10px; border: 1px solid #cbd5e1; border-radius: 4px; overflow: hidden; page-break-inside: avoid; }
+  .summary-title { background: #1e293b; color: #fff; font-weight: 700; font-size: 8.2px; letter-spacing: 1px; padding: 4.5px 10px; text-transform: uppercase; }
+  table.summary-tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  table.summary-tbl td { border: 1px solid #e2e8f0; padding: 4px 8px; font-size: 8px; }
+  table.summary-tbl td.lbl { background: #f8fafc; color: #475569; font-weight: 600; }
+  table.summary-tbl td.sec-k { background: #f1f5f9; color: #0f172a; font-weight: 700; text-transform: uppercase; font-size: 7.4px; letter-spacing: .3px; }
+  table.summary-tbl td.val { text-align: right; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; }
+  table.summary-tbl td.net-hi { background: #ecfdf5; color: #065f46; font-weight: 800; font-size: 9.8px; text-align: right; font-variant-numeric: tabular-nums; }
+  .words-cell { font-weight: 700; color: #0f172a; background: #fff; }
+  .foot-note { text-align: center; font-size: 7.5px; color: #64748b; background: #f8fafc; padding: 4.5px 8px; border-top: 1px solid #e2e8f0; }
 `;
 
 const employeeStatementTemplate = hb.compile(`<!doctype html><html><head><meta charset="utf-8"><style>${EMPLOYEE_STATEMENT_CSS}</style></head><body>
+<div class="accent"></div>
 {{#if hasUnfinalised}}<div class="status-banner">Note: Includes payroll month(s) that are not yet finalised.</div>{{/if}}
 <div class="hdr">
   <div class="hdr-left">
-    <table>
-      <tr><td colspan="2" class="bold">Name &amp; Address of the Factory / Estt</td></tr>
-      <tr><td class="bold">ESI CODE NO</td><td>{{employerEsiCode}}</td></tr>
-      <tr><td class="bold">PF CODE NO</td><td>{{employerPfNumber}}</td></tr>
-    </table>
+    <div class="lbl">Factory / Establishment Registration</div>
+    <div class="hdr-kv"><b>ESI CODE NO</b><span>{{employerEsiCode}}</span></div>
+    <div class="hdr-kv"><b>PF CODE NO</b><span>{{employerPfNumber}}</span></div>
   </div>
   <div class="hdr-mid">
     <div class="hdr-co">{{companyName}}</div>
@@ -1174,67 +1167,67 @@ const employeeStatementTemplate = hb.compile(`<!doctype html><html><head><meta c
     <div class="hdr-title">EMPLOYEE SALARY STATEMENT <span class="hdr-badge">{{periodBadge}}</span></div>
   </div>
   <div class="hdr-right">
-    <div><b>ID.NO:</b> {{employee.employeeCode}}</div>
-    <div><b>MONTHS:</b> {{rows.length}}</div>
-    <div><b>STATUS:</b> {{#if hasUnfinalised}}INCLUDES OPEN{{else}}FINALISED{{/if}}</div>
+    <div><b>ID.NO</b><span>{{employee.employeeCode}}</span></div>
+    <div><b>MONTHS</b><span>{{rows.length}}</span></div>
+    <div><b>STATUS</b><span>{{#if hasUnfinalised}}INCLUDES OPEN{{else}}FINALISED{{/if}}</span></div>
   </div>
 </div>
 
 <table class="meta-tbl">
   <tr>
-    <td class="k">NAME OF THE EMPLOYEE</td><td class="v">{{employee.employeeName}}</td>
-    <td class="k">DATE OF JOINING</td><td class="v">{{employee.dateJoined}}</td>
-    <td class="k">PF A/C NO</td><td class="v">{{employee.pfNumber}}</td>
+    <td class="k">Name of Employee</td><td class="v">{{employee.employeeName}}</td>
+    <td class="k">Date of Joining</td><td class="v">{{employee.dateJoined}}</td>
+    <td class="k">PF A/C No</td><td class="v">{{employee.pfNumber}}</td>
   </tr>
   <tr>
-    <td class="k">DEPARTMENT</td><td class="v">{{employee.department}}</td>
-    <td class="k">DESIGNATION</td><td class="v">{{employee.designation}}</td>
-    <td class="k">ESIACNO</td><td class="v">{{employee.esiNumber}}</td>
+    <td class="k">Department</td><td class="v">{{employee.department}}</td>
+    <td class="k">Designation</td><td class="v">{{employee.designation}}</td>
+    <td class="k">ESI A/C No</td><td class="v">{{employee.esiNumber}}</td>
   </tr>
   <tr>
     <td class="k">UAN</td><td class="v">{{employee.uan}}</td>
-    <td class="k">PAN NUMBER</td><td class="v">{{employee.pan}}</td>
-    <td class="k">BANK / ACCOUNT</td><td class="v">{{employee.bankSummary}}</td>
+    <td class="k">PAN Number</td><td class="v">{{employee.pan}}</td>
+    <td class="k">Bank / Account</td><td class="v">{{employee.bankSummary}}</td>
   </tr>
 </table>
 
 <table class="stmt">
   <thead>
-    <tr>
-      <th style="width:3%">SNO</th>
-      <th style="width:9.5%">MONTH</th>
-      <th style="width:6.5%">DAYS</th>
-      <th colspan="5" style="width:31.5%">EARNED WAGES</th>
-      <th colspan="6" style="width:31%">DEDUCTIONS</th>
-      <th colspan="3" style="width:18.5%">WAGES / NET</th>
+    <tr class="grp">
+      <th style="width:2.8%">#</th>
+      <th style="width:9.7%">Month</th>
+      <th style="width:6.2%">Days</th>
+      <th colspan="5" style="width:31.8%">Earned Wages (INR)</th>
+      <th colspan="6" style="width:30.8%">Deductions (INR)</th>
+      <th colspan="3" style="width:18.7%">Wages &amp; Net (INR)</th>
     </tr>
     <tr class="sub">
-      <th>#</th>
-      <th>PERIOD / STATUS</th>
-      <th>PAY / LOP</th>
-      <th>BASIC</th>
+      <th class="c">No</th>
+      <th class="l">Period / Status</th>
+      <th class="c">Pay / LOP</th>
+      <th>Basic</th>
       <th>SPECIAL (DA &amp; HRA)</th>
-      <th>CONV.</th>
-      <th>OTHER</th>
-      <th>GROSS</th>
+      <th>Conv.</th>
+      <th>Other</th>
+      <th>Gross</th>
       <th>EPF</th>
       <th>ESI</th>
-      <th>P.TAX</th>
-      <th>ADVANCE</th>
-      <th>LOP / OTH</th>
-      <th>TOT DED</th>
-      <th>EPF WAGES</th>
-      <th>ESI WAGES</th>
-      <th>NET WAGES</th>
+      <th>P.Tax</th>
+      <th>Advance</th>
+      <th>LOP / Oth</th>
+      <th>Tot Ded</th>
+      <th>EPF Wages</th>
+      <th>ESI Wages</th>
+      <th>Net Wages</th>
     </tr>
   </thead>
   <tbody>
     {{#if rows.length}}
       {{#each rows}}
       <tr>
-        <td class="ctr bold">{{sno}}</td>
+        <td class="ctr" style="color:#475569;font-weight:700;">{{sno}}</td>
         <td><span class="bold">{{period}}</span><span class="sub-txt">{{status}}</span></td>
-        <td class="ctr">{{payableDays}}/{{daysInMonth}}<span class="sub-txt">LOP: {{lopDays}}</span></td>
+        <td class="ctr"><b>{{payableDays}}</b>/{{daysInMonth}}<span class="sub-txt">LOP: {{lopDays}}</span></td>
         <td class="num">{{money basic}}</td>
         <td class="num">{{dash special}}</td>
         <td class="num">{{dash conveyance}}</td>
@@ -1245,14 +1238,14 @@ const employeeStatementTemplate = hb.compile(`<!doctype html><html><head><meta c
         <td class="num">{{dash pt}}</td>
         <td class="num">{{dash advance}}</td>
         <td class="num">{{dash lopAndOtherDed}}</td>
-        <td class="num shade">{{money totalDeductions}}</td>
+        <td class="num ded-shade">{{money totalDeductions}}</td>
         <td class="num">{{dash epfWages}}</td>
         <td class="num">{{dash esiWages}}</td>
         <td class="num net-cell">{{money netPay}}</td>
       </tr>
       {{/each}}
     {{else}}
-      <tr><td colspan="17" class="ctr" style="padding:14px;">No salary records found for this period.</td></tr>
+      <tr><td colspan="17" class="ctr" style="padding:14px;color:#64748b;">No salary records found for this period.</td></tr>
     {{/if}}
   </tbody>
   {{#if rows.length}}
@@ -1272,7 +1265,7 @@ const employeeStatementTemplate = hb.compile(`<!doctype html><html><head><meta c
       <td class="num">{{money totals.totalDeductions}}</td>
       <td class="num">{{money totals.epfWages}}</td>
       <td class="num">{{money totals.esiWages}}</td>
-      <td class="num">{{money totals.netPay}}</td>
+      <td class="num net-cell">{{money totals.netPay}}</td>
     </tr>
   </tfoot>
   {{/if}}
@@ -1282,39 +1275,37 @@ const employeeStatementTemplate = hb.compile(`<!doctype html><html><head><meta c
   <div class="summary-title">SALARY STATEMENT SUMMARY — {{periodBadge}}</div>
   <table class="summary-tbl">
     <tr>
-      <td class="lbl" style="width:16%">EARNINGS</td>
-      <td class="lbl" style="width:18%">Basic Salary: {{money totals.basic}}</td>
-      <td class="lbl" style="width:22%">Special Allowance (DA &amp; HRA): {{money totals.special}}</td>
-      <td class="lbl" style="width:15%">Conveyance: {{money totals.conveyance}}</td>
-      <td class="lbl" style="width:14%">TOTAL EARNINGS</td>
-      <td class="val" style="width:15%">{{money totals.gross}}</td>
+      <td class="sec-k" style="width:14%">Earnings</td>
+      <td class="lbl" style="width:19%">Basic Salary: <b>₹ {{money totals.basic}}</b></td>
+      <td class="lbl" style="width:24%">Special Allowance (DA &amp; HRA): <b>₹ {{money totals.special}}</b></td>
+      <td class="lbl" style="width:15%">Conveyance: <b>₹ {{money totals.conveyance}}</b></td>
+      <td class="sec-k" style="width:14%">Total Earnings</td>
+      <td class="val" style="width:14%">₹ {{money totals.gross}}</td>
     </tr>
     <tr>
-      <td class="lbl">CONTRIBUTIONS</td>
-      <td class="lbl">Employee PF (EPF): {{money totals.epf}}</td>
-      <td class="lbl">Employer PF Share: {{money totals.employerPf}}</td>
-      <td class="lbl">Employer ESI: {{money totals.employerEsi}}</td>
-      <td class="lbl">TOTAL EPF (EE)</td>
-      <td class="val">{{money totals.epf}}</td>
+      <td class="sec-k">Contributions</td>
+      <td class="lbl">Employee PF (EPF): <b>₹ {{money totals.epf}}</b></td>
+      <td class="lbl">Employer PF Share: <b>₹ {{money totals.employerPf}}</b></td>
+      <td class="lbl">Employer ESI: <b>₹ {{money totals.employerEsi}}</b></td>
+      <td class="sec-k">Total EPF (EE)</td>
+      <td class="val">₹ {{money totals.epf}}</td>
     </tr>
     <tr>
-      <td class="lbl">TAXES &amp; DEDUCTIONS</td>
-      <td class="lbl">ESI (EE): {{money totals.esi}}</td>
-      <td class="lbl">Prof. Tax: {{money totals.pt}} &nbsp;|&nbsp; Advance: {{money totals.advance}}</td>
-      <td class="lbl">LOP / Other: {{money totals.lopAndOtherDed}}</td>
-      <td class="lbl">TOTAL DEDUCTIONS</td>
-      <td class="val">{{money totals.totalDeductions}}</td>
+      <td class="sec-k">Deductions</td>
+      <td class="lbl">ESI (EE): <b>₹ {{money totals.esi}}</b></td>
+      <td class="lbl">Prof. Tax: <b>₹ {{money totals.pt}}</b> &nbsp;|&nbsp; Advance: <b>₹ {{money totals.advance}}</b></td>
+      <td class="lbl">LOP / Other: <b>₹ {{money totals.lopAndOtherDed}}</b></td>
+      <td class="sec-k">Total Deductions</td>
+      <td class="val">₹ {{money totals.totalDeductions}}</td>
     </tr>
     <tr>
-      <td class="lbl">NET IN WORDS</td>
+      <td class="sec-k">Net in Words</td>
       <td class="words-cell" colspan="3">{{totals.netInWords}}</td>
-      <td class="lbl">NET WAGES PAID</td>
+      <td class="sec-k" style="background:#ecfdf5;color:#065f46;">Net Wages Paid</td>
       <td class="net-hi">₹ {{money totals.netPay}}</td>
     </tr>
-    <tr>
-      <td colspan="6" style="text-align:center;font-weight:700;background:#fff;">Note : This is Computer Generated Salary Statement. Signature not required.</td>
-    </tr>
   </table>
+  <div class="foot-note"><b>Note :</b> This is Computer Generated Salary Statement. Signature not required.</div>
 </div>
 </body></html>`);
 

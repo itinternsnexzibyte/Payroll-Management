@@ -213,63 +213,70 @@ async function computeFnf(body: z.infer<typeof fnfBody>) {
 
 const hb = createTemplateEngine();
 const fnfTemplate = hb.compile(`<!doctype html><html><head><meta charset="utf-8"><style>
-  body { font-family: 'Segoe UI', Arial, sans-serif; color: #1f2937; font-size: 11px; margin: 0; }
-  .bar { height: 6px; border-radius: 3px; background: linear-gradient(90deg, {{employer.primaryColor}}, {{employer.accentColor}}); margin-bottom: 12px; }
-  .top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
-  h1 { font-size: 18px; margin: 0; color: {{employer.primaryColor}}; }
-  .sub { color: #4b5563; font-size: 10px; margin-top: 3px; }
-  .logo { max-height: 44px; max-width: 190px; }
-  h2 { font-size: 11.5px; color: {{employer.primaryColor}}; border-bottom: 1.5px solid {{employer.primaryColor}}; padding-bottom: 3px; margin: 14px 0 6px; text-transform: uppercase; }
+  * { box-sizing: border-box; }
+  body { font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, Helvetica, sans-serif; color: #0f172a; font-size: 10.2px; margin: 0; line-height: 1.4; }
+  .bar { height: 4px; border-radius: 2px; background: #0f172a; margin-bottom: 12px; }
+  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1.5px solid #cbd5e1; }
+  h1 { font-size: 16.5px; font-weight: 800; margin: 0; color: #0f172a; letter-spacing: .3px; }
+  .sub { color: #475569; font-size: 9.5px; margin-top: 3px; }
+  .logo { max-height: 44px; max-width: 180px; object-fit: contain; }
+  h2 { font-size: 9.5px; font-weight: 800; color: #1e293b; border-bottom: 1.5px solid #0f172a; padding-bottom: 4px; margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .5px; }
   table { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
-  th, td { border: 1px solid #d1d5db; padding: 5px 7px; text-align: left; }
-  th { background: #f3f4f6; font-weight: 700; }
-  .k { background: #f9fafb; color: #4b5563; width: 22%; font-weight: 600; }
-  .num { text-align: right; font-variant-numeric: tabular-nums; }
-  .tot td { font-weight: 700; background: #f4f3fb; }
-  .net-box { margin-top: 12px; border: 1.5px solid {{employer.primaryColor}}; background: #f4f3fb; padding: 10px 12px; }
-  .net-row { display: flex; justify-content: space-between; font-size: 13px; font-weight: 800; color: {{employer.primaryColor}}; }
-  .words { margin-top: 4px; font-size: 10px; color: #374151; }
-  .sign { margin-top: 36px; display: flex; justify-content: space-between; gap: 16px; font-size: 10px; }
-  .sign > div { flex: 1; border-top: 1px solid #6b7280; padding-top: 4px; text-align: center; }
+  th, td { border: 1px solid #e2e8f0; padding: 6px 8px; text-align: left; vertical-align: middle; }
+  th { background: #1e293b; color: #fff; font-weight: 700; font-size: 8.5px; text-transform: uppercase; letter-spacing: .3px; border-color: #334155; }
+  tbody tr:nth-child(even) { background: #f8fafc; }
+  .k { background: #f8fafc !important; color: #475569; width: 20%; font-weight: 700; font-size: 8.5px; text-transform: uppercase; letter-spacing: .2px; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tot td { font-weight: 700; background: #e2e8f0 !important; color: #0f172a; border-top: 1.5px solid #0f172a; }
+  .net-box { margin-top: 14px; border: 1px solid #10b981; border-left: 4px solid #059669; border-radius: 4px; background: #ecfdf5; padding: 11px 14px; }
+  .net-row { display: flex; justify-content: space-between; align-items: baseline; font-size: 13.5px; font-weight: 800; color: #064e3b; }
+  .words { margin-top: 5px; padding-top: 5px; border-top: 1px solid #a7f3d0; font-size: 9.8px; color: #065f46; }
+  .remarks { margin-top: 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 3px; padding: 7px 10px; font-size: 9.5px; color: #334155; }
+  .sign { margin-top: 42px; display: flex; justify-content: space-between; gap: 20px; font-size: 9.2px; color: #475569; page-break-inside: avoid; }
+  .sign > div { flex: 1; border-top: 1px solid #94a3b8; padding-top: 6px; text-align: center; font-weight: 600; }
 </style></head><body>
 <div class="bar"></div>
 <div class="top">
   <div>
     <h1>FULL &amp; FINAL SETTLEMENT STATEMENT</h1>
-    <div class="sub">{{employer.name}}{{#if employer.address}} · {{employer.address}}{{/if}}</div>
-    <div class="sub">PF Code: {{employer.pfNumber}} · ESI Code: {{employer.esiCode}}</div>
+    <div class="sub"><b>{{employer.name}}</b>{{#if employer.address}} · {{employer.address}}{{/if}}</div>
+    <div class="sub">PF Code: {{employer.pfNumber}} &nbsp;|&nbsp; ESI Code: {{employer.esiCode}}</div>
   </div>
   <img class="logo" src="{{employer.logoDataUrl}}" alt="">
 </div>
 
 <h2>Employee &amp; Service Details</h2>
 <table>
-  <tr><td class="k">Employee Name</td><td><b>{{employee.fullName}}</b> ({{employee.employeeCode}})</td><td class="k">Department / Role</td><td>{{employee.department}} · {{employee.designation}}</td></tr>
-  <tr><td class="k">Date of Joining</td><td>{{date employee.joiningDate}}</td><td class="k">Last Working Date</td><td>{{date employee.lastWorkingDate}}</td></tr>
+  <tr><td class="k">Employee Name</td><td style="width:30%"><b>{{employee.fullName}}</b> ({{employee.employeeCode}})</td><td class="k">Department / Role</td><td style="width:30%">{{employee.department}} · {{employee.designation}}</td></tr>
+  <tr><td class="k">Date of Joining</td><td>{{date employee.joiningDate}}</td><td class="k">Last Working Date</td><td><b>{{date employee.lastWorkingDate}}</b></td></tr>
   <tr><td class="k">Total Service</td><td>{{service.completedYears}} year(s) ({{service.serviceDays}} days)</td><td class="k">Monthly Basic / Gross</td><td>₹ {{money service.monthlyBasic}} / ₹ {{money service.monthlyGross}}</td></tr>
   <tr><td class="k">UAN / PF No.</td><td>{{employee.uanNumber}} / {{employee.pfNumber}}</td><td class="k">PAN / ESI No.</td><td>{{employee.panNumber}} / {{employee.esiNumber}}</td></tr>
 </table>
 
 <h2>Settlement Earnings (A)</h2>
 <table>
-  <tr><th>Description</th><th class="num" style="width:24%">Amount (INR)</th></tr>
-  {{#if earnings.length}}
-    {{#each earnings}}<tr><td>{{label}}</td><td class="num">{{money amount}}</td></tr>{{/each}}
-  {{else}}
-    <tr><td colspan="2" style="color:#6b7280">No earnings components included.</td></tr>
-  {{/if}}
-  <tr class="tot"><td>Total Settlement Earnings (A)</td><td class="num">{{money totals.totalEarnings}}</td></tr>
+  <thead><tr><th>Description</th><th class="num" style="width:24%">Amount (INR)</th></tr></thead>
+  <tbody>
+    {{#if earnings.length}}
+      {{#each earnings}}<tr><td>{{label}}</td><td class="num">{{money amount}}</td></tr>{{/each}}
+    {{else}}
+      <tr><td colspan="2" style="color:#64748b">No earnings components included.</td></tr>
+    {{/if}}
+    <tr class="tot"><td>Total Settlement Earnings (A)</td><td class="num">₹ {{money totals.totalEarnings}}</td></tr>
+  </tbody>
 </table>
 
 <h2>Recoveries &amp; Deductions (B)</h2>
 <table>
-  <tr><th>Description</th><th class="num" style="width:24%">Amount (INR)</th></tr>
-  {{#if recoveries.length}}
-    {{#each recoveries}}<tr><td>{{label}}</td><td class="num">{{money amount}}</td></tr>{{/each}}
-  {{else}}
-    <tr><td colspan="2" style="color:#6b7280">No recoveries or deductions.</td></tr>
-  {{/if}}
-  <tr class="tot"><td>Total Recoveries (B)</td><td class="num">{{money totals.totalRecoveries}}</td></tr>
+  <thead><tr><th>Description</th><th class="num" style="width:24%">Amount (INR)</th></tr></thead>
+  <tbody>
+    {{#if recoveries.length}}
+      {{#each recoveries}}<tr><td>{{label}}</td><td class="num">{{money amount}}</td></tr>{{/each}}
+    {{else}}
+      <tr><td colspan="2" style="color:#64748b">No recoveries or deductions.</td></tr>
+    {{/if}}
+    <tr class="tot"><td>Total Recoveries (B)</td><td class="num">₹ {{money totals.totalRecoveries}}</td></tr>
+  </tbody>
 </table>
 
 <div class="net-box">
@@ -280,7 +287,7 @@ const fnfTemplate = hb.compile(`<!doctype html><html><head><meta charset="utf-8"
   <div class="words"><b>In words:</b> {{totals.netInWords}}</div>
 </div>
 
-{{#if remarks}}<p style="margin-top:10px;font-size:10px;color:#4b5563"><b>Remarks:</b> {{remarks}}</p>{{/if}}
+{{#if remarks}}<div class="remarks"><b>Remarks:</b> {{remarks}}</div>{{/if}}
 
 <div class="sign">
   <div>Prepared By (HR / Payroll)</div>

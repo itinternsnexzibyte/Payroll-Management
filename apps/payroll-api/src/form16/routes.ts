@@ -141,56 +141,98 @@ type Form16 = Awaited<ReturnType<typeof buildForm16>>;
 
 const hb = createTemplateEngine();
 const form16Template = hb.compile(`<!doctype html><html><head><meta charset="utf-8"><style>
-  body { font-family: 'Segoe UI', Arial, sans-serif; color: #1f2937; font-size: 10.5px; margin: 0; }
-  .bar { height: 6px; border-radius: 3px; background: linear-gradient(90deg, {{primary}}, {{accent}}); margin-bottom: 12px; }
-  .top { display: flex; justify-content: space-between; align-items: flex-start; }
-  h1 { font-size: 20px; margin: 0; color: {{primary}}; }
-  .sub { color: #4b5563; margin-top: 3px; }
-  .logo { max-height: 44px; max-width: 190px; }
-  h2 { font-size: 12px; color: {{primary}}; border-bottom: 2px solid {{primary}}; padding-bottom: 4px; margin: 16px 0 6px; text-transform: uppercase; }
-  table { width: 100%; border-collapse: collapse; }
-  td, th { border: 1px solid #e5e7eb; padding: 4px 6px; text-align: left; }
-  th { background: #f3f4f6; }
-  .num { text-align: right; font-variant-numeric: tabular-nums; }
-  .tot td { font-weight: bold; background: #f4f3fb; }
-  .k { color: #6b7280; width: 22%; }
-  .notes { margin-top: 12px; font-size: 9px; color: #6b7280; }
-  .sign { margin-top: 28px; display: flex; justify-content: space-between; font-size: 10px; }
+  * { box-sizing: border-box; }
+  body { font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, Helvetica, sans-serif; color: #0f172a; font-size: 9.8px; margin: 0; line-height: 1.4; }
+  .bar { height: 4px; border-radius: 2px; background: #0f172a; margin-bottom: 12px; }
+  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding-bottom: 10px; border-bottom: 1.5px solid #cbd5e1; }
+  h1 { font-size: 18px; font-weight: 800; margin: 0; color: #0f172a; letter-spacing: .3px; }
+  .sub { color: #475569; font-size: 9.5px; margin-top: 3px; }
+  .meta-pills { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .pill { display: inline-block; background: #f1f5f9; border: 1px solid #cbd5e1; color: #1e293b; font-size: 8.5px; font-weight: 700; padding: 2px 8px; border-radius: 3px; }
+  .pill.dark { background: #0f172a; border-color: #0f172a; color: #fff; }
+  .logo { max-height: 44px; max-width: 180px; object-fit: contain; }
+  h2 { font-size: 9.5px; font-weight: 800; color: #1e293b; border-bottom: 1.5px solid #0f172a; padding-bottom: 4px; margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .5px; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
+  td, th { border: 1px solid #e2e8f0; padding: 5px 8px; text-align: left; vertical-align: middle; }
+  th { background: #1e293b; color: #fff; font-weight: 700; font-size: 8.5px; text-transform: uppercase; letter-spacing: .3px; border-color: #334155; }
+  tbody tr:nth-child(even) { background: #f8fafc; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tot td { font-weight: 700; background: #e2e8f0 !important; color: #0f172a; border-top: 1.5px solid #0f172a; }
+  .final-tot td { font-weight: 800; background: #ecfdf5 !important; color: #065f46; border-top: 1.5px solid #10b981; border-bottom: 1.5px solid #10b981; }
+  .k { background: #f8fafc !important; color: #475569; font-weight: 700; width: 20%; font-size: 8.5px; text-transform: uppercase; letter-spacing: .2px; }
+  .sub-item { padding-left: 20px; color: #475569; }
+  .notes { margin-top: 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-left: 3px solid #64748b; border-radius: 3px; padding: 7px 10px; font-size: 8.5px; color: #475569; line-height: 1.5; }
+  .sign { margin-top: 26px; display: flex; justify-content: space-between; gap: 24px; font-size: 9.5px; color: #334155; page-break-inside: avoid; }
+  .sign-box { flex: 1; border-top: 1px solid #94a3b8; padding-top: 6px; }
+  .sign-box.right { text-align: right; }
 </style></head><body>
 <div class="bar"></div>
-<div class="top"><div><h1>FORM No. 16</h1><div class="sub">Certificate under section 203 of the Income-tax Act, 1961 for tax deducted at source on salary</div>
-<div class="sub">Financial year {{f.financialYear}} · Assessment year {{f.assessmentYear}} · {{regimeLabel}}</div></div>
-<img class="logo" src="{{logo}}" alt=""></div>
-<h2>Employer and employee</h2>
+<div class="top">
+  <div>
+    <h1>FORM No. 16</h1>
+    <div class="sub">Certificate under Section 203 of the Income-tax Act, 1961 for tax deducted at source on salary</div>
+    <div class="meta-pills">
+      <span class="pill dark">FY {{f.financialYear}}</span>
+      <span class="pill">AY {{f.assessmentYear}}</span>
+      <span class="pill">{{regimeLabel}}</span>
+    </div>
+  </div>
+  <img class="logo" src="{{logo}}" alt="">
+</div>
+<h2>Employer &amp; Employee Details</h2>
 <table>
-<tr><td class="k">Employer</td><td>{{f.employer.name}}{{#if f.employer.address}}<br>{{nl2br f.employer.address}}{{/if}}</td><td class="k">Employee</td><td>{{f.employee.fullName}} ({{f.employee.employeeCode}}){{#if f.employee.designation}}<br>{{f.employee.designation}}{{/if}}</td></tr>
-<tr><td class="k">PAN of deductor</td><td>{{or f.employer.pan}}</td><td class="k">PAN of employee</td><td>{{or f.employee.pan}}</td></tr>
-<tr><td class="k">TAN of deductor</td><td>{{or f.employer.tan}}</td><td class="k">Period with employer</td><td>{{date f.employee.periodFrom}} to {{date f.employee.periodTo}}</td></tr>
+  <tr>
+    <td class="k">Employer</td>
+    <td style="width:30%"><b>{{f.employer.name}}</b>{{#if f.employer.address}}<br><span style="color:#475569;font-size:8.8px">{{nl2br f.employer.address}}</span>{{/if}}</td>
+    <td class="k">Employee</td>
+    <td style="width:30%"><b>{{f.employee.fullName}}</b> ({{f.employee.employeeCode}}){{#if f.employee.designation}}<br><span style="color:#475569;font-size:8.8px">{{f.employee.designation}}</span>{{/if}}</td>
+  </tr>
+  <tr>
+    <td class="k">PAN of Deductor</td><td>{{or f.employer.pan}}</td>
+    <td class="k">PAN of Employee</td><td>{{or f.employee.pan}}</td>
+  </tr>
+  <tr>
+    <td class="k">TAN of Deductor</td><td>{{or f.employer.tan}}</td>
+    <td class="k">Period with Employer</td><td>{{date f.employee.periodFrom}} to {{date f.employee.periodTo}}</td>
+  </tr>
 </table>
-<h2>Part A — tax deducted and deposited (quarterly)</h2>
-<table><tr><th>Quarter</th><th class="num">Amount paid / credited</th><th class="num">Tax deducted</th></tr>
-{{#each f.partA.quarters}}<tr><td>{{label}}</td><td class="num">{{money amountPaid}}</td><td class="num">{{money taxDeducted}}</td></tr>{{/each}}
-<tr class="tot"><td>Total</td><td class="num">{{money f.partA.totalPaid}}</td><td class="num">{{money f.partA.totalTax}}</td></tr></table>
-<h2>Part B — details of salary paid and tax deducted</h2>
+<h2>Part A — Tax Deducted &amp; Deposited (Quarterly)</h2>
 <table>
-<tr><td>1. Gross salary — salary as per section 17(1)</td><td class="num">{{money f.partB.grossSalary}}</td></tr>
-{{#each f.partB.salaryComponents}}<tr><td>&nbsp;&nbsp;&nbsp;{{name}}</td><td class="num">{{money amount}}</td></tr>{{/each}}
-<tr><td>2. Less: allowances exempt under section 10</td><td class="num">{{money f.partB.exemptions}}</td></tr>
-<tr><td>3. Less: standard deduction u/s 16(ia)</td><td class="num">{{money f.partB.standardDeduction}}</td></tr>
-<tr><td>4. Less: tax on employment (professional tax) u/s 16(iii)</td><td class="num">{{money f.partB.professionalTax}}</td></tr>
-<tr class="tot"><td>5. Income chargeable under the head "Salaries"</td><td class="num">{{money f.partB.incomeFromSalary}}</td></tr>
-<tr><td>6. Less: deduction u/s 80C (employee provident fund {{money f.partB.employeePf}})</td><td class="num">{{money f.partB.section80C}}</td></tr>
-<tr class="tot"><td>7. Total taxable income</td><td class="num">{{money f.partB.taxableIncome}}</td></tr>
-<tr><td>8. Tax on total income (including cess)</td><td class="num">{{#if f.partB.taxOnIncome}}{{money f.partB.taxOnIncome}}{{else}}Not computed{{/if}}</td></tr>
-<tr><td>9. Tax deducted at source</td><td class="num">{{money f.partB.tdsDeducted}}</td></tr>
-<tr class="tot"><td>10. Tax payable / (refundable)</td><td class="num">{{#if f.partB.balance}}{{money f.partB.balance}}{{else}}—{{/if}}</td></tr>
+  <thead><tr><th>Quarter</th><th class="num" style="width:28%">Amount Paid / Credited (INR)</th><th class="num" style="width:24%">Tax Deducted (INR)</th></tr></thead>
+  <tbody>
+    {{#each f.partA.quarters}}<tr><td>{{label}}</td><td class="num">{{money amountPaid}}</td><td class="num">{{money taxDeducted}}</td></tr>{{/each}}
+    <tr class="tot"><td>Total</td><td class="num">₹ {{money f.partA.totalPaid}}</td><td class="num">₹ {{money f.partA.totalTax}}</td></tr>
+  </tbody>
 </table>
-<h2>Month-wise salary and deductions</h2>
-<table><tr><th>Month</th><th class="num">Gross</th><th class="num">PF</th><th class="num">Professional tax</th><th class="num">TDS</th><th class="num">Net paid</th></tr>
-{{#each f.months}}{{#if paid}}<tr><td>{{label}}</td><td class="num">{{money gross}}</td><td class="num">{{money pf}}</td><td class="num">{{money pt}}</td><td class="num">{{money tds}}</td><td class="num">{{money net}}</td></tr>{{/if}}{{/each}}
+<h2>Part B — Details of Salary Paid &amp; Tax Computation</h2>
+<table>
+  <thead><tr><th>Particulars</th><th class="num" style="width:24%">Amount (INR)</th></tr></thead>
+  <tbody>
+    <tr><td><b>1. Gross salary — salary as per section 17(1)</b></td><td class="num"><b>{{money f.partB.grossSalary}}</b></td></tr>
+    {{#each f.partB.salaryComponents}}<tr><td class="sub-item">{{name}}</td><td class="num">{{money amount}}</td></tr>{{/each}}
+    <tr><td>2. Less: Allowances exempt under section 10</td><td class="num">{{money f.partB.exemptions}}</td></tr>
+    <tr><td>3. Less: Standard deduction u/s 16(ia)</td><td class="num">{{money f.partB.standardDeduction}}</td></tr>
+    <tr><td>4. Less: Tax on employment (professional tax) u/s 16(iii)</td><td class="num">{{money f.partB.professionalTax}}</td></tr>
+    <tr class="tot"><td>5. Income chargeable under the head &ldquo;Salaries&rdquo;</td><td class="num">₹ {{money f.partB.incomeFromSalary}}</td></tr>
+    <tr><td>6. Less: Deduction u/s 80C (employee provident fund ₹ {{money f.partB.employeePf}})</td><td class="num">{{money f.partB.section80C}}</td></tr>
+    <tr class="tot"><td>7. Total taxable income</td><td class="num">₹ {{money f.partB.taxableIncome}}</td></tr>
+    <tr><td>8. Tax on total income (including cess)</td><td class="num">{{#if f.partB.taxOnIncome}}{{money f.partB.taxOnIncome}}{{else}}Not computed{{/if}}</td></tr>
+    <tr><td>9. Tax deducted at source</td><td class="num">{{money f.partB.tdsDeducted}}</td></tr>
+    <tr class="final-tot"><td>10. Tax payable / (refundable)</td><td class="num">{{#if f.partB.balance}}₹ {{money f.partB.balance}}{{else}}—{{/if}}</td></tr>
+  </tbody>
+</table>
+<h2>Month-wise Salary &amp; Deductions</h2>
+<table>
+  <thead><tr><th>Month</th><th class="num">Gross</th><th class="num">PF</th><th class="num">Prof. Tax</th><th class="num">TDS</th><th class="num">Net Paid</th></tr></thead>
+  <tbody>
+    {{#each f.months}}{{#if paid}}<tr><td style="font-weight:600">{{label}}</td><td class="num">{{money gross}}</td><td class="num">{{money pf}}</td><td class="num">{{money pt}}</td><td class="num">{{money tds}}</td><td class="num" style="font-weight:700">{{money net}}</td></tr>{{/if}}{{/each}}
+  </tbody>
 </table>
 <div class="notes">{{#each f.notes}}• {{this}}<br>{{/each}}</div>
-<div class="sign"><div>Place: ____________<br>Date: {{today}}</div><div>Signature of the person responsible for deduction of tax<br><br>____________________________</div></div>
+<div class="sign">
+  <div class="sign-box"><b>Place:</b> ____________________<br><b>Date:</b> {{today}}</div>
+  <div class="sign-box right"><b>Authorised Signatory</b><br><span style="color:#64748b;font-size:8.5px">Person responsible for deduction of tax</span></div>
+</div>
 </body></html>`);
 hb.registerHelper('or', (v: unknown) => (v === null || v === undefined || v === '' ? 'Not recorded' : String(v)));
 
