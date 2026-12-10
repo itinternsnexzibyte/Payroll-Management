@@ -159,15 +159,15 @@ export async function buildXlsx(sheets: SheetSpec[]): Promise<Buffer> {
       cell.value = String(sanitizeCell(rawLine));
       if (colCount > 1) ws.mergeCells(start, 1, start, colCount);
       if (idx === 0) {
-        cell.font = { name: 'Calibri', size: 13, bold: true, color: { argb: 'FF0F172A' } };
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+        cell.font = { name: 'Calibri', size: 13.5, bold: true, color: { argb: 'FF0B1F3A' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEDF2F7' } };
         cell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
-        row.height = 26;
+        row.height = 28;
       } else if (idx === 1) {
         cell.font = { name: 'Calibri', size: 10, color: { argb: 'FF475569' } };
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF7F8FA' } };
         cell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1, wrapText: true };
-        row.height = 20;
+        row.height = 21;
       } else {
         cell.font = { name: 'Calibri', size: 9.5, italic: true, color: { argb: 'FF92400E' } };
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFBEB' } };
@@ -177,8 +177,8 @@ export async function buildXlsx(sheets: SheetSpec[]): Promise<Buffer> {
       for (let c = 1; c <= colCount; c++) {
         const mc = row.getCell(c);
         mc.border = {
-          top: idx === 0 ? { style: 'medium', color: { argb: 'FF0F172A' } } : undefined,
-          bottom: idx === titles.length - 1 ? { style: 'thin', color: { argb: 'FFCBD5E1' } } : undefined,
+          top: idx === 0 ? { style: 'medium', color: { argb: 'FF0B1F3A' } } : undefined,
+          bottom: idx === titles.length - 1 ? { style: 'medium', color: { argb: 'FFB8933E' } } : undefined,
           left: c === 1 ? { style: 'thin', color: { argb: 'FFCBD5E1' } } : undefined,
           right: c === colCount ? { style: 'thin', color: { argb: 'FFCBD5E1' } } : undefined,
         };
@@ -205,17 +205,20 @@ export async function buildXlsx(sheets: SheetSpec[]): Promise<Buffer> {
       cell.value = c.header;
       const align = c.align ?? (c.numFmt ? 'right' : 'left');
       cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF162D4C' } };
       cell.alignment = { vertical: 'middle', horizontal: align, wrapText: true };
-      cell.border = { top: HEADER_BORDER, bottom: { style: 'medium', color: { argb: 'FF0F172A' } }, left: HEADER_BORDER, right: HEADER_BORDER };
+      cell.border = { top: HEADER_BORDER, bottom: { style: 'medium', color: { argb: 'FF0B1F3A' } }, left: HEADER_BORDER, right: HEADER_BORDER };
       if (c.header.length > 26) maxHeaderLines = Math.max(maxHeaderLines, Math.ceil(c.header.length / 24));
     });
-    headerRow.height = Math.min(48, Math.max(25, maxHeaderLines * 15 + 8));
+    headerRow.height = Math.min(48, Math.max(26, maxHeaderLines * 15 + 8));
 
-    // Data rows with subtle zebra striping & hairline gridlines
+    const isLopCol = (c: SheetColumn) => /\blop\b/i.test(c.header) || /^lop/i.test(c.key);
+    const isNetCol = (c: SheetColumn) => /\bnet\b/i.test(c.header) || /^net/i.test(c.key);
+
+    // Data rows with subtle zebra striping, hairline gridlines & clear crimson LOP highlighting
     s.rows.forEach((r, idx) => {
       const row = ws.getRow(start + 1 + idx);
-      row.height = 20;
+      row.height = 20.5;
       const isZebra = idx % 2 === 1;
       s.columns.forEach((c, i) => {
         const v = r[c.key];
@@ -223,8 +226,16 @@ export async function buildXlsx(sheets: SheetSpec[]): Promise<Buffer> {
         const sanitized = v === undefined || v === null ? null : (sanitizeCell(v) as ExcelJS.CellValue);
         cell.value = sanitized;
         const align = c.align ?? (c.numFmt || typeof v === 'number' ? 'right' : 'left');
-        cell.font = { name: 'Calibri', size: 10, color: { argb: 'FF0F172A' } };
-        if (isZebra) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+        const hasLopVal = isLopCol(c) && typeof v === 'number' && v > 0;
+        const isNet = isNetCol(c) && typeof v === 'number';
+        cell.font = {
+          name: 'Calibri',
+          size: 10,
+          bold: hasLopVal || isNet,
+          color: { argb: hasLopVal ? 'FF9B1C1C' : isNet ? 'FF0F5132' : 'FF0F172A' },
+        };
+        if (hasLopVal) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFDF2F2' } };
+        else if (isZebra) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF7F8FA' } };
         cell.alignment = { vertical: 'middle', horizontal: align, wrapText: false };
         if (c.numFmt) cell.numFmt = c.numFmt;
         cell.border = { top: THIN_BORDER, bottom: THIN_BORDER, left: THIN_BORDER, right: THIN_BORDER };
@@ -232,23 +243,34 @@ export async function buildXlsx(sheets: SheetSpec[]): Promise<Buffer> {
       });
     });
 
-    // Optional totals row with crisp accounting emphasis
+    // Optional totals row with formal double-ruled accounting emphasis
     if (s.totalsRow) {
       const totRow = ws.getRow(start + 1 + s.rows.length);
-      totRow.height = 23;
+      totRow.height = 24;
       s.columns.forEach((c, i) => {
         const v = s.totalsRow![c.key];
         const cell = totRow.getCell(i + 1);
         const sanitized = v === undefined || v === null ? null : (sanitizeCell(v) as ExcelJS.CellValue);
         cell.value = sanitized;
         const align = c.align ?? (c.numFmt || typeof v === 'number' ? 'right' : 'left');
-        cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F172A' } };
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+        const hasLopVal = isLopCol(c) && typeof v === 'number' && v > 0;
+        const isNet = isNetCol(c);
+        cell.font = {
+          name: 'Calibri',
+          size: 10,
+          bold: true,
+          color: { argb: hasLopVal ? 'FF9B1C1C' : isNet ? 'FF0F5132' : 'FF0B1F3A' },
+        };
+        cell.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: hasLopVal ? 'FFFEE2E2' : isNet ? 'FFEEF7F2' : 'FFEDF2F7' },
+        };
         cell.alignment = { vertical: 'middle', horizontal: align };
         if (c.numFmt) cell.numFmt = c.numFmt;
         cell.border = {
-          top: { style: 'medium', color: { argb: 'FF0F172A' } },
-          bottom: { style: 'double', color: { argb: 'FF0F172A' } },
+          top: { style: 'medium', color: { argb: 'FF0B1F3A' } },
+          bottom: { style: 'double', color: { argb: 'FF0B1F3A' } },
           left: THIN_BORDER,
           right: THIN_BORDER,
         };

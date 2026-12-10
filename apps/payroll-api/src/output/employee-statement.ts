@@ -9,6 +9,7 @@ import { getSettings } from '../settings';
 import { amountInWords, type ReportData } from './templates';
 import { renderEmployeeStatementHtml, type EmployeeStatementData, type EmployeeStatementRow } from './statutory-templates';
 import { sendPdf, sendReport } from './report-export';
+import { computeLopBreakdown } from './lop-helper';
 
 const formatQ = z.enum(['json', 'pdf', 'xlsx']).default('json');
 const canSeeAmounts = (u: AuthUser) => u.permissions.has('payroll.view_amounts');
@@ -42,7 +43,10 @@ export function registerEmployeeStatementRoutes(r: ApiRegistry) {
 
       const rowsDb = await prisma.payrollRunEmployee.findMany({
         where: { employeeId: emp.id, payrollRun: { status: { not: 'DRAFT' }, ...(query.year ? { year: query.year } : {}) } },
-        include: { payrollRun: true },
+        include: {
+          payrollRun: true,
+          salaryVersion: { include: { values: { include: { component: true } } } },
+        },
         orderBy: [{ payrollRun: { year: 'asc' } }, { payrollRun: { month: 'asc' } }],
       });
 
@@ -61,6 +65,7 @@ export function registerEmployeeStatementRoutes(r: ApiRegistry) {
       const employerEsiCode = brand.employerEsiCode || '52-00-052639-000-1099';
       const advanceKey = settings.inputMappings.advanceRecovery;
 
+      let totRate = new Dec(0);
       let totBasic = new Dec(0);
       let totSpecial = new Dec(0);
       let totConv = new Dec(0);
@@ -70,6 +75,9 @@ export function registerEmployeeStatementRoutes(r: ApiRegistry) {
       let totEsi = new Dec(0);
       let totPt = new Dec(0);
       let totAdv = new Dec(0);
+      let totLopDed = new Dec(0);
+      let totTds = new Dec(0);
+      let totOtherDed = new Dec(0);
       let totLopAndOther = new Dec(0);
       let totDed = new Dec(0);
       let totEpfWages = new Dec(0);
@@ -88,6 +96,15 @@ export function registerEmployeeStatementRoutes(r: ApiRegistry) {
         const lopDays = summary.lopDays ?? '0';
         const payableDays = summary.payableDays ?? String(employedDays);
 
+        const lopInfo = computeLopBreakdown({
+          lines: monthLines,
+          salaryVersionValues: m.salaryVersion?.values ?? [],
+          summary,
+          daysInMonthFallback: daysInMonth,
+          employedDaysFallback: employedDays,
+          grossFallback: m.gross ? new Dec(m.gross.toString()) : undefined,
+        });
+
         let basic = new Dec(0);
         let special = new Dec(0);
         let conveyance = new Dec(0);
@@ -104,7 +121,9 @@ export function registerEmployeeStatementRoutes(r: ApiRegistry) {
         let esi = new Dec(0);
         let pt = new Dec(0);
         let advance = new Dec(0);
-        let lopAndOtherDed = new Dec(0);
+        let explicitLop = new Dec(0);
+        let tds = new Dec(0);
+        let otherDed = new Dec(0);
         let epfWages = new Dec(0);
         let esiWages = new Dec(0);
         let empEmployerPf = new Dec(0);
@@ -127,15 +146,22 @@ export function registerEmployeeStatementRoutes(r: ApiRegistry) {
             pt = pt.add(amt);
           } else if ((advanceKey && det.inputKey === advanceKey) || /^(SALARY_)?ADV(ANCE)?(_REC(OVERY)?)?$/i.test(l.componentCode)) {
             advance = advance.add(amt);
+          } else if (/^(LOP|LOSS_OF_PAY)$/i.test(l.componentCode) || /loss\s*of\s*pay/i.test(l.componentName)) {
+            explicitLop = explicitLop.add(amt);
+          } else if (det.formulaRef === 'STATUTORY_TDS' || /^TDS$/i.test(l.componentCode)) {
+            tds = tds.add(amt);
           } else {
-            lopAndOtherDed = lopAndOtherDed.add(amt);
+            otherDed = otherDed.add(amt);
           }
         }
 
+        const lopDedDec = lopInfo.lopDeduction;
+        const lopAndOtherDed = explicitLop.add(tds).add(otherDed);
         const grossDec = m.gross ? new Dec(m.gross.toString()) : basic.add(special).add(conveyance).add(otherEarning);
         const dedDec = m.deductions ? new Dec(m.deductions.toString()) : epf.add(esi).add(pt).add(advance).add(lopAndOtherDed);
         const netDec = m.net ? new Dec(m.net.toString()) : grossDec.sub(dedDec);
 
+        totRate = totRate.add(lopInfo.monthlyRateTotal);
         totBasic = totBasic.add(basic);
         totSpecial = totSpecial.add(special);
         totConv = totConv.add(conveyance);
@@ -145,6 +171,9 @@ export function registerEmployeeStatementRoutes(r: ApiRegistry) {
         totEsi = totEsi.add(esi);
         totPt = totPt.add(pt);
         totAdv = totAdv.add(advance);
+        totLopDed = totLopDed.add(lopDedDec);
+        totTds = totTds.add(tds);
+        totOtherDed = totOtherDed.add(otherDed);
         totLopAndOther = totLopAndOther.add(lopAndOtherDed);
         totDed = totDed.add(dedDec);
         totEpfWages = totEpfWages.add(epfWages);
@@ -160,6 +189,8 @@ export function registerEmployeeStatementRoutes(r: ApiRegistry) {
           payableDays,
           lopDays,
           daysInMonth: String(summary.daysInMonth ?? daysInMonth),
+          monthlyRate: money(lopInfo.monthlyRateTotal),
+          lopDeduction: money(lopDedDec),
           basic: money(basic),
           special: money(special),
           conveyance: money(conveyance),
@@ -169,6 +200,8 @@ export function registerEmployeeStatementRoutes(r: ApiRegistry) {
           esi: money(esi),
           pt: money(pt),
           advance: money(advance),
+          tds: money(tds),
+          otherDed: money(otherDed),
           lopAndOtherDed: money(lopAndOtherDed),
           totalDeductions: money(dedDec),
           epfWages: money(epfWages),
@@ -207,6 +240,8 @@ export function registerEmployeeStatementRoutes(r: ApiRegistry) {
           },
           rows: stmtRows,
           totals: {
+            monthlyRate: money(totRate),
+            lopDeduction: money(totLopDed),
             basic: money(totBasic),
             special: money(totSpecial),
             conveyance: money(totConv),
@@ -216,6 +251,8 @@ export function registerEmployeeStatementRoutes(r: ApiRegistry) {
             esi: money(totEsi),
             pt: money(totPt),
             advance: money(totAdv),
+            tds: money(totTds),
+            otherDed: money(totOtherDed),
             lopAndOtherDed: money(totLopAndOther),
             totalDeductions: money(totDed),
             epfWages: money(totEpfWages),
@@ -228,7 +265,7 @@ export function registerEmployeeStatementRoutes(r: ApiRegistry) {
         };
         const pdf = await renderPdf(renderEmployeeStatementHtml(statementData), {
           landscape: true,
-          margin: { top: '8mm', right: '8mm', bottom: '12mm', left: '8mm' },
+          margin: { top: '8mm', right: '7mm', bottom: '12mm', left: '7mm' },
           footerText: `${companyName} · Employee Salary Statement (${emp.employeeCode}) · ${periodBadge}`,
         });
         return sendPdf(res, pdf, `salary-statement-${emp.employeeCode}${query.year ? `-${query.year}` : ''}.pdf`, false);
@@ -242,22 +279,29 @@ export function registerEmployeeStatementRoutes(r: ApiRegistry) {
           { header: 'Month', key: 'period' },
           { header: 'Status', key: 'status' },
           { header: 'Payable Days', key: 'days' },
+          { header: 'LOP Days', key: 'lopDays', numeric: true },
+          { header: 'Monthly Rate', key: 'monthlyRate', numeric: true },
+          { header: 'LOP Deduction', key: 'lopDeduction', numeric: true },
           { header: 'Basic', key: 'basic', numeric: true },
           { header: 'Special Allowance (DA & HRA)', key: 'special', numeric: true },
           { header: 'Conveyance', key: 'conveyance', numeric: true },
-          { header: 'Gross', key: 'gross', numeric: true },
+          { header: 'Gross Earned', key: 'gross', numeric: true },
           { header: 'EPF', key: 'epf', numeric: true },
           { header: 'ESI', key: 'esi', numeric: true },
           { header: 'Prof. Tax', key: 'pt', numeric: true },
           { header: 'Advance', key: 'advance', numeric: true },
-          { header: 'LOP / Other', key: 'lopAndOtherDed', numeric: true },
-          { header: 'Deductions', key: 'deductions', numeric: true },
+          { header: 'TDS', key: 'tds', numeric: true },
+          { header: 'Other Ded.', key: 'otherDed', numeric: true },
+          { header: 'Total Deductions', key: 'deductions', numeric: true },
           { header: 'Net Pay', key: 'net', numeric: true },
         ],
         rows: stmtRows.map((row) => ({
           period: row.period,
           status: row.status,
           days: `${row.payableDays}/${row.daysInMonth}`,
+          lopDays: row.lopDays,
+          monthlyRate: row.monthlyRate ?? row.gross,
+          lopDeduction: row.lopDeduction ?? '0.00',
           basic: row.basic,
           special: row.special,
           conveyance: row.conveyance,
@@ -266,7 +310,8 @@ export function registerEmployeeStatementRoutes(r: ApiRegistry) {
           esi: row.esi,
           pt: row.pt,
           advance: row.advance,
-          lopAndOtherDed: row.lopAndOtherDed,
+          tds: row.tds ?? '0.00',
+          otherDed: row.otherDed ?? '0.00',
           deductions: row.totalDeductions,
           net: row.netPay,
         })),
@@ -274,6 +319,9 @@ export function registerEmployeeStatementRoutes(r: ApiRegistry) {
           period: 'Total',
           status: '',
           days: '',
+          lopDays: '',
+          monthlyRate: money(totRate),
+          lopDeduction: money(totLopDed),
           basic: money(totBasic),
           special: money(totSpecial),
           conveyance: money(totConv),
@@ -282,7 +330,8 @@ export function registerEmployeeStatementRoutes(r: ApiRegistry) {
           esi: money(totEsi),
           pt: money(totPt),
           advance: money(totAdv),
-          lopAndOtherDed: money(totLopAndOther),
+          tds: money(totTds),
+          otherDed: money(totOtherDed),
           deductions: money(totDed),
           net: money(totNet),
         },

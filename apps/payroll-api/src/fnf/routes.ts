@@ -214,25 +214,25 @@ async function computeFnf(body: z.infer<typeof fnfBody>) {
 const hb = createTemplateEngine();
 const fnfTemplate = hb.compile(`<!doctype html><html><head><meta charset="utf-8"><style>
   * { box-sizing: border-box; }
-  body { font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, Helvetica, sans-serif; color: #0f172a; font-size: 10.2px; margin: 0; line-height: 1.4; }
-  .bar { height: 4px; border-radius: 2px; background: #0f172a; margin-bottom: 12px; }
-  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1.5px solid #cbd5e1; }
-  h1 { font-size: 16.5px; font-weight: 800; margin: 0; color: #0f172a; letter-spacing: .3px; }
-  .sub { color: #475569; font-size: 9.5px; margin-top: 3px; }
+  body { font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, Helvetica, sans-serif; color: #0f172a; font-size: 10px; margin: 0; line-height: 1.4; }
+  .bar { border-top: 3.5px solid #0b1f3a; border-bottom: 1.2px solid #b8933e; height: 6px; margin-bottom: 12px; }
+  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1.2px solid #cbd5e1; }
+  h1 { font-size: 16px; font-weight: 800; margin: 0; color: #0b1f3a; letter-spacing: .4px; }
+  .sub { color: #475569; font-size: 9.3px; margin-top: 3px; }
   .logo { max-height: 44px; max-width: 180px; object-fit: contain; }
-  h2 { font-size: 9.5px; font-weight: 800; color: #1e293b; border-bottom: 1.5px solid #0f172a; padding-bottom: 4px; margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .5px; }
-  table { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
-  th, td { border: 1px solid #e2e8f0; padding: 6px 8px; text-align: left; vertical-align: middle; }
-  th { background: #1e293b; color: #fff; font-weight: 700; font-size: 8.5px; text-transform: uppercase; letter-spacing: .3px; border-color: #334155; }
-  tbody tr:nth-child(even) { background: #f8fafc; }
-  .k { background: #f8fafc !important; color: #475569; width: 20%; font-weight: 700; font-size: 8.5px; text-transform: uppercase; letter-spacing: .2px; }
+  h2 { font-size: 9px; font-weight: 800; color: #fff; background: #162d4c; padding: 4.5px 9px; margin: 13px 0 0; text-transform: uppercase; letter-spacing: .55px; border-radius: 2px 2px 0 0; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 6px; border: 1px solid #cbd5e1; border-top: 0; }
+  th, td { border: 1px solid #e2e8f0; padding: 5.5px 8px; text-align: left; vertical-align: middle; }
+  th { background: #edf2f7; color: #0b1f3a; font-weight: 700; font-size: 8.2px; text-transform: uppercase; letter-spacing: .3px; border-color: #cbd5e1; }
+  tbody tr:nth-child(even) { background: #f7f8fa; }
+  .k { background: #f7f8fa !important; color: #475569; width: 20%; font-weight: 700; font-size: 8.2px; text-transform: uppercase; letter-spacing: .2px; }
   .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .tot td { font-weight: 700; background: #e2e8f0 !important; color: #0f172a; border-top: 1.5px solid #0f172a; }
-  .net-box { margin-top: 14px; border: 1px solid #10b981; border-left: 4px solid #059669; border-radius: 4px; background: #ecfdf5; padding: 11px 14px; }
-  .net-row { display: flex; justify-content: space-between; align-items: baseline; font-size: 13.5px; font-weight: 800; color: #064e3b; }
-  .words { margin-top: 5px; padding-top: 5px; border-top: 1px solid #a7f3d0; font-size: 9.8px; color: #065f46; }
-  .remarks { margin-top: 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 3px; padding: 7px 10px; font-size: 9.5px; color: #334155; }
-  .sign { margin-top: 42px; display: flex; justify-content: space-between; gap: 20px; font-size: 9.2px; color: #475569; page-break-inside: avoid; }
+  .tot td { font-weight: 700; background: #edf2f7 !important; color: #0b1f3a; border-top: 1.5px solid #0b1f3a; }
+  .net-box { margin-top: 14px; border: 1px solid #198754; border-left: 4px solid #0f5132; border-radius: 2px; background: #eef7f2; padding: 11px 14px; }
+  .net-row { display: flex; justify-content: space-between; align-items: baseline; font-size: 13.5px; font-weight: 800; color: #0a3622; }
+  .words { margin-top: 5px; padding-top: 5px; border-top: 1px solid #badbcc; font-size: 9.6px; color: #0f5132; }
+  .remarks { margin-top: 10px; background: #f7f8fa; border: 1px solid #cbd5e1; border-left: 3.5px solid #0b1f3a; border-radius: 2px; padding: 7px 10px; font-size: 9.4px; color: #334155; }
+  .sign { margin-top: 40px; display: flex; justify-content: space-between; gap: 20px; font-size: 9px; color: #475569; page-break-inside: avoid; }
   .sign > div { flex: 1; border-top: 1px solid #94a3b8; padding-top: 6px; text-align: center; font-weight: 600; }
 </style></head><body>
 <div class="bar"></div>

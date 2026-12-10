@@ -5,6 +5,7 @@ import {
   FileStorage,
   dec,
   Dec,
+  formatIndianAmount,
   idParam,
   money,
   notFound,
@@ -31,6 +32,7 @@ import {
 import { sendPdf, sendReport } from './report-export';
 import { registerEmployeeStatementRoutes } from './employee-statement';
 import { registerDashboardRoutes } from './dashboard';
+import { computeLopBreakdown } from './lop-helper';
 import { notifyRun } from '../notify';
 
 export const storage = new FileStorage(config.STORAGE_DIR);
@@ -51,7 +53,10 @@ export async function payslipData(runId: string, employeeIds?: string[]): Promis
   if (run.status === 'DRAFT') throw new AppError('INVALID_STATE', 'Calculate the payroll before generating payslips.');
   const members = await prisma.payrollRunEmployee.findMany({
     where: { payrollRunId: runId, ...(employeeIds ? { employeeId: { in: employeeIds } } : {}) },
-    include: { employee: { include: { manager: { select: { fullName: true } }, bankAccount: true } } },
+    include: {
+      employee: { include: { manager: { select: { fullName: true } }, bankAccount: true } },
+      salaryVersion: { include: { values: { include: { component: true } } } },
+    },
     orderBy: { employeeCode: 'asc' },
   });
   if (!members.length) throw notFound('Employee in this payroll run');
@@ -79,32 +84,75 @@ export async function payslipData(runId: string, employeeIds?: string[]): Promis
     slips: members
       .filter((m) => m.resultStatus !== 'ERROR' && m.resultStatus !== 'PENDING')
       .map((m) => {
+        const allEmpLines = lines.filter((l) => l.employeeId === m.employeeId);
         // Zero lines (e.g. PF for an employee in the ESI band) are left off the payslip.
-        const mine = lines.filter((l) => l.employeeId === m.employeeId && !l.amount.isZero());
-        const amount = (l: (typeof mine)[number]) => ({ name: l.componentName, amount: l.amount.toString() });
+        const mine = allEmpLines.filter((l) => !l.amount.isZero());
+        const summary = (m.calcSummary ?? {}) as Partial<CalcSummary>;
+        const employedDays = summary.employedDays ?? employedDaysInMonth(m.employee, run.year, run.month);
+        const lopInfo = computeLopBreakdown({
+          lines: allEmpLines,
+          salaryVersionValues: m.salaryVersion?.values ?? [],
+          summary,
+          daysInMonthFallback: daysInMonth,
+          employedDaysFallback: employedDays,
+          grossFallback: m.gross ? new Dec(m.gross.toString()) : undefined,
+        });
+        const rateLookup = new Map(lopInfo.earnings.map((e) => [e.code, e]));
+
+        const detailNote = (l: (typeof mine)[number]): string | undefined => {
+          const det = (l.calcDetail ?? {}) as Record<string, unknown>;
+          if (det.formulaRef === 'STATUTORY_PF' && typeof det.pfWages === 'string') {
+            const rate = det.employeeRate ? `${det.employeeRate}%` : 'PF';
+            return `${rate} on ₹${formatIndianAmount(money(new Dec(det.pfWages)))}`;
+          }
+          if (det.formulaRef === 'STATUTORY_ESI' && typeof det.esiWages === 'string') {
+            const rate = det.employeeRate ? `${det.employeeRate}%` : 'ESI';
+            return `${rate} on ₹${formatIndianAmount(money(new Dec(det.esiWages)))}`;
+          }
+          return undefined;
+        };
+        const amount = (l: (typeof mine)[number]) => {
+          const note = detailNote(l);
+          return note ? { name: l.componentName, amount: l.amount.toString(), note } : { name: l.componentName, amount: l.amount.toString() };
+        };
         const isCombinedSpecial = (l: (typeof mine)[number]) =>
           /^(SPECIAL|DA|HRA)$/i.test(l.componentCode) || /special|dearness|house\s*rent/i.test(l.componentName);
         const rawEarnings = mine.filter((l) => l.componentType === 'EARNING');
         const specialCombined = rawEarnings.filter(isCombinedSpecial).reduce((acc, l) => acc.add(new Dec(l.amount.toString())), new Dec(0));
-        const earnings: { name: string; amount: string }[] = [];
+        const specialRateCombined = rawEarnings
+          .filter(isCombinedSpecial)
+          .reduce((acc, l) => acc.add(rateLookup.get(l.componentCode)?.monthlyRate ?? new Dec(l.amount.toString())), new Dec(0));
+        const specialLopCombined = rawEarnings
+          .filter(isCombinedSpecial)
+          .reduce((acc, l) => acc.add(rateLookup.get(l.componentCode)?.lopReduction ?? new Dec(0)), new Dec(0));
+        const earnings: { name: string; monthlyRate?: string; lopReduction?: string; amount: string }[] = [];
         let specialAdded = false;
         for (const l of rawEarnings) {
           if (isCombinedSpecial(l)) {
             if (!specialAdded && specialCombined.gt(0)) {
-              earnings.push({ name: 'Special Allowance (DA & HRA)', amount: money(specialCombined) });
+              earnings.push({
+                name: 'Special Allowance (DA & HRA)',
+                monthlyRate: money(specialRateCombined),
+                lopReduction: money(specialLopCombined),
+                amount: money(specialCombined),
+              });
               specialAdded = true;
             }
           } else {
-            earnings.push(amount(l));
+            const rInfo = rateLookup.get(l.componentCode);
+            earnings.push({
+              name: l.componentName,
+              monthlyRate: rInfo ? money(rInfo.monthlyRate) : l.amount.toString(),
+              lopReduction: rInfo ? money(rInfo.lopReduction) : '0.00',
+              amount: l.amount.toString(),
+            });
           }
         }
         const contributions = mine.filter((l) => l.componentType === 'DEDUCTION' && isContribution(l)).map(amount);
         const deductions = mine.filter((l) => l.componentType === 'DEDUCTION' && !isContribution(l)).map(amount);
-        const summary = (m.calcSummary ?? {}) as Partial<CalcSummary>;
         // Results calculated before pay-day summaries existed: derive what is known.
         const employerShare = (ref: string) =>
           money(lines.filter((l) => l.employeeId === m.employeeId && (l.calcDetail as Record<string, unknown> | null)?.formulaRef === ref).reduce((acc, l) => acc.add(dec(String((l.calcDetail as Record<string, unknown>).employerContribution ?? '0'))), new Dec(0)));
-        const employedDays = summary.employedDays ?? employedDaysInMonth(m.employee, run.year, run.month);
         // Gratuity: runs calculated before it was reported fall back to today's policy (rate × base components).
         const gratuityFallback = () => {
           const g = settings.gratuity;
@@ -137,6 +185,10 @@ export async function payslipData(runId: string, employeeIds?: string[]): Promis
             lopDays: summary.lopDays ?? '0',
             payableDays: summary.payableDays ?? String(employedDays),
           },
+          monthlyRateTotal: money(lopInfo.monthlyRateTotal),
+          lopDeduction: money(lopInfo.lopDeduction),
+          lopMode: lopInfo.lopMode,
+          joinExitProration: money(lopInfo.joinExitProration),
           earnings,
           contributions,
           deductions,
@@ -351,6 +403,7 @@ export function registerOutputRoutes(r: ApiRegistry) {
 
     const rows: PaySheetRegisterRow[] = [];
     const compactSlips: CompactPayslipItem[] = [];
+    const lopEmployees: NonNullable<PaySheetRegisterData['lopEmployees']> = [];
 
     const addD = (a: Dec, b: Dec) => a.add(b);
     let totRate = new Dec(0);
@@ -366,6 +419,7 @@ export function registerOutputRoutes(r: ApiRegistry) {
     let totAdv = new Dec(0);
     let totLop = new Dec(0);
     let totTds = new Dec(0);
+    let totOtherDed = new Dec(0);
     let totDed = new Dec(0);
     let totEpfWages = new Dec(0);
     let totEsiWages = new Dec(0);
@@ -388,25 +442,14 @@ export function registerOutputRoutes(r: ApiRegistry) {
       const lopDays = summary.lopDays ?? '0';
       const payableDays = summary.payableDays ?? String(employedDays);
 
-      // Configured full-month rate of pay (from salary version or fallback to earned amounts)
-      const rateByCode = new Map<string, { name: string; amt: Dec }>();
-      const versionVals = m.salaryVersion?.values ?? [];
-      const fixedVal = (code: string) => {
-        const hit = versionVals.find((v) => v.component.code === code);
-        return hit ? new Dec(hit.value.toString()) : null;
-      };
-      for (const v of versionVals) {
-        if (v.component.type !== 'EARNING') continue;
-        if (v.component.basis === 'FIXED') {
-          rateByCode.set(v.component.code, { name: v.component.name, amt: new Dec(v.value.toString()) });
-        } else if (v.component.basis === 'PERCENTAGE' && v.component.percentOfCode) {
-          const base = fixedVal(v.component.percentOfCode);
-          if (base) rateByCode.set(v.component.code, { name: v.component.name, amt: base.mul(new Dec(v.value.toString())).div(100) });
-        }
-      }
-      if (!rateByCode.size) {
-        for (const l of earnLines) rateByCode.set(l.componentCode, { name: l.componentName, amt: new Dec(l.amount.toString()) });
-      }
+      const lopInfo = computeLopBreakdown({
+        lines: empLines,
+        salaryVersionValues: m.salaryVersion?.values ?? [],
+        summary,
+        daysInMonthFallback: daysInMonth,
+        employedDaysFallback: employedDays,
+        grossFallback: m.gross ? new Dec(m.gross.toString()) : undefined,
+      });
 
       const bucketSum = (entries: { code: string; name: string; amt: Dec }[]) => {
         let basic = new Dec(0);
@@ -426,14 +469,14 @@ export function registerOutputRoutes(r: ApiRegistry) {
         return { basic, da, basicDaTotal: basic, hra, special, conveyance, other, total };
       };
 
-      const rate = bucketSum([...rateByCode.entries()].map(([code, v]) => ({ code, name: v.name, amt: v.amt })));
+      const rate = bucketSum(lopInfo.earnings.map((e) => ({ code: e.code, name: e.name, amt: e.monthlyRate })));
       const earned = bucketSum(earnLines.map((l) => ({ code: l.componentCode, name: l.componentName, amt: new Dec(l.amount.toString()) })));
 
       let epf = new Dec(0);
       let esi = new Dec(0);
       let pt = new Dec(0);
       let advance = new Dec(0);
-      let lop = new Dec(0);
+      let explicitLop = new Dec(0);
       let tds = new Dec(0);
       let otherDed = new Dec(0);
       let epfWages = new Dec(0);
@@ -461,7 +504,7 @@ export function registerOutputRoutes(r: ApiRegistry) {
         } else if ((advanceKey && d.inputKey === advanceKey) || /^(SALARY_)?ADV(ANCE)?(_REC(OVERY)?)?$/i.test(l.componentCode)) {
           advance = advance.add(amt);
         } else if (/^(LOP|LOSS_OF_PAY)$/i.test(l.componentCode) || /loss of pay/i.test(l.componentName)) {
-          lop = lop.add(amt);
+          explicitLop = explicitLop.add(amt);
         } else if (d.formulaRef === 'STATUTORY_TDS' || /^TDS$/i.test(l.componentCode)) {
           tds = tds.add(amt);
         } else {
@@ -469,8 +512,9 @@ export function registerOutputRoutes(r: ApiRegistry) {
         }
       }
 
+      const lopDisplay = lopInfo.lopDeduction;
       const grossDec = m.gross ? new Dec(m.gross.toString()) : earned.total;
-      const dedDec = m.deductions ? new Dec(m.deductions.toString()) : epf.add(esi).add(pt).add(advance).add(lop).add(tds).add(otherDed);
+      const dedDec = m.deductions ? new Dec(m.deductions.toString()) : epf.add(esi).add(pt).add(advance).add(explicitLop).add(tds).add(otherDed);
       const netDec = m.net ? new Dec(m.net.toString()) : grossDec.sub(dedDec);
 
       totRate = addD(totRate, rate.total);
@@ -484,8 +528,9 @@ export function registerOutputRoutes(r: ApiRegistry) {
       totEsi = addD(totEsi, esi);
       totPt = addD(totPt, pt);
       totAdv = addD(totAdv, advance);
-      totLop = addD(totLop, lop);
+      totLop = addD(totLop, lopDisplay);
       totTds = addD(totTds, tds);
+      totOtherDed = addD(totOtherDed, otherDed);
       totDed = addD(totDed, dedDec);
       totEpfWages = addD(totEpfWages, epfWages);
       totEsiWages = addD(totEsiWages, esiWages);
@@ -501,6 +546,21 @@ export function registerOutputRoutes(r: ApiRegistry) {
       else {
         esiExemptEmployees++;
         esiExemptWages = addD(esiExemptWages, grossDec);
+      }
+
+      if (lopInfo.lopDays.gt(0) || lopDisplay.gt(0)) {
+        lopEmployees.push({
+          employeeCode: m.employeeCode,
+          employeeName: m.employeeName,
+          department: m.departmentName ?? '—',
+          daysInMonth: String(summary.daysInMonth ?? daysInMonth),
+          lopDays,
+          payableDays,
+          monthlyRate: money(rate.total),
+          lopDeduction: money(lopDisplay),
+          earnedGross: money(grossDec),
+          lopMode: lopInfo.lopMode === 'DEDUCTION' ? 'Direct Deduction' : 'Prorated Earnings',
+        });
       }
 
       const pfDisplay = m.employee.pfNumber || `${employerPfNumber}/${m.employeeCode}`;
@@ -546,11 +606,12 @@ export function registerOutputRoutes(r: ApiRegistry) {
           esi: money(esi),
           pt: money(pt),
           advance: money(advance),
-          lop: money(lop),
+          lop: money(lopDisplay),
           tds: money(tds),
           other: money(otherDed),
           totalDeductions: money(dedDec),
         },
+        lopMode: lopInfo.lopMode,
         epfWages: money(epfWages),
         esiWages: esiCovered ? money(esiWages) : 'EX',
         netPay: money(netDec),
@@ -591,11 +652,12 @@ export function registerOutputRoutes(r: ApiRegistry) {
           esi: money(esi),
           pt: money(pt),
           advance: money(advance),
-          lop: money(lop.add(otherDed)),
+          lop: money(lopDisplay),
           tds: money(tds),
           other: money(otherDed),
           total: money(dedDec),
         },
+        lopMode: lopInfo.lopMode,
         netPay: money(netDec),
       });
     });
@@ -609,6 +671,7 @@ export function registerOutputRoutes(r: ApiRegistry) {
       runStatus: run.status.replace('_', ' '),
       fileNo,
       rows,
+      lopEmployees,
       totals: {
         rateTotal: money(totRate),
         earnedBasic: money(totEarnedBasic),
@@ -623,6 +686,7 @@ export function registerOutputRoutes(r: ApiRegistry) {
         advance: money(totAdv),
         lop: money(totLop),
         tds: money(totTds),
+        otherDed: money(totOtherDed),
         totalDeductions: money(totDed),
         epfWages: money(totEpfWages),
         esiWages: money(totEsiWages),
@@ -742,27 +806,81 @@ export function registerOutputRoutes(r: ApiRegistry) {
     handler: async ({ query, res, user, ip }) => {
       if (!canSeeAmounts(user)) throw new AppError('FORBIDDEN', 'You do not have permission to view payroll amounts.');
       const run = await loadRun(query.runId);
-      const [members, settings] = await Promise.all([
-        prisma.payrollRunEmployee.findMany({ where: { payrollRunId: run.id }, orderBy: { employeeCode: 'asc' } }),
+      const [members, lines, settings] = await Promise.all([
+        prisma.payrollRunEmployee.findMany({
+          where: { payrollRunId: run.id },
+          include: {
+            employee: { select: { joiningDate: true, exitDate: true } },
+            salaryVersion: { include: { values: { include: { component: true } } } },
+          },
+          orderBy: { employeeCode: 'asc' },
+        }),
+        prisma.payrollLine.findMany({ where: { payrollRunId: run.id } }),
         getSettings(),
       ]);
+      const daysInMonth = new Date(Date.UTC(run.year, run.month, 0)).getUTCDate();
       const pfEst = settings.branding.employerPfNumber ? ` · Company PF No: ${settings.branding.employerPfNumber}` : '';
       const columns: ReportColumn[] = [
         { header: 'Employee ID', key: 'code' },
         { header: 'Employee Name', key: 'name' },
         { header: 'Department', key: 'department' },
-        { header: 'Gross', key: 'gross', numeric: true },
+        { header: 'Payable Days', key: 'days' },
+        { header: 'LOP Days', key: 'lopDays', numeric: true },
+        { header: 'Monthly Rate', key: 'monthlyRate', numeric: true },
+        { header: 'LOP Deduction', key: 'lopDeduction', numeric: true },
+        { header: 'Gross Earned', key: 'gross', numeric: true },
         { header: 'Deductions', key: 'deductions', numeric: true },
         { header: 'Net Pay', key: 'net', numeric: true },
       ];
-      const rows = members.map((m) => ({ code: m.employeeCode, name: m.employeeName, department: m.departmentName ?? '', gross: m.gross?.toString() ?? '', deductions: m.deductions?.toString() ?? '', net: m.net?.toString() ?? '' }));
+      let totMonthlyRate = new Dec(0);
+      let totLopDays = new Dec(0);
+      let totLopDeduction = new Dec(0);
+      const rows = members.map((m) => {
+        const empLines = lines.filter((l) => l.employeeId === m.employeeId);
+        const summary = (m.calcSummary ?? {}) as Partial<CalcSummary>;
+        const employedDays = summary.employedDays ?? employedDaysInMonth(m.employee, run.year, run.month);
+        const lopInfo = computeLopBreakdown({
+          lines: empLines,
+          salaryVersionValues: m.salaryVersion?.values ?? [],
+          summary,
+          daysInMonthFallback: daysInMonth,
+          employedDaysFallback: employedDays,
+          grossFallback: m.gross ? new Dec(m.gross.toString()) : undefined,
+        });
+        totMonthlyRate = totMonthlyRate.add(lopInfo.monthlyRateTotal);
+        totLopDays = totLopDays.add(lopInfo.lopDays);
+        totLopDeduction = totLopDeduction.add(lopInfo.lopDeduction);
+        return {
+          code: m.employeeCode,
+          name: m.employeeName,
+          department: m.departmentName ?? '',
+          days: `${lopInfo.payableDays.toString()}/${lopInfo.daysInMonth}`,
+          lopDays: lopInfo.lopDays.toString(),
+          monthlyRate: money(lopInfo.monthlyRateTotal),
+          lopDeduction: money(lopInfo.lopDeduction),
+          gross: m.gross?.toString() ?? '',
+          deductions: m.deductions?.toString() ?? '',
+          net: m.net?.toString() ?? '',
+        };
+      });
       const report: ReportData = {
         title: `Paysheet Summary — ${periodLabel(run.year, run.month)}`,
-        subtitle: `${members.length} employees${pfEst} · generated ${fmtNow()}`,
+        subtitle: `${settings.branding.companyName || config.PAYSLIP_COMPANY_NAME} · ${members.length} employees${pfEst}`,
         banners: runStatusNote(run),
         columns,
         rows,
-        totals: { code: 'Total', name: '', department: '', gross: run.totalEarnings?.toString() ?? '', deductions: run.totalDeductions?.toString() ?? '', net: run.totalNet?.toString() ?? '' },
+        totals: {
+          code: 'Total',
+          name: '',
+          department: '',
+          days: '',
+          lopDays: totLopDays.toString(),
+          monthlyRate: money(totMonthlyRate),
+          lopDeduction: money(totLopDeduction),
+          gross: run.totalEarnings?.toString() ?? '',
+          deductions: run.totalDeductions?.toString() ?? '',
+          net: run.totalNet?.toString() ?? '',
+        },
       };
       if (query.format !== 'json') await audit.write({ actorId: user.id, action: 'report.exported', entity: 'payroll_run', entityId: run.id, metadata: { report: 'monthly-summary', format: query.format }, ip });
       return sendReport(res, query.format, report, `payroll-summary-${run.year}-${String(run.month).padStart(2, '0')}`);
@@ -794,7 +912,8 @@ export function registerOutputRoutes(r: ApiRegistry) {
             deductions: true,
             net: true,
             calcSummary: true,
-            employee: { select: { esiNumber: true, pfNumber: true, uanNumber: true } },
+            employee: { select: { esiNumber: true, pfNumber: true, uanNumber: true, joiningDate: true, exitDate: true } },
+            salaryVersion: { include: { values: { include: { component: true } } } },
           },
         }),
         prisma.payrollLine.findMany({ where: { payrollRunId: run.id }, orderBy: [{ sortOrder: 'asc' }, { componentCode: 'asc' }] }),
@@ -812,24 +931,23 @@ export function registerOutputRoutes(r: ApiRegistry) {
       const isAdvance = (l: Line, d: Record<string, unknown>) =>
         l.componentType === 'DEDUCTION' &&
         ((advanceKey !== null && d.inputKey === advanceKey) || /^(SALARY_)?ADV(ANCE)?(_REC(OVERY)?)?$/i.test(l.componentCode));
-      const isLopDeduction = (l: Line) => l.componentType === 'DEDUCTION' && /^(LOP|LOSS_OF_PAY)$/i.test(l.componentCode);
-
-      /** Computes LOP monetary impact from explicit LOP deduction lines or proration reduction on FIXED earnings. */
-      const lopAmountFor = (subset: Line[], summary: Partial<CalcSummary> | null) => {
-        const explicitLop = sumWhere(subset, isLopDeduction, amountOf);
-        if (explicitLop.gt(0)) return explicitLop;
-        const lopDays = new Dec(summary?.lopDays ?? '0');
-        const daysInMonth = summary?.daysInMonth ?? 0;
-        if (!summary?.prorated || lopDays.lte(0) || daysInMonth <= 0) return new Dec(0);
-        // Prorated reduction attributable specifically to LOP days: configured fixed earning × (lopDays / daysInMonth)
-        return subset.reduce((acc, l) => {
-          const d = detailOf(l);
-          if (l.componentType === 'EARNING' && l.basis === 'FIXED' && typeof d.configuredValue === 'string' && d.prorated) {
-            return acc.add(new Dec(d.configuredValue).mul(lopDays).div(daysInMonth));
-          }
-          return acc;
-        }, new Dec(0));
-      };
+      const daysInMonthRun = new Date(Date.UTC(run.year, run.month, 0)).getUTCDate();
+      /** Computes LOP monetary impact from explicit LOP deduction lines or full proration reduction (FIXED + PERCENTAGE earnings). */
+      const lopAmountFor = (
+        subset: Line[],
+        summary: Partial<CalcSummary> | null,
+        salaryVersionValues: NonNullable<(typeof members)[number]['salaryVersion']>['values'],
+        empDates: { joiningDate: Date; exitDate: Date | null },
+        grossVal: Prisma.Decimal | null,
+      ) =>
+        computeLopBreakdown({
+          lines: subset,
+          salaryVersionValues,
+          summary,
+          daysInMonthFallback: daysInMonthRun,
+          employedDaysFallback: employedDaysInMonth(empDates, run.year, run.month),
+          grossFallback: grossVal ? new Dec(grossVal.toString()) : undefined,
+        }).lopDeduction;
 
       const figures = (subset: Line[]) => {
         const employeeEsiDec = sumWhere(subset, formula('STATUTORY_ESI'), amountOf);
@@ -875,7 +993,7 @@ export function registerOutputRoutes(r: ApiRegistry) {
       const employeeRows = members.map((m) => {
         const empLines = linesByEmployee.get(m.employeeId) ?? [];
         const empSummary = (m.calcSummary ?? null) as Partial<CalcSummary> | null;
-        const empLopAmt = lopAmountFor(empLines, empSummary);
+        const empLopAmt = lopAmountFor(empLines, empSummary, m.salaryVersion?.values ?? [], m.employee, m.gross);
         totalLopAmount = totalLopAmount.add(empLopAmt);
         const empGrossDec = new Dec((m.gross ?? 0).toString());
         const pfLine = empLines.find((l) => detailOf(l).formulaRef === 'STATUTORY_PF' || /^(E?PF)(_|$)/i.test(l.componentCode));

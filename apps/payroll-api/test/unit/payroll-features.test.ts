@@ -13,6 +13,7 @@ import {
   renderPaySheetRegisterHtml,
 } from '../../src/output/statutory-templates';
 import { parseSettingsRows, type SalaryTemplate } from '../../src/settings';
+import { computeLopBreakdown } from '../../src/output/lop-helper';
 
 const comp = (o: Partial<ComponentDef> & Pick<ComponentDef, 'code' | 'type' | 'basis'>): ComponentDef => ({
   id: o.code,
@@ -573,5 +574,107 @@ describe('statutory PDF HTML templates', () => {
     expect(warnings).toEqual(['rounding']);
     expect(parsed.proration.enabled).toBe(true);
     expect(parsed.rounding.scale).toBe(2);
+  });
+
+  it('computes exact prorated LOP deduction across FIXED + PERCENTAGE earnings and surfaces LOP employees separately from TDS', () => {
+    const lopInfo = computeLopBreakdown({
+      lines: [
+        { componentCode: 'BASIC', componentName: 'Basic Salary', componentType: 'EARNING', basis: 'FIXED', amount: '23387.10', calcDetail: { configuredValue: '25000', prorated: '29 of 31 days' } },
+        { componentCode: 'SPECIAL', componentName: 'Special Allowance', componentType: 'EARNING', basis: 'PERCENTAGE', amount: '4677.42', calcDetail: { baseComponent: 'BASIC', rate: '20' } },
+        { componentCode: 'PF', componentName: 'Provident Fund', componentType: 'DEDUCTION', basis: 'FORMULA', amount: '1800.00' },
+      ],
+      summary: { daysInMonth: 31, employedDays: 31, lopDays: '2', payableDays: '29', prorated: true },
+      daysInMonthFallback: 31,
+      employedDaysFallback: 31,
+      grossFallback: dec('28064.52'),
+    });
+    expect(lopInfo.lopMode).toBe('PRORATION');
+    expect(lopInfo.monthlyRateTotal.toFixed(2)).toBe('30000.00');
+    expect(lopInfo.lopDeduction.toFixed(2)).toBe('1935.48');
+    expect(lopInfo.earnedGross.toFixed(2)).toBe('28064.52');
+
+    const registerHtml = renderPaySheetRegisterHtml({
+      companyName: 'ALCADE ENGINEERS PRIVATE LIMITED',
+      companyAddress: 'Hyderabad',
+      employerEsiCode: '52-00-052639-000-1099',
+      employerPfNumber: 'AP/HYD/1358124',
+      periodUpper: 'OCTOBER 2026',
+      runStatus: 'FINALISED',
+      fileNo: '202610',
+      rows: [
+        {
+          sno: 1,
+          employeeCode: 'EMP-105',
+          employeeName: 'Prashanth',
+          department: 'Engineering',
+          designation: 'Engineer',
+          dateJoined: '01 Jan 2025',
+          esiNumber: 'EXEMPTED',
+          pfNumber: 'AP/HYD/1358124/EMP-105',
+          uan: '100760170825',
+          presentDays: '29',
+          leavesDays: '2',
+          payableDays: '29',
+          daysInMonth: '31',
+          rate: { basic: '25000.00', da: '0.00', basicDaTotal: '25000.00', hra: '0.00', special: '5000.00', conveyance: '0.00', other: '0.00', total: '30000.00' },
+          earned: { basic: '23387.10', da: '0.00', basicDaTotal: '23387.10', hra: '0.00', special: '4677.42', conveyance: '0.00', other: '0.00', gross: '28064.52' },
+          deductions: { epf: '1800.00', esi: '0.00', pt: '200.00', advance: '0.00', lop: '1935.48', tds: '0.00', other: '0.00', totalDeductions: '2000.00' },
+          lopMode: 'PRORATION',
+          epfWages: '15000.00',
+          esiWages: 'EX',
+          netPay: '26064.52',
+        },
+      ],
+      lopEmployees: [
+        {
+          employeeCode: 'EMP-105',
+          employeeName: 'Prashanth',
+          department: 'Engineering',
+          daysInMonth: '31',
+          lopDays: '2',
+          payableDays: '29',
+          monthlyRate: '30000.00',
+          lopDeduction: '1935.48',
+          earnedGross: '28064.52',
+          lopMode: 'Prorated Earnings',
+        },
+      ],
+      totals: {
+        rateTotal: '30000.00',
+        earnedBasic: '23387.10',
+        earnedDa: '0.00',
+        earnedHra: '0.00',
+        earnedSpecial: '4677.42',
+        earnedConveyance: '0.00',
+        gross: '28064.52',
+        epf: '1800.00',
+        esi: '0.00',
+        pt: '200.00',
+        advance: '0.00',
+        lop: '1935.48',
+        tds: '0.00',
+        otherDed: '0.00',
+        totalDeductions: '2000.00',
+        epfWages: '15000.00',
+        esiWages: '0.00',
+        netPay: '26064.52',
+      },
+      summary: {
+        totalEmployees: 1,
+        epfCoveredEmployees: 1,
+        esiCoveredEmployees: 0,
+        epfExemptEmployees: 0,
+        epfExemptGross: '0.00',
+        esiExemptEmployees: 1,
+        esiExemptWages: '28064.52',
+        employerPf: '1950.00',
+        employerEsi: '0.00',
+      },
+    });
+    expect(registerHtml).toContain('Loss of Pay (LOP) Deduction Schedule');
+    expect(registerHtml).toContain('Prashanth');
+    expect(registerHtml).toContain('1,935.48');
+    expect(registerHtml).toContain('LOP 2d');
+    expect(registerHtml).not.toContain('LOP / TDS');
   });
 });

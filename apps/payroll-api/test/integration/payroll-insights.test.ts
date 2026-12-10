@@ -180,8 +180,8 @@ describe('branded payslip', () => {
     expect(d.logoDataUrl).toMatch(/^data:image\/png;base64,/);
     const highSlip = d.slips.find((s) => s.employeeCode === 'T-3')!;
     const lowSlip = d.slips.find((s) => s.employeeCode === 'T-2')!;
-    expect(highSlip.contributions).toEqual([{ name: 'Provident Fund', amount: '1800' }]);
-    expect(highSlip.deductions).toEqual([{ name: 'Professional Tax', amount: '200' }]);
+    expect(highSlip.contributions).toMatchObject([{ name: 'Provident Fund', amount: '1800' }]);
+    expect(highSlip.deductions).toMatchObject([{ name: 'Professional Tax', amount: '200' }]);
     expect(highSlip).toMatchObject({ pan: 'ABCDE1234F', uan: '102242295762', esiNumber: 'ESI002', manager: 'Team Lead', gross: '75000', net: '73000', netInWords: 'Seventy Three Thousand Rupees only' });
     expect(highSlip.employer).toMatchObject({ pf: '1950.00', gratuity: '3006.25', ctc: '79956.25' });
     expect(lowSlip.esiNumber).toBe('ESI003');
