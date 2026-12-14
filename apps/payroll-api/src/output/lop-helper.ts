@@ -24,6 +24,8 @@ export interface SalaryVersionValueLike {
 export interface EarningRateBreakdown {
   code: string;
   name: string;
+  /** True for FIXED / PERCENTAGE salary structure components; false for one-off INPUT / FORMULA earnings. */
+  isRateBased: boolean;
   monthlyRate: Dec;
   lopReduction: Dec;
   earned: Dec;
@@ -34,11 +36,13 @@ export interface LopBreakdown {
   employedDays: number;
   lopDays: Dec;
   payableDays: Dec;
-  /** Full monthly rate before proration / LOP. */
+  /** Full monthly rate total of rate-based (FIXED + PERCENTAGE) salary components. */
   monthlyRateTotal: Dec;
-  /** Earned gross after proration / LOP. */
+  /** Earned total of those same rate-based salary components (excluding one-off INPUT/Other earnings). */
+  proratedEarnedTotal: Dec;
+  /** Earned gross including all earnings (rate-based + one-off INPUT/Other). */
   earnedGross: Dec;
-  /** LOP monetary deduction derived from proration (rate - earned attributable to LOP days). */
+  /** LOP monetary deduction derived from proration (sum of rate - earned on prorated components). */
   proratedLop: Dec;
   /** Explicit LOP deduction line amount (when a dedicated LOP deduction component is configured). */
   explicitLop: Dec;
@@ -60,8 +64,9 @@ const r2 = (d: Dec) => roundTo(d, 2, 'HALF_UP');
 
 /**
  * Computes transparent, paisa-accurate monthly rate, LOP reduction, and earned breakdown for an employee.
- * Handles both proration-based LOP (the default engine behaviour where FIXED + dependent PERCENTAGE earnings
- * are prorated by payableDays/daysInMonth) and explicit LOP deduction lines, without ever double-counting.
+ * Handles both proration-based LOP (where FIXED + dependent PERCENTAGE earnings are prorated by
+ * payableDays/daysInMonth, even when one-off INPUT/Other earnings are also present) and explicit LOP
+ * deduction lines, without ever double-counting.
  */
 export function computeLopBreakdown(params: {
   lines: PayrollLineLike[];
@@ -91,7 +96,7 @@ export function computeLopBreakdown(params: {
     }
   }
 
-  // First pass: resolve FIXED full monthly rates (prefer calcDetail.configuredValue because it is snapshotted at calc time)
+  // First pass: resolve FIXED full monthly rates (prefer calcDetail.configuredValue snapshotted at calc time)
   const fullRateByCode = new Map<string, Dec>();
   for (const l of earnLines) {
     const det = (l.calcDetail ?? {}) as Record<string, unknown>;
@@ -110,13 +115,21 @@ export function computeLopBreakdown(params: {
     if (!fullRateByCode.has(code)) fullRateByCode.set(code, val);
   }
 
-  // Second pass: resolve PERCENTAGE and other earning components
-  const resolveRate = (l: PayrollLineLike, visiting = new Set<string>()): Dec => {
-    if (fullRateByCode.has(l.componentCode)) return fullRateByCode.get(l.componentCode)!;
+  // Second pass: resolve PERCENTAGE components; non-rate (INPUT / FORMULA) earnings have monthlyRate = 0 for Rate of Pay
+  const resolveRate = (l: PayrollLineLike, visiting = new Set<string>()): { isRateBased: boolean; rate: Dec } => {
+    if (l.basis === 'FIXED') {
+      return { isRateBased: true, rate: fullRateByCode.get(l.componentCode) ?? new Dec(l.amount.toString()) };
+    }
+    if (l.basis !== 'PERCENTAGE') {
+      return { isRateBased: false, rate: new Dec(0) };
+    }
+    if (fullRateByCode.has(l.componentCode)) {
+      return { isRateBased: true, rate: fullRateByCode.get(l.componentCode)! };
+    }
     const earned = new Dec(l.amount.toString());
-    if (l.basis !== 'PERCENTAGE' || visiting.has(l.componentCode)) {
+    if (visiting.has(l.componentCode)) {
       fullRateByCode.set(l.componentCode, earned);
-      return earned;
+      return { isRateBased: true, rate: earned };
     }
     visiting.add(l.componentCode);
     const det = (l.calcDetail ?? {}) as Record<string, unknown>;
@@ -127,20 +140,20 @@ export function computeLopBreakdown(params: {
         : versionPct.get(l.componentCode)?.rate;
     if (baseCode && rateVal) {
       const baseLine = earnLines.find((x) => x.componentCode === baseCode);
-      const baseRate = fullRateByCode.get(baseCode) ?? (baseLine ? resolveRate(baseLine, visiting) : undefined);
+      const baseRate = fullRateByCode.get(baseCode) ?? (baseLine ? resolveRate(baseLine, visiting).rate : undefined);
       if (baseRate) {
         const computed = r2(baseRate.mul(rateVal).div(100));
         fullRateByCode.set(l.componentCode, computed);
-        return computed;
+        return { isRateBased: true, rate: computed };
       }
     }
     if (summary?.prorated && payableDays.gt(0) && daysInMonth > 0) {
       const grossedUp = r2(earned.mul(daysInMonth).div(payableDays));
       fullRateByCode.set(l.componentCode, grossedUp);
-      return grossedUp;
+      return { isRateBased: true, rate: grossedUp };
     }
     fullRateByCode.set(l.componentCode, earned);
-    return earned;
+    return { isRateBased: true, rate: earned };
   };
 
   const explicitLop = dedLines.filter(isExplicitLopLine).reduce((acc, l) => acc.add(new Dec(l.amount.toString())), new Dec(0));
@@ -148,12 +161,12 @@ export function computeLopBreakdown(params: {
   const nonEmployedDays = Math.max(0, daysInMonth - employedDays);
   const totalUnpaidDays = lopDays.add(nonEmployedDays);
 
-  const rawEarnings = earnLines.map((l) => {
+  const rawEarnings: EarningRateBreakdown[] = earnLines.map((l) => {
     const earned = new Dec(l.amount.toString());
-    const monthlyRate = resolveRate(l);
-    const diff = Dec.max(new Dec(0), monthlyRate.sub(earned));
+    const { isRateBased, rate: monthlyRate } = resolveRate(l);
+    const diff = isRateBased ? Dec.max(new Dec(0), monthlyRate.sub(earned)) : new Dec(0);
     let lopReduction = new Dec(0);
-    if (explicitLop.isZero() && lopDays.gt(0) && diff.gt(0)) {
+    if (isRateBased && explicitLop.isZero() && lopDays.gt(0) && diff.gt(0)) {
       if (nonEmployedDays === 0) {
         lopReduction = r2(diff);
       } else if (totalUnpaidDays.gt(0)) {
@@ -163,28 +176,33 @@ export function computeLopBreakdown(params: {
     return {
       code: l.componentCode,
       name: l.componentName,
+      isRateBased,
       monthlyRate,
       lopReduction,
       earned,
     };
   });
 
-  const monthlyRateTotal = r2(rawEarnings.reduce((acc, e) => acc.add(e.monthlyRate), new Dec(0)));
+  const rateBased = rawEarnings.filter((e) => e.isRateBased);
+  const monthlyRateTotal = r2(rateBased.reduce((acc, e) => acc.add(e.monthlyRate), new Dec(0)));
+  const proratedEarnedTotal = r2(rateBased.reduce((acc, e) => acc.add(e.earned), new Dec(0)));
   const earnedSum = r2(rawEarnings.reduce((acc, e) => acc.add(e.earned), new Dec(0)));
   const earnedGross = params.grossFallback ?? earnedSum;
-  const totalReduction = Dec.max(new Dec(0), monthlyRateTotal.sub(earnedGross));
+
+  // Compute proration reduction strictly on rate-based components so one-off INPUT/Other earnings never hide LOP!
+  const rateReduction = Dec.max(new Dec(0), monthlyRateTotal.sub(proratedEarnedTotal));
 
   let proratedLop = new Dec(0);
   let joinExitProration = new Dec(0);
-  if (explicitLop.isZero() && lopDays.gt(0) && totalReduction.gt(0)) {
+  if (explicitLop.isZero() && lopDays.gt(0) && rateReduction.gt(0)) {
     if (nonEmployedDays === 0) {
-      proratedLop = totalReduction;
+      proratedLop = rateReduction;
     } else if (totalUnpaidDays.gt(0)) {
-      proratedLop = Dec.min(totalReduction, r2(totalReduction.mul(lopDays).div(totalUnpaidDays)));
-      joinExitProration = Dec.max(new Dec(0), totalReduction.sub(proratedLop));
+      proratedLop = Dec.min(rateReduction, r2(rateReduction.mul(lopDays).div(totalUnpaidDays)));
+      joinExitProration = Dec.max(new Dec(0), rateReduction.sub(proratedLop));
     }
-  } else if (nonEmployedDays > 0 && totalReduction.gt(0)) {
-    joinExitProration = totalReduction;
+  } else if (nonEmployedDays > 0 && rateReduction.gt(0)) {
+    joinExitProration = rateReduction;
   }
 
   const lopMode: 'PRORATION' | 'DEDUCTION' | 'NONE' = explicitLop.gt(0)
@@ -199,6 +217,7 @@ export function computeLopBreakdown(params: {
     lopDays,
     payableDays,
     monthlyRateTotal,
+    proratedEarnedTotal,
     earnedGross,
     proratedLop,
     explicitLop,
@@ -208,11 +227,5 @@ export function computeLopBreakdown(params: {
     earnings: rawEarnings,
   };
 }
-
-export const formatLopLabel = (lopDays: Dec, daysInMonth: number) => {
-  if (lopDays.lte(0)) return 'None';
-  const d = lopDays.toString().replace(/\.0+$/, '');
-  return `${d} of ${daysInMonth} day(s)`;
-};
 
 export const moneyDec = (d: Dec) => money(d);

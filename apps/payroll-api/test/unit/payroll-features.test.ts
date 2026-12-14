@@ -576,105 +576,121 @@ describe('statutory PDF HTML templates', () => {
     expect(parsed.rounding.scale).toBe(2);
   });
 
-  it('computes exact prorated LOP deduction across FIXED + PERCENTAGE earnings and surfaces LOP employees separately from TDS', () => {
+  it('computes exact prorated LOP even when one-off INPUT earnings exist and renders the reference Pay Sheet layout', () => {
     const lopInfo = computeLopBreakdown({
       lines: [
-        { componentCode: 'BASIC', componentName: 'Basic Salary', componentType: 'EARNING', basis: 'FIXED', amount: '23387.10', calcDetail: { configuredValue: '25000', prorated: '29 of 31 days' } },
-        { componentCode: 'SPECIAL', componentName: 'Special Allowance', componentType: 'EARNING', basis: 'PERCENTAGE', amount: '4677.42', calcDetail: { baseComponent: 'BASIC', rate: '20' } },
-        { componentCode: 'PF', componentName: 'Provident Fund', componentType: 'DEDUCTION', basis: 'FORMULA', amount: '1800.00' },
+        { componentCode: 'BASIC', componentName: 'Basic Salary', componentType: 'EARNING', basis: 'FIXED', amount: '9666.67', calcDetail: { configuredValue: '10000', prorated: '29 of 30 days' } },
+        { componentCode: 'SPECIAL', componentName: 'Special Allowance', componentType: 'EARNING', basis: 'PERCENTAGE', amount: '6766.66', calcDetail: { baseComponent: 'BASIC', rate: '70' } },
+        { componentCode: 'CONV', componentName: 'Conveyance', componentType: 'EARNING', basis: 'FIXED', amount: '1546.67', calcDetail: { configuredValue: '1600', prorated: '29 of 30 days' } },
+        { componentCode: 'OTHER_ALLOW', componentName: 'Other Allowance', componentType: 'EARNING', basis: 'INPUT', amount: '1500.00' },
+        { componentCode: 'ESI', componentName: 'ESI', componentType: 'DEDUCTION', basis: 'FORMULA', amount: '146.10' },
       ],
-      summary: { daysInMonth: 31, employedDays: 31, lopDays: '2', payableDays: '29', prorated: true },
-      daysInMonthFallback: 31,
-      employedDaysFallback: 31,
-      grossFallback: dec('28064.52'),
+      summary: { daysInMonth: 30, employedDays: 30, lopDays: '1', payableDays: '29', prorated: true },
+      daysInMonthFallback: 30,
+      employedDaysFallback: 30,
+      grossFallback: dec('19480.00'),
     });
     expect(lopInfo.lopMode).toBe('PRORATION');
-    expect(lopInfo.monthlyRateTotal.toFixed(2)).toBe('30000.00');
-    expect(lopInfo.lopDeduction.toFixed(2)).toBe('1935.48');
-    expect(lopInfo.earnedGross.toFixed(2)).toBe('28064.52');
+    expect(lopInfo.monthlyRateTotal.toFixed(2)).toBe('18600.00');
+    expect(lopInfo.proratedEarnedTotal.toFixed(2)).toBe('17980.00');
+    expect(lopInfo.lopDeduction.toFixed(2)).toBe('620.00');
+    expect(lopInfo.earnedGross.toFixed(2)).toBe('19480.00');
 
     const registerHtml = renderPaySheetRegisterHtml({
       companyName: 'ALCADE ENGINEERS PRIVATE LIMITED',
-      companyAddress: 'Hyderabad',
-      employerEsiCode: '52-00-052639-000-1099',
+      companyAddress: 'PLOT NO. 29, PHASE II, PAIGHA COLONY, S.P. ROAD, SECUNDERABAD, 500003 TELANGANA',
+      employerEsiCode: '52000526380001099',
       employerPfNumber: 'AP/HYD/1358124',
-      periodUpper: 'OCTOBER 2026',
+      periodUpper: 'NOVEMBER 2026',
       runStatus: 'FINALISED',
-      fileNo: '202610',
+      fileNo: '202611',
+      daysInMonth: 30,
+      hasProratedLop: true,
       rows: [
         {
           sno: 1,
-          employeeCode: 'EMP-105',
-          employeeName: 'Prashanth',
+          employeeCode: 'EMP-102',
+          employeeName: 'Radhakrishna',
           department: 'Engineering',
-          designation: 'Engineer',
-          dateJoined: '01 Jan 2025',
-          esiNumber: 'EXEMPTED',
-          pfNumber: 'AP/HYD/1358124/EMP-105',
-          uan: '100760170825',
+          designation: 'Software Engineer',
+          dateJoined: '01 Jul 2025',
+          esiNumber: 'ESI002',
+          pfNumber: 'AP/HYD/1358124/2',
+          uan: '100760170802',
           presentDays: '29',
-          leavesDays: '2',
+          leavesDays: '1',
           payableDays: '29',
-          daysInMonth: '31',
-          rate: { basic: '25000.00', da: '0.00', basicDaTotal: '25000.00', hra: '0.00', special: '5000.00', conveyance: '0.00', other: '0.00', total: '30000.00' },
-          earned: { basic: '23387.10', da: '0.00', basicDaTotal: '23387.10', hra: '0.00', special: '4677.42', conveyance: '0.00', other: '0.00', gross: '28064.52' },
-          deductions: { epf: '1800.00', esi: '0.00', pt: '200.00', advance: '0.00', lop: '1935.48', tds: '0.00', other: '0.00', totalDeductions: '2000.00' },
+          daysInMonth: '30',
+          rate: { basic: '10000.00', da: '0.00', basicDaTotal: '10000.00', hra: '0.00', special: '7000.00', conveyance: '1600.00', other: '0.00', total: '18600.00' },
+          earned: { basic: '9666.67', da: '0.00', basicDaTotal: '9666.67', hra: '0.00', special: '6766.66', conveyance: '1546.67', other: '1500.00', gross: '19480.00' },
+          deductions: { epf: '0.00', esi: '146.10', pt: '200.00', advance: '3000.00', lop: '620.00', tds: '0.00', other: '0.00', totalDeductions: '3346.10' },
           lopMode: 'PRORATION',
-          epfWages: '15000.00',
-          esiWages: 'EX',
-          netPay: '26064.52',
+          epfWages: '0.00',
+          esiWages: '19480.00',
+          netPay: '16133.90',
         },
       ],
       lopEmployees: [
         {
-          employeeCode: 'EMP-105',
-          employeeName: 'Prashanth',
+          employeeCode: 'EMP-102',
+          employeeName: 'Radhakrishna',
           department: 'Engineering',
-          daysInMonth: '31',
-          lopDays: '2',
+          daysInMonth: '30',
+          lopDays: '1',
           payableDays: '29',
-          monthlyRate: '30000.00',
-          lopDeduction: '1935.48',
-          earnedGross: '28064.52',
+          monthlyRate: '18600.00',
+          proratedEarned: '17980.00',
+          lopDeduction: '620.00',
+          earnedGross: '19480.00',
+          componentBreakdown: 'Basic 333.33 + Special 233.34 + Conv 53.33',
+          isProrated: true,
           lopMode: 'Prorated Earnings',
         },
       ],
       totals: {
-        rateTotal: '30000.00',
-        earnedBasic: '23387.10',
+        rateBasic: '10000.00',
+        rateSpecial: '7000.00',
+        rateConveyance: '1600.00',
+        rateOther: '0.00',
+        rateTotal: '18600.00',
+        earnedBasic: '9666.67',
         earnedDa: '0.00',
         earnedHra: '0.00',
-        earnedSpecial: '4677.42',
-        earnedConveyance: '0.00',
-        gross: '28064.52',
-        epf: '1800.00',
-        esi: '0.00',
+        earnedSpecial: '6766.66',
+        earnedConveyance: '1546.67',
+        earnedOther: '1500.00',
+        gross: '19480.00',
+        epf: '0.00',
+        esi: '146.10',
         pt: '200.00',
-        advance: '0.00',
-        lop: '1935.48',
+        advance: '3000.00',
+        lop: '620.00',
         tds: '0.00',
         otherDed: '0.00',
-        totalDeductions: '2000.00',
-        epfWages: '15000.00',
-        esiWages: '0.00',
-        netPay: '26064.52',
+        totalDeductions: '3346.10',
+        epfWages: '0.00',
+        esiWages: '19480.00',
+        netPay: '16133.90',
       },
       summary: {
         totalEmployees: 1,
-        epfCoveredEmployees: 1,
-        esiCoveredEmployees: 0,
-        epfExemptEmployees: 0,
-        epfExemptGross: '0.00',
-        esiExemptEmployees: 1,
-        esiExemptWages: '28064.52',
-        employerPf: '1950.00',
-        employerEsi: '0.00',
+        epfCoveredEmployees: 0,
+        esiCoveredEmployees: 1,
+        epfExemptEmployees: 1,
+        epfExemptGross: '19480.00',
+        esiExemptEmployees: 0,
+        esiExemptWages: '0.00',
+        employerPf: '0.00',
+        employerEsi: '633.10',
       },
     });
-    expect(registerHtml).toContain('Loss of Pay (LOP) Deduction Schedule');
-    expect(registerHtml).toContain('Prashanth');
-    expect(registerHtml).toContain('1,935.48');
-    expect(registerHtml).toContain('LOP 2d');
-    expect(registerHtml).not.toContain('LOP / TDS');
+    expect(registerHtml).toContain('How to read:');
+    expect(registerHtml).toContain('* LOP (loss of pay):');
+    expect(registerHtml).toContain('Radhakrishna had 1 LOP day(s).');
+    expect(registerHtml).toContain('620.00*');
+    expect(registerHtml).toContain('Basic 333.33 + Special 233.34 + Conv 53.33');
+    expect(registerHtml).toContain('not deducted a second time');
+    expect(registerHtml).toContain('NET SALARY PAYABLE');
+    expect(registerHtml).toContain('All amounts in INR');
   });
 });

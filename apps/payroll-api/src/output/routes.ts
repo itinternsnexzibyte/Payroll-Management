@@ -406,18 +406,24 @@ export function registerOutputRoutes(r: ApiRegistry) {
     const lopEmployees: NonNullable<PaySheetRegisterData['lopEmployees']> = [];
 
     const addD = (a: Dec, b: Dec) => a.add(b);
+    let totRateBasic = new Dec(0);
+    let totRateSpecial = new Dec(0);
+    let totRateConv = new Dec(0);
+    let totRateOther = new Dec(0);
     let totRate = new Dec(0);
     let totEarnedBasic = new Dec(0);
     let totEarnedDa = new Dec(0);
     let totEarnedHra = new Dec(0);
     let totEarnedSpecial = new Dec(0);
     let totEarnedConv = new Dec(0);
+    let totEarnedOther = new Dec(0);
     let totGross = new Dec(0);
     let totEpf = new Dec(0);
     let totEsi = new Dec(0);
     let totPt = new Dec(0);
     let totAdv = new Dec(0);
     let totLop = new Dec(0);
+    let hasProratedLop = false;
     let totTds = new Dec(0);
     let totOtherDed = new Dec(0);
     let totDed = new Dec(0);
@@ -517,18 +523,24 @@ export function registerOutputRoutes(r: ApiRegistry) {
       const dedDec = m.deductions ? new Dec(m.deductions.toString()) : epf.add(esi).add(pt).add(advance).add(explicitLop).add(tds).add(otherDed);
       const netDec = m.net ? new Dec(m.net.toString()) : grossDec.sub(dedDec);
 
+      totRateBasic = addD(totRateBasic, rate.basic);
+      totRateSpecial = addD(totRateSpecial, rate.special);
+      totRateConv = addD(totRateConv, rate.conveyance);
+      totRateOther = addD(totRateOther, rate.other);
       totRate = addD(totRate, rate.total);
       totEarnedBasic = addD(totEarnedBasic, earned.basic);
       totEarnedDa = addD(totEarnedDa, earned.da);
       totEarnedHra = addD(totEarnedHra, earned.hra);
       totEarnedSpecial = addD(totEarnedSpecial, earned.special);
       totEarnedConv = addD(totEarnedConv, earned.conveyance);
+      totEarnedOther = addD(totEarnedOther, earned.other);
       totGross = addD(totGross, grossDec);
       totEpf = addD(totEpf, epf);
       totEsi = addD(totEsi, esi);
       totPt = addD(totPt, pt);
       totAdv = addD(totAdv, advance);
       totLop = addD(totLop, lopDisplay);
+      if (lopInfo.lopMode === 'PRORATION') hasProratedLop = true;
       totTds = addD(totTds, tds);
       totOtherDed = addD(totOtherDed, otherDed);
       totDed = addD(totDed, dedDec);
@@ -549,6 +561,15 @@ export function registerOutputRoutes(r: ApiRegistry) {
       }
 
       if (lopInfo.lopDays.gt(0) || lopDisplay.gt(0)) {
+        const compParts: string[] = [];
+        const basicRed = Dec.max(new Dec(0), rate.basic.sub(earned.basic));
+        const specialRed = Dec.max(new Dec(0), rate.special.sub(earned.special));
+        const convRed = Dec.max(new Dec(0), rate.conveyance.sub(earned.conveyance));
+        const otherRed = Dec.max(new Dec(0), rate.other.sub(earned.other));
+        if (basicRed.gt(0)) compParts.push(`Basic ${formatIndianAmount(money(basicRed))}`);
+        if (specialRed.gt(0)) compParts.push(`Special ${formatIndianAmount(money(specialRed))}`);
+        if (convRed.gt(0)) compParts.push(`Conv ${formatIndianAmount(money(convRed))}`);
+        if (otherRed.gt(0)) compParts.push(`Other ${formatIndianAmount(money(otherRed))}`);
         lopEmployees.push({
           employeeCode: m.employeeCode,
           employeeName: m.employeeName,
@@ -556,9 +577,12 @@ export function registerOutputRoutes(r: ApiRegistry) {
           daysInMonth: String(summary.daysInMonth ?? daysInMonth),
           lopDays,
           payableDays,
-          monthlyRate: money(rate.total),
+          monthlyRate: money(lopInfo.monthlyRateTotal),
+          proratedEarned: money(lopInfo.proratedEarnedTotal),
           lopDeduction: money(lopDisplay),
           earnedGross: money(grossDec),
+          componentBreakdown: compParts.join(' + '),
+          isProrated: lopInfo.lopMode === 'PRORATION',
           lopMode: lopInfo.lopMode === 'DEDUCTION' ? 'Direct Deduction' : 'Prorated Earnings',
         });
       }
@@ -670,15 +694,22 @@ export function registerOutputRoutes(r: ApiRegistry) {
       periodUpper,
       runStatus: run.status.replace('_', ' '),
       fileNo,
+      daysInMonth,
+      hasProratedLop,
       rows,
       lopEmployees,
       totals: {
+        rateBasic: money(totRateBasic),
+        rateSpecial: money(totRateSpecial),
+        rateConveyance: money(totRateConv),
+        rateOther: money(totRateOther),
         rateTotal: money(totRate),
         earnedBasic: money(totEarnedBasic),
         earnedDa: money(totEarnedDa),
         earnedHra: money(totEarnedHra),
         earnedSpecial: money(totEarnedSpecial),
         earnedConveyance: money(totEarnedConv),
+        earnedOther: money(totEarnedOther),
         gross: money(totGross),
         epf: money(totEpf),
         esi: money(totEsi),
@@ -732,7 +763,7 @@ export function registerOutputRoutes(r: ApiRegistry) {
       const { run, registerData } = await loadStructuredRunRows(query.runId);
       const pdf = await renderPdf(renderPaySheetRegisterHtml(registerData), {
         landscape: true,
-        margin: { top: '8mm', right: '7mm', bottom: '12mm', left: '7mm' },
+        margin: { top: '6mm', right: '6mm', bottom: '11mm', left: '6mm' },
         footerText: `PAY SHEET · ${registerData.periodUpper} · PF: ${registerData.employerPfNumber} · ESI: ${registerData.employerEsiCode}`,
       });
       await audit.write({ actorId: user.id, action: 'report.exported', entity: 'payroll_run', entityId: run.id, metadata: { report: 'paysheet-register-pdf', format: 'pdf' }, ip });
