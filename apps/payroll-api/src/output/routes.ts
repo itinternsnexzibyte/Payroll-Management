@@ -364,32 +364,38 @@ export function registerOutputRoutes(r: ApiRegistry) {
   });
 
   // ---- Classic boxed individual payslips (3-per-page bulk & single-employee) — Image 4 format ----
-  async function loadStructuredRunRows(runId: string, employeeIds?: string[]) {
+  async function loadStructuredRunRows(runId: string, employeeIds?: string[], branchId?: string) {
     const run = await prisma.payrollRun.findUnique({ where: { id: runId } });
     if (!run) throw notFound('Payroll run');
     if (run.status === 'DRAFT') throw new AppError('INVALID_STATE', 'Calculate the payroll before generating this document.');
-    const [members, lines, settings] = await Promise.all([
+    const [members, settings, branch] = await Promise.all([
       prisma.payrollRunEmployee.findMany({
-        where: { payrollRunId: run.id, ...(employeeIds ? { employeeId: { in: employeeIds } } : {}) },
+        where: {
+          payrollRunId: run.id,
+          ...(employeeIds ? { employeeId: { in: employeeIds } } : {}),
+          ...(branchId ? { employee: { branchId } } : {}),
+        },
         include: {
           employee: { select: { id: true, joiningDate: true, exitDate: true, pfNumber: true, esiNumber: true, uanNumber: true } },
           salaryVersion: { include: { values: { include: { component: true } } } },
         },
         orderBy: { employeeCode: 'asc' },
       }),
-      prisma.payrollLine.findMany({
-        where: { payrollRunId: run.id, ...(employeeIds ? { employeeId: { in: employeeIds } } : {}) },
-        orderBy: [{ sortOrder: 'asc' }, { componentCode: 'asc' }],
-      }),
       getSettings(),
+      branchId ? prisma.branch.findUnique({ where: { id: branchId } }) : Promise.resolve(null),
     ]);
     if (!members.length) throw notFound('Employee in this payroll run');
+    const memberIds = members.map((m) => m.employeeId);
+    const lines = await prisma.payrollLine.findMany({
+      where: { payrollRunId: run.id, employeeId: { in: memberIds } },
+      orderBy: [{ sortOrder: 'asc' }, { componentCode: 'asc' }],
+    });
 
     const brand = settings.branding;
-    const companyName = brand.companyName || config.PAYSLIP_COMPANY_NAME;
-    const companyAddress = brand.address ?? 'PLOT NO: 29, IInd FLOOR, PHASE II, PAIGHA COLONY,\nS.P ROAD, SECUNDERABAD. 500003 TELANGANA.';
-    const employerPfNumber = brand.employerPfNumber || 'AP/HYD/1358124';
-    const employerEsiCode = brand.employerEsiCode || '52-00-052639-000-1099';
+    const companyName = branch ? `${brand.companyName || config.PAYSLIP_COMPANY_NAME} — ${branch.name}` : brand.companyName || config.PAYSLIP_COMPANY_NAME;
+    const companyAddress = branch?.address ?? brand.address ?? 'PLOT NO: 29, IInd FLOOR, PHASE II, PAIGHA COLONY,\nS.P ROAD, SECUNDERABAD. 500003 TELANGANA.';
+    const employerPfNumber = branch?.pfCode || brand.employerPfNumber || 'AP/HYD/1358124';
+    const employerEsiCode = branch?.esiCode || brand.employerEsiCode || '52-00-052639-000-1099';
     const daysInMonth = new Date(Date.UTC(run.year, run.month, 0)).getUTCDate();
     const advanceKey = settings.inputMappings.advanceRecovery;
     const periodUpper = `${MONTHS[run.month - 1].toUpperCase()} ${run.year}`;
@@ -757,16 +763,16 @@ export function registerOutputRoutes(r: ApiRegistry) {
     summary: 'Statutory Pay Sheet month-wise summary PDF for all employees (Landscape A4)',
     permission: 'reports.view',
     produces: 'pdf',
-    query: z.object({ runId: z.string().uuid() }),
+    query: z.object({ runId: z.string().uuid(), branchId: z.string().uuid().optional() }),
     handler: async ({ query, res, user, ip }) => {
       if (!canSeeAmounts(user)) throw new AppError('FORBIDDEN', 'You do not have permission to view payroll amounts.');
-      const { run, registerData } = await loadStructuredRunRows(query.runId);
+      const { run, registerData } = await loadStructuredRunRows(query.runId, undefined, query.branchId);
       const pdf = await renderPdf(renderPaySheetRegisterHtml(registerData), {
         landscape: true,
         margin: { top: '6mm', right: '6mm', bottom: '11mm', left: '6mm' },
         footerText: `PAY SHEET · ${registerData.periodUpper} · PF: ${registerData.employerPfNumber} · ESI: ${registerData.employerEsiCode}`,
       });
-      await audit.write({ actorId: user.id, action: 'report.exported', entity: 'payroll_run', entityId: run.id, metadata: { report: 'paysheet-register-pdf', format: 'pdf' }, ip });
+      await audit.write({ actorId: user.id, action: 'report.exported', entity: 'payroll_run', entityId: run.id, metadata: { report: 'paysheet-register-pdf', format: 'pdf', branchId: query.branchId ?? null }, ip });
       sendPdf(res, pdf, `paysheet-all-employees-${run.year}-${String(run.month).padStart(2, '0')}.pdf`, false);
     },
   });
@@ -925,13 +931,13 @@ export function registerOutputRoutes(r: ApiRegistry) {
     tag: 'Reports',
     summary: 'Paysheet summary for one payroll run: consolidated totals, statutory summaries and employee-wise rows',
     permission: 'reports.view',
-    query: z.object({ runId: z.string().uuid() }),
+    query: z.object({ runId: z.string().uuid(), branchId: z.string().uuid().optional() }),
     handler: async ({ query, user }) => {
       if (!canSeeAmounts(user)) throw new AppError('FORBIDDEN', 'You do not have permission to view payroll amounts.');
       const run = await loadRun(query.runId);
-      const [members, lines, settings] = await Promise.all([
+      const [members, settings, branch] = await Promise.all([
         prisma.payrollRunEmployee.findMany({
-          where: { payrollRunId: run.id },
+          where: { payrollRunId: run.id, ...(query.branchId ? { employee: { branchId: query.branchId } } : {}) },
           orderBy: { employeeCode: 'asc' },
           select: {
             employeeId: true,
@@ -947,9 +953,13 @@ export function registerOutputRoutes(r: ApiRegistry) {
             salaryVersion: { include: { values: { include: { component: true } } } },
           },
         }),
-        prisma.payrollLine.findMany({ where: { payrollRunId: run.id }, orderBy: [{ sortOrder: 'asc' }, { componentCode: 'asc' }] }),
         getSettings(),
+        query.branchId ? prisma.branch.findUnique({ where: { id: query.branchId } }) : Promise.resolve(null),
       ]);
+      const memberIds = members.map((m) => m.employeeId);
+      const lines = memberIds.length
+        ? await prisma.payrollLine.findMany({ where: { payrollRunId: run.id, employeeId: { in: memberIds } }, orderBy: [{ sortOrder: 'asc' }, { componentCode: 'asc' }] })
+        : [];
       const advanceKey = settings.inputMappings.advanceRecovery;
       type Line = (typeof lines)[number];
       const detailOf = (l: Line) => (l.calcDetail ?? {}) as Record<string, unknown>;
@@ -1080,17 +1090,28 @@ export function registerOutputRoutes(r: ApiRegistry) {
         };
       });
 
+      const sumGross = query.branchId
+        ? members.reduce((acc, m) => acc.add(new Dec((m.gross ?? 0).toString())), new Dec(0))
+        : new Dec((run.totalEarnings ?? 0).toString());
+      const sumDeductions = query.branchId
+        ? members.reduce((acc, m) => acc.add(new Dec((m.deductions ?? 0).toString())), new Dec(0))
+        : new Dec((run.totalDeductions ?? 0).toString());
+      const sumNet = query.branchId
+        ? members.reduce((acc, m) => acc.add(new Dec((m.net ?? 0).toString())), new Dec(0))
+        : new Dec((run.totalNet ?? 0).toString());
+
       return {
-        companyName: settings.branding.companyName || config.PAYSLIP_COMPANY_NAME,
+        companyName: branch ? `${settings.branding.companyName || config.PAYSLIP_COMPANY_NAME} — ${branch.name}` : settings.branding.companyName || config.PAYSLIP_COMPANY_NAME,
         companyAddress:
+          branch?.address ??
           settings.branding.address ??
           'PLOT NO: 29, IInd FLOOR, PHASE II, PAIGHA COLONY,\nS.P ROAD, SECUNDERABAD. 500003 TELANGANA.',
         period: periodLabel(run.year, run.month),
         year: run.year,
         month: run.month,
         status: run.status,
-        employerPfNumber: settings.branding.employerPfNumber ?? 'AP/HYD/1358124',
-        employerEsiCode: settings.branding.employerEsiCode ?? '52-00-052639-000-1099',
+        employerPfNumber: branch?.pfCode ?? settings.branding.employerPfNumber ?? 'AP/HYD/1358124',
+        employerEsiCode: branch?.esiCode ?? settings.branding.employerEsiCode ?? '52-00-052639-000-1099',
         employees: members.length,
         epfCoveredEmployees,
         epfExemptEmployees,
@@ -1100,12 +1121,12 @@ export function registerOutputRoutes(r: ApiRegistry) {
         esiExemptWages: money(esiExemptWages),
         epfWages: money(totalEpfWages),
         esiWages: money(totalEsiWages),
-        gross: money(new Dec((run.totalEarnings ?? 0).toString())),
+        gross: money(sumGross),
         ...figures(lines),
         lossOfPayDays: members.reduce((acc, m) => acc.add(new Dec(lopOf(m))), new Dec(0)).toString(),
         lossOfPayAmount: money(totalLopAmount),
-        deductions: money(new Dec((run.totalDeductions ?? 0).toString())),
-        net: money(new Dec((run.totalNet ?? 0).toString())),
+        deductions: money(sumDeductions),
+        net: money(sumNet),
         earningColumns,
         deductionColumns,
         employeeRows,

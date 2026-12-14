@@ -37,16 +37,16 @@ function jsonText(value: unknown): string | null {
   return null;
 }
 
-export async function buildEsicData(runId: string): Promise<EsicDocData & { payrollRun: { id: string; year: number; month: number; status: string }; esiThreshold: number | null; warnings: string[] }> {
+export async function buildEsicData(runId: string, branchId?: string): Promise<EsicDocData & { payrollRun: { id: string; year: number; month: number; status: string }; esiThreshold: number | null; warnings: string[] }> {
   const run = await prisma.payrollRun.findUnique({ where: { id: runId } });
   if (!run) throw notFound('Payroll run');
   if (run.status === 'DRAFT') {
     throw new AppError('INVALID_STATE', 'Calculate the payroll run before generating ESIC contribution statements.');
   }
 
-  const [members, lines, settings] = await Promise.all([
+  const [members, settings, branch] = await Promise.all([
     prisma.payrollRunEmployee.findMany({
-      where: { payrollRunId: run.id },
+      where: { payrollRunId: run.id, ...(branchId ? { employee: { branchId } } : {}) },
       include: {
         employee: {
           select: {
@@ -58,15 +58,17 @@ export async function buildEsicData(runId: string): Promise<EsicDocData & { payr
       },
       orderBy: { employeeCode: 'asc' },
     }),
-    prisma.payrollLine.findMany({
-      where: { payrollRunId: run.id },
-    }),
     getSettings(),
+    branchId ? prisma.branch.findUnique({ where: { id: branchId } }) : Promise.resolve(null),
   ]);
+  const memberIds = members.map((m) => m.employeeId);
+  const lines = memberIds.length
+    ? await prisma.payrollLine.findMany({ where: { payrollRunId: run.id, employeeId: { in: memberIds } } })
+    : [];
 
   const brand = settings.branding;
-  const companyName = brand.companyName || config.PAYSLIP_COMPANY_NAME;
-  const employerEsiCode = brand.employerEsiCode || '52000526380001099';
+  const companyName = branch ? `${brand.companyName || config.PAYSLIP_COMPANY_NAME} — ${branch.name}` : brand.companyName || config.PAYSLIP_COMPANY_NAME;
+  const employerEsiCode = branch?.esiCode || brand.employerEsiCode || '52000526380001099';
   const daysInMonth = new Date(Date.UTC(run.year, run.month, 0)).getUTCDate();
   const monShort = MONTHS[run.month - 1].slice(0, 3);
   const periodShort = `${monShort}-${run.year}`;
@@ -202,11 +204,12 @@ export function registerEsicRoutes(r: ApiRegistry) {
     summary: 'Preview ESIC Monthly Contribution Details (Contractor-wise) and ESIC Contribution History',
     permission: 'reports.view',
     params: idParam,
-    handler: async ({ params, user }) => {
+    query: z.object({ branchId: z.string().uuid().optional() }),
+    handler: async ({ params, query, user }) => {
       if (!user.permissions.has('payroll.view_amounts')) {
         throw new AppError('FORBIDDEN', 'You do not have permission to view payroll amounts.');
       }
-      return buildEsicData(params.id);
+      return buildEsicData(params.id, query.branchId);
     },
   });
 
@@ -221,12 +224,13 @@ export function registerEsicRoutes(r: ApiRegistry) {
     query: z.object({
       type: z.enum(['contractor', 'history', 'portal']).default('contractor'),
       format: z.enum(['pdf', 'xlsx']).default('pdf'),
+      branchId: z.string().uuid().optional(),
     }),
     handler: async ({ params, query, res, user, ip }) => {
       if (!user.permissions.has('payroll.view_amounts')) {
         throw new AppError('FORBIDDEN', 'You do not have permission to view payroll amounts.');
       }
-      const data = await buildEsicData(params.id);
+      const data = await buildEsicData(params.id, query.branchId);
       const period = `${data.payrollRun.year}-${String(data.payrollRun.month).padStart(2, '0')}`;
 
       if (query.type === 'portal') {

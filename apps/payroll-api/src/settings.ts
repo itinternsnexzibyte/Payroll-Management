@@ -44,6 +44,12 @@ export const brandingSchema = z.object({
   employerLin: z.string().trim().max(20).nullable().default('1543417503'),
   /** Company ESIC Employer Code printed on Pay Sheet and ESIC Contribution statements (e.g. 52-00-052639-000-1099). */
   employerEsiCode: z.string().trim().max(30).nullable().default('52-00-052639-000-1099'),
+  /** Authorised signatory name & designation printed on Form 16, F&F, and HR letters. */
+  signatoryName: z.string().trim().max(120).nullable().default(null),
+  signatoryDesignation: z.string().trim().max(120).nullable().default(null),
+  /** Optional PNG/JPEG/SVG data URL for authorised signature & company seal embedded on formal PDFs. */
+  signatureDataUrl: z.string().max(400_000).regex(/^data:image\/(png|jpeg|svg\+xml);base64,[A-Za-z0-9+/=]+$/, 'Upload a PNG, JPEG or SVG image.').nullable().default(null),
+  sealDataUrl: z.string().max(400_000).regex(/^data:image\/(png|jpeg|svg\+xml);base64,[A-Za-z0-9+/=]+$/, 'Upload a PNG, JPEG or SVG image.').nullable().default(null),
 });
 export type Branding = z.infer<typeof brandingSchema>;
 
@@ -67,6 +73,8 @@ export const settingsSchema = z.object({
     bonus: z.string().max(40).nullable(),
     incentive: z.string().max(40).nullable(),
     healthInsurance: z.string().max(40).nullable().default(null),
+    reimbursements: z.string().max(40).nullable().default(null),
+    arrears: z.string().max(40).nullable().default(null),
   }),
   /** Email notifications (no amounts are ever included in emails). */
   emailNotifications: z.object({
@@ -176,8 +184,12 @@ export const DEFAULT_SETTINGS: PayrollSettings = {
     epfoEstablishmentId: 'APHYD1358498000',
     employerLin: '1543417503',
     employerEsiCode: '52-00-052639-000-1099',
+    signatoryName: null,
+    signatoryDesignation: 'Authorised Signatory',
+    signatureDataUrl: null,
+    sealDataUrl: null,
   },
-  inputMappings: { unpaidLeaveDays: null, advanceRecovery: null, bonus: null, incentive: null, healthInsurance: null },
+  inputMappings: { unpaidLeaveDays: null, advanceRecovery: null, bonus: null, incentive: null, healthInsurance: null, reimbursements: null, arrears: null },
   emailNotifications: { reviewRequests: true, readyToFinalise: true, payslipsAvailable: true, leaveDecisions: true, attendanceAlerts: false },
 };
 

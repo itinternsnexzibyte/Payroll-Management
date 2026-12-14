@@ -32,7 +32,7 @@ function jsonText(value: unknown): string | null {
 
 const r2 = (d: Dec) => roundTo(d, 2, 'HALF_UP');
 
-export async function buildEpfoPreview(runId: string) {
+export async function buildEpfoPreview(runId: string, branchId?: string) {
   const run = await prisma.payrollRun.findUnique({
     where: { id: runId },
   });
@@ -46,9 +46,9 @@ export async function buildEpfoPreview(runId: string) {
     );
   }
 
-  const [members, lines, settings] = await Promise.all([
+  const [members, settings, branch] = await Promise.all([
     prisma.payrollRunEmployee.findMany({
-      where: { payrollRunId: run.id },
+      where: { payrollRunId: run.id, ...(branchId ? { employee: { branchId } } : {}) },
       include: {
         employee: {
           select: {
@@ -64,18 +64,20 @@ export async function buildEpfoPreview(runId: string) {
       },
       orderBy: { employeeCode: 'asc' },
     }),
-    prisma.payrollLine.findMany({
-      where: { payrollRunId: run.id },
-    }),
     getSettings(),
+    branchId ? prisma.branch.findUnique({ where: { id: branchId } }) : Promise.resolve(null),
   ]);
+  const memberIds = members.map((m) => m.employeeId);
+  const lines = memberIds.length
+    ? await prisma.payrollLine.findMany({ where: { payrollRunId: run.id, employeeId: { in: memberIds } } })
+    : [];
 
   const pfRules = settings.statutory.pf;
   const esiRules = settings.statutory.esi;
   const wageBand = settings.statutory.wageBand;
   const brand = settings.branding;
-  const companyName = brand.companyName || config.PAYSLIP_COMPANY_NAME;
-  const employerPfNumber = brand.employerPfNumber || 'AP/HYD/1358124';
+  const companyName = branch ? `${brand.companyName || config.PAYSLIP_COMPANY_NAME} — ${branch.name}` : brand.companyName || config.PAYSLIP_COMPANY_NAME;
+  const employerPfNumber = branch?.pfCode || brand.employerPfNumber || 'AP/HYD/1358124';
   const epfoEstablishmentId = brand.epfoEstablishmentId || 'APHYD1358498000';
   const employerLin = brand.employerLin || '1543417503';
   const wageMonShort = MONTHS[run.month - 1].slice(0, 3).toUpperCase();
@@ -366,8 +368,9 @@ export function registerEpfoRoutes(r: ApiRegistry) {
     summary: 'Preview and validate EPFO ECR records',
     requireAllPermissions: ['epfo.view', 'payroll.view_amounts'],
     params: idParam,
-    handler: async ({ params }) => {
-      return buildEpfoPreview(params.id);
+    query: z.object({ branchId: z.string().uuid().optional() }),
+    handler: async ({ params, query }) => {
+      return buildEpfoPreview(params.id, query.branchId);
     },
   });
 
@@ -433,9 +436,10 @@ export function registerEpfoRoutes(r: ApiRegistry) {
     params: idParam,
     query: z.object({
       format: z.enum(['pdf', 'xlsx', 'txt']),
+      branchId: z.string().uuid().optional(),
     }),
     handler: async ({ params, query, res }) => {
-      const preview = await buildEpfoPreview(params.id);
+      const preview = await buildEpfoPreview(params.id, query.branchId);
 
       const period = `${preview.payrollRun.year}-${String(
         preview.payrollRun.month,

@@ -30,6 +30,8 @@ import {
   type Page,
 } from '@nexzi/ui';
 import type { Employee, RunSummary } from '@/lib/types';
+import { useBranches } from '@/lib/hooks';
+import { AccountingJvTab, EmailPayslipsTab, VarianceSheetTab } from '@/components/paysheet-finance-tabs';
 
 type PaysheetColumn = { code: string; name: string };
 
@@ -246,13 +248,13 @@ const inr = (v: string | null | undefined) => {
 
 export default function PaysheetPage() {
   const { can } = useAuth();
-  const [tab, setTab] = useState<'paysheet' | 'ecr' | 'esic' | 'employee'>('paysheet');
+  const [tab, setTab] = useState<'paysheet' | 'ecr' | 'esic' | 'employee' | 'jv' | 'variance' | 'email'>('paysheet');
 
   return (
     <RequirePermission permission="reports.view">
       <PageHeader
         title="Paysheet"
-        description="Unified monthly Paysheet summary, statutory Pay Sheet PDF, individual payslips, EPFO Electronic Challan Cum Return (ECR), ESIC contribution statements, and employee salary statements."
+        description="Unified monthly Paysheet summary, statutory Pay Sheet PDF, individual payslips, EPFO ECR, ESIC statements, Tally JV, month-over-month variance, and password-protected payslip email delivery."
         breadcrumbs={[
           { label: 'Dashboard', href: '/' },
           { label: 'Paysheet' },
@@ -281,6 +283,9 @@ export default function PaysheetPage() {
               { id: 'ecr', label: 'EPFO ECR Challan', hidden: !can('epfo.view') },
               { id: 'esic', label: 'ESIC Contributions' },
               { id: 'employee', label: 'Employee salary statement' },
+              { id: 'jv', label: 'Tally / Accounting JV' },
+              { id: 'variance', label: 'Variance Sheet' },
+              { id: 'email', label: 'Email Payslips', hidden: !can('payslips.generate') },
             ]}
           />
 
@@ -290,8 +295,14 @@ export default function PaysheetPage() {
             <EpfoEcrChallan />
           ) : tab === 'esic' ? (
             <EsicContributions />
-          ) : (
+          ) : tab === 'employee' ? (
             <EmployeeStatement />
+          ) : tab === 'jv' ? (
+            <AccountingJvTab />
+          ) : tab === 'variance' ? (
+            <VarianceSheetTab />
+          ) : (
+            <EmailPayslipsTab />
           )}
         </>
       )}
@@ -301,8 +312,10 @@ export default function PaysheetPage() {
 
 function UnifiedPaysheet() {
   const toast = useToast();
+  const branches = useBranches();
   const [year, setYear] = useState('');
   const [runId, setRunId] = useState('');
+  const [branchId, setBranchId] = useState('');
   const [exporting, setExporting] = useState<string | null>(null);
 
   const runs = useQuery({
@@ -328,8 +341,8 @@ function UnifiedPaysheet() {
   }, [usable, runId]);
 
   const summary = useQuery({
-    queryKey: ['paysheet-summary', runId],
-    queryFn: () => get<PaysheetSummary>(`/reports/paysheet-summary${qs({ runId })}`),
+    queryKey: ['paysheet-summary', runId, branchId],
+    queryFn: () => get<PaysheetSummary>(`/reports/paysheet-summary${qs({ runId, branchId: branchId || undefined })}`),
     enabled: Boolean(runId),
   });
 
@@ -385,7 +398,7 @@ function UnifiedPaysheet() {
     <div className="space-y-6">
       <Card>
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="grid flex-1 gap-4 sm:grid-cols-2 lg:max-w-xl">
+          <div className="grid flex-1 gap-4 sm:grid-cols-3 lg:max-w-2xl">
             <Field label="Year" htmlFor="ps-year">
               <Select id="ps-year" value={year} onChange={(e) => setYear(e.target.value)}>
                 <option value="">All years</option>
@@ -406,6 +419,17 @@ function UnifiedPaysheet() {
                 ))}
               </Select>
             </Field>
+
+            <Field label="Branch / Entity" htmlFor="ps-branch">
+              <Select id="ps-branch" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+                <option value="">All branches</option>
+                {(branches.data ?? []).map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name} ({b.code})
+                  </option>
+                ))}
+              </Select>
+            </Field>
           </div>
 
           {s && (
@@ -416,7 +440,7 @@ function UnifiedPaysheet() {
                 loading={exporting === 'paysheet-pdf'}
                 disabled={exporting !== null}
                 onClick={() =>
-                  void runDownload('paysheet-pdf', `/reports/paysheet-register/pdf${qs({ runId })}`, `paysheet-all-employees-${periodSlug}.pdf`)
+                  void runDownload('paysheet-pdf', `/reports/paysheet-register/pdf${qs({ runId, branchId: branchId || undefined })}`, `paysheet-all-employees-${periodSlug}.pdf`)
                 }
               >
                 Pay Sheet PDF (All Employees)
@@ -628,8 +652,10 @@ function UnifiedPaysheet() {
 function EpfoEcrChallan() {
   const { can } = useAuth();
   const qc = useQueryClient();
+  const branches = useBranches();
   const [year, setYear] = useState('');
   const [runId, setRunId] = useState('');
+  const [branchId, setBranchId] = useState('');
   const [employerRateText, setEmployerRateText] = useState('13');
   const [exporting, setExporting] = useState<'pdf' | 'xlsx' | 'txt' | null>(null);
   const toast = useToast();
@@ -650,8 +676,8 @@ function EpfoEcrChallan() {
   }, [usableRuns, runId]);
 
   const preview = useQuery({
-    queryKey: ['epfo', 'preview', runId],
-    queryFn: () => get<EpfoPreview>(`/epfo/payroll-runs/${runId}/preview`),
+    queryKey: ['epfo', 'preview', runId, branchId],
+    queryFn: () => get<EpfoPreview>(`/epfo/payroll-runs/${runId}/preview${qs({ branchId: branchId || undefined })}`),
     enabled: Boolean(runId),
   });
 
@@ -697,7 +723,7 @@ function EpfoEcrChallan() {
     try {
       const period = `${preview.data.payrollRun.year}-${String(preview.data.payrollRun.month).padStart(2, '0')}`;
       const filename = format === 'txt' ? `epfo-ecr-portal-${period}.txt` : `epfo-ecr-${period}.${format}`;
-      await download(`/epfo/payroll-runs/${runId}/export?format=${format}`, filename);
+      await download(`/epfo/payroll-runs/${runId}/export${qs({ format, branchId: branchId || undefined })}`, filename);
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {
@@ -728,7 +754,7 @@ function EpfoEcrChallan() {
         </p>
 
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="grid flex-1 gap-4 sm:grid-cols-2 lg:max-w-xl">
+          <div className="grid flex-1 gap-4 sm:grid-cols-3 lg:max-w-2xl">
             <Field label="Year" htmlFor="epfo-year">
               <Select id="epfo-year" value={year} onChange={(e) => setYear(e.target.value)}>
                 <option value="">All years</option>
@@ -747,6 +773,15 @@ function EpfoEcrChallan() {
                   <option key={r.id} value={r.id}>
                     {new Date(r.year, r.month - 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' })} — {r.status.replace('_', ' ').toLowerCase()}
                   </option>
+                ))}
+              </Select>
+            </Field>
+
+            <Field label="Branch / Entity" htmlFor="epfo-branch">
+              <Select id="epfo-branch" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+                <option value="">All branches</option>
+                {(branches.data ?? []).map((b) => (
+                  <option key={b.id} value={b.id}>{b.name} ({b.code})</option>
                 ))}
               </Select>
             </Field>
@@ -1013,8 +1048,10 @@ function EpfoEcrChallan() {
 
 function EsicContributions() {
   const toast = useToast();
+  const branches = useBranches();
   const [year, setYear] = useState('');
   const [runId, setRunId] = useState('');
+  const [branchId, setBranchId] = useState('');
   const [formatView, setFormatView] = useState<'contractor' | 'history'>('contractor');
   const [exporting, setExporting] = useState<string | null>(null);
 
@@ -1034,8 +1071,8 @@ function EsicContributions() {
   }, [usableRuns, runId]);
 
   const preview = useQuery({
-    queryKey: ['esic', 'preview', runId],
-    queryFn: () => get<EsicPreview>(`/esic/payroll-runs/${runId}/preview`),
+    queryKey: ['esic', 'preview', runId, branchId],
+    queryFn: () => get<EsicPreview>(`/esic/payroll-runs/${runId}/preview${qs({ branchId: branchId || undefined })}`),
     enabled: Boolean(runId),
   });
 
@@ -1051,7 +1088,7 @@ function EsicContributions() {
           : type === 'contractor'
             ? `esic-monthly-contribution-${period}.${format}`
             : `esic-contribution-history-${period}.${format}`;
-      await download(`/esic/payroll-runs/${runId}/export${qs({ type, format })}`, filename);
+      await download(`/esic/payroll-runs/${runId}/export${qs({ type, format, branchId: branchId || undefined })}`, filename);
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
@@ -1069,7 +1106,7 @@ function EsicContributions() {
         </p>
 
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="grid flex-1 gap-4 sm:grid-cols-2 lg:max-w-xl">
+          <div className="grid flex-1 gap-4 sm:grid-cols-3 lg:max-w-2xl">
             <Field label="Year" htmlFor="esic-year">
               <Select id="esic-year" value={year} onChange={(e) => setYear(e.target.value)}>
                 <option value="">All years</option>
@@ -1087,6 +1124,14 @@ function EsicContributions() {
                   <option key={r.id} value={r.id}>
                     {new Date(r.year, r.month - 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' })} — {r.status.replace('_', ' ').toLowerCase()}
                   </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Branch / Entity" htmlFor="esic-branch">
+              <Select id="esic-branch" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+                <option value="">All branches</option>
+                {(branches.data ?? []).map((b) => (
+                  <option key={b.id} value={b.id}>{b.name} ({b.code})</option>
                 ))}
               </Select>
             </Field>

@@ -41,7 +41,10 @@ export async function buildForm16(employeeId: string, fy: number, regime: Regime
   const employee = await prisma.employee.findUnique({ where: { id: employeeId }, include: { designation: true, department: true } });
   if (!employee) throw notFound('Employee');
   const periods = fyMonths(fy);
-  const runs = await prisma.payrollRun.findMany({ where: { status: 'FINALISED', OR: periods.map((p) => ({ year: p.year, month: p.month })) } });
+  const [runs, challans] = await Promise.all([
+    prisma.payrollRun.findMany({ where: { status: 'FINALISED', OR: periods.map((p) => ({ year: p.year, month: p.month })) } }),
+    prisma.tdsChallan.findMany({ where: { financialYear: fy }, orderBy: [{ quarter: 'asc' }, { depositDate: 'asc' }] }),
+  ]);
   const members = await prisma.payrollRunEmployee.findMany({ where: { employeeId, payrollRunId: { in: runs.map((r) => r.id) } } });
   const lines = await prisma.payrollLine.findMany({ where: { employeeId, payrollRunId: { in: members.map((m) => m.payrollRunId) } }, orderBy: [{ sortOrder: 'asc' }] });
   const settings = await getSettings();
@@ -106,10 +109,25 @@ export async function buildForm16(employeeId: string, fy: number, regime: Regime
       periodTo: toIsoDate(employee.exitDate && employee.exitDate < fyEnd ? employee.exitDate : fyEnd),
     },
     partA: {
-      quarters: QUARTERS.map((q) => {
+      quarters: QUARTERS.map((q, idx) => {
         const ms = monthly.filter((m) => q.months.includes(m.month));
-        return { label: q.label, amountPaid: money(sum(ms.map((m) => m.gross))), taxDeducted: money(sum(ms.map((m) => m.tds))) };
+        const qChallans = challans.filter((c) => c.quarter === idx + 1);
+        return {
+          label: q.label,
+          amountPaid: money(sum(ms.map((m) => m.gross))),
+          taxDeducted: money(sum(ms.map((m) => m.tds))),
+          challanSummary: qChallans.length
+            ? qChallans.map((c) => `BSR ${c.bsrCode} · #${c.challanSerial} (${toIsoDate(c.depositDate)})`).join('; ')
+            : '—',
+        };
       }),
+      challans: challans.map((c) => ({
+        quarter: `Q${c.quarter}`,
+        bsrCode: c.bsrCode,
+        challanSerial: c.challanSerial,
+        depositDate: toIsoDate(c.depositDate),
+        totalAmount: money(new Dec(c.totalAmount.toString())),
+      })),
       totalPaid: money(gross),
       totalTax: money(totalTds),
     },
@@ -198,10 +216,10 @@ const form16Template = hb.compile(`<!doctype html><html><head><meta charset="utf
 </table>
 <h2>Part A — Tax Deducted &amp; Deposited (Quarterly)</h2>
 <table>
-  <thead><tr><th>Quarter</th><th class="num" style="width:28%">Amount Paid / Credited (INR)</th><th class="num" style="width:24%">Tax Deducted (INR)</th></tr></thead>
+  <thead><tr><th>Quarter</th><th class="num" style="width:22%">Amount Paid / Credited</th><th class="num" style="width:18%">Tax Deducted</th><th style="width:34%">Challan 281 Reference (BSR / Serial / Date)</th></tr></thead>
   <tbody>
-    {{#each f.partA.quarters}}<tr><td>{{label}}</td><td class="num">{{money amountPaid}}</td><td class="num">{{money taxDeducted}}</td></tr>{{/each}}
-    <tr class="tot"><td>Total</td><td class="num">₹ {{money f.partA.totalPaid}}</td><td class="num">₹ {{money f.partA.totalTax}}</td></tr>
+    {{#each f.partA.quarters}}<tr><td>{{label}}</td><td class="num">{{money amountPaid}}</td><td class="num">{{money taxDeducted}}</td><td style="font-size:8.4px;color:#334155">{{challanSummary}}</td></tr>{{/each}}
+    <tr class="tot"><td>Total</td><td class="num">₹ {{money f.partA.totalPaid}}</td><td class="num">₹ {{money f.partA.totalTax}}</td><td>{{#if f.partA.challans.length}}{{f.partA.challans.length}} challan(s) recorded{{else}}No challans recorded{{/if}}</td></tr>
   </tbody>
 </table>
 <h2>Part B — Details of Salary Paid &amp; Tax Computation</h2>
@@ -231,14 +249,32 @@ const form16Template = hb.compile(`<!doctype html><html><head><meta charset="utf
 <div class="notes">{{#each f.notes}}• {{this}}<br>{{/each}}</div>
 <div class="sign">
   <div class="sign-box"><b>Place:</b> ____________________<br><b>Date:</b> {{today}}</div>
-  <div class="sign-box right"><b>Authorised Signatory</b><br><span style="color:#64748b;font-size:8.5px">Person responsible for deduction of tax</span></div>
+  <div class="sign-box right">
+    <div style="display:flex;justify-content:flex-end;align-items:center;gap:10px;min-height:42px;margin-bottom:4px;">
+      {{#if seal}}<img src="{{seal}}" alt="Company Seal" style="max-height:42px;max-width:90px;object-fit:contain;">{{/if}}
+      {{#if signature}}<img src="{{signature}}" alt="Signature" style="max-height:38px;max-width:130px;object-fit:contain;">{{/if}}
+    </div>
+    <b>{{#if signatoryName}}{{signatoryName}}{{else}}Authorised Signatory{{/if}}</b><br>
+    <span style="color:#64748b;font-size:8.5px">{{#if signatoryDesignation}}{{signatoryDesignation}}{{else}}Person responsible for deduction of tax{{/if}}</span>
+  </div>
 </div>
 </body></html>`);
 hb.registerHelper('or', (v: unknown) => (v === null || v === undefined || v === '' ? 'Not recorded' : String(v)));
 
 async function renderForm16(f: Form16) {
   const brand = (await getSettings()).branding;
-  const html = form16Template({ f, regimeLabel: f.regime === 'NEW' ? 'New tax regime (section 115BAC)' : 'Old tax regime', logo: brand.logoDataUrl ?? DEFAULT_LOGO_DATA_URL, primary: brand.primaryColor, accent: brand.accentColor, today: new Date().toISOString().slice(0, 10) });
+  const html = form16Template({
+    f,
+    regimeLabel: f.regime === 'NEW' ? 'New tax regime (section 115BAC)' : 'Old tax regime',
+    logo: brand.logoDataUrl ?? DEFAULT_LOGO_DATA_URL,
+    primary: brand.primaryColor,
+    accent: brand.accentColor,
+    signature: brand.signatureDataUrl,
+    seal: brand.sealDataUrl,
+    signatoryName: brand.signatoryName,
+    signatoryDesignation: brand.signatoryDesignation,
+    today: new Date().toISOString().slice(0, 10),
+  });
   return renderPdf(html, { footerText: `Form 16 · FY ${f.financialYear} · ${f.employee.employeeCode}` });
 }
 

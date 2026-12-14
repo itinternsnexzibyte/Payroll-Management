@@ -22,7 +22,12 @@ import { audit } from '../audit';
 import { assertValidManager } from '../organization/routes';
 import { EMPLOYEE_CODE_RE, IMPORT_FIELDS, suggestMapping, validateImportRows, type ColumnMapping } from './employee-import';
 
-const employeeInclude = { department: { select: { id: true, name: true } }, designation: { select: { id: true, name: true } }, manager: { select: { id: true, fullName: true, employeeCode: true } } } satisfies Prisma.EmployeeInclude;
+const employeeInclude = {
+  department: { select: { id: true, name: true } },
+  designation: { select: { id: true, name: true } },
+  branch: { select: { id: true, code: true, name: true, state: true } },
+  manager: { select: { id: true, fullName: true, employeeCode: true } },
+} satisfies Prisma.EmployeeInclude;
 type EmployeeRow = Prisma.EmployeeGetPayload<{ include: typeof employeeInclude }>;
 
 export function serializeEmployee(e: EmployeeRow) {
@@ -32,6 +37,7 @@ export function serializeEmployee(e: EmployeeRow) {
     fullName: e.fullName,
     department: e.department,
     designation: e.designation,
+    branch: e.branch,
     joiningDate: toIsoDate(e.joiningDate),
     exitDate: toIsoDate(e.exitDate),
     status: e.status,
@@ -53,6 +59,7 @@ const employeeBody = z
     fullName: z.string().trim().min(2, 'Enter the employee name.').max(120),
     departmentId: z.string().uuid().nullable().optional(),
     designationId: z.string().uuid().nullable().optional(),
+    branchId: z.string().uuid().nullable().optional(),
     joiningDate: isoDate,
     exitDate: isoDate.nullable().optional(),
     status: z.enum(['ACTIVE', 'INACTIVE', 'EXITED']).default('ACTIVE'),
@@ -80,6 +87,7 @@ const employeeUpdateBody = z.object({
   fullName: z.string().trim().min(2, 'Enter the employee name.').max(120),
   departmentId: z.string().uuid().nullable().optional(),
   designationId: z.string().uuid().nullable().optional(),
+  branchId: z.string().uuid().nullable().optional(),
   joiningDate: isoDate,
   exitDate: isoDate.nullable().optional(),
   status: z.enum(['ACTIVE', 'INACTIVE', 'EXITED']).optional(),
@@ -102,13 +110,15 @@ const listFilters = {
   status: z.enum(['ACTIVE', 'INACTIVE', 'EXITED']).optional(),
   departmentId: z.string().uuid().optional(),
   designationId: z.string().uuid().optional(),
+  branchId: z.string().uuid().optional(),
 };
 
-function buildWhere(q: { search?: string; status?: 'ACTIVE' | 'INACTIVE' | 'EXITED'; departmentId?: string; designationId?: string }): Prisma.EmployeeWhereInput {
+function buildWhere(q: { search?: string; status?: 'ACTIVE' | 'INACTIVE' | 'EXITED'; departmentId?: string; designationId?: string; branchId?: string }): Prisma.EmployeeWhereInput {
   return {
     ...(q.status ? { status: q.status } : {}),
     ...(q.departmentId ? { departmentId: q.departmentId } : {}),
     ...(q.designationId ? { designationId: q.designationId } : {}),
+    ...(q.branchId ? { branchId: q.branchId } : {}),
     ...(q.search ? { OR: [{ fullName: { contains: q.search, mode: 'insensitive' } }, { employeeCode: { contains: q.search, mode: 'insensitive' } }] } : {}),
   };
 }

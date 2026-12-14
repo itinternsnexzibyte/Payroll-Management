@@ -4,7 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, Button, Field, Input, Select, post, put, useToast } from '@nexzi/ui';
-import { useDepartments, useDesignations, useEmployeeOptions } from '@/lib/hooks';
+import { useBranches, useDepartments, useDesignations, useEmployeeOptions } from '@/lib/hooks';
 import type { Employee } from '@/lib/types';
 
 const schema = z
@@ -13,6 +13,7 @@ const schema = z
     fullName: z.string().trim().min(2, 'Enter the employee name.').max(120),
     departmentId: z.string(),
     designationId: z.string(),
+    branchId: z.string(),
     joiningDate: z.string().min(1, 'Enter the joining date.'),
     exitDate: z.string(),
     status: z.enum(['ACTIVE', 'INACTIVE', 'EXITED']),
@@ -35,6 +36,7 @@ export function EmployeeForm({ employee, onSaved, onCancel }: { employee?: Emplo
   const toast = useToast();
   const depts = useDepartments();
   const desigs = useDesignations();
+  const branches = useBranches();
   const people = useEmployeeOptions();
   const codeLocked = Boolean(employee?.payrollRunCount);
   const {
@@ -49,6 +51,7 @@ export function EmployeeForm({ employee, onSaved, onCancel }: { employee?: Emplo
       fullName: employee?.fullName ?? '',
       departmentId: employee?.department?.id ?? '',
       designationId: employee?.designation?.id ?? '',
+      branchId: employee?.branch?.id ?? '',
       joiningDate: employee?.joiningDate ?? '',
       exitDate: employee?.exitDate ?? '',
       status: employee?.status ?? 'ACTIVE',
@@ -63,7 +66,7 @@ export function EmployeeForm({ employee, onSaved, onCancel }: { employee?: Emplo
   });
 
   const onSubmit = async (v: FormValues) => {
-    const body = { ...v, departmentId: v.departmentId || null, designationId: v.designationId || null, exitDate: v.exitDate || null, contactEmail: v.contactEmail || null, contactPhone: v.contactPhone || null, managerId: v.managerId || null, panNumber: v.panNumber || null, uanNumber: v.uanNumber || null, pfNumber: v.pfNumber || null, esiNumber: v.esiNumber || null };
+    const body = { ...v, departmentId: v.departmentId || null, designationId: v.designationId || null, branchId: v.branchId || null, exitDate: v.exitDate || null, contactEmail: v.contactEmail || null, contactPhone: v.contactPhone || null, managerId: v.managerId || null, panNumber: v.panNumber || null, uanNumber: v.uanNumber || null, pfNumber: v.pfNumber || null, esiNumber: v.esiNumber || null };
     try {
       const saved = employee ? await put<Employee>(`/employees/${employee.id}`, body) : await post<Employee>('/employees', body);
       await qc.invalidateQueries({ queryKey: ['employees'] });
@@ -103,6 +106,16 @@ export function EmployeeForm({ employee, onSaved, onCancel }: { employee?: Emplo
             {desigs.data?.filter((d) => d.active || d.id === employee?.designation?.id).map((d) => (
               <option key={d.id} value={d.id}>
                 {d.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Branch / Establishment" htmlFor="branchId" error={errors.branchId?.message} hint="Used for branch-wise Pay Sheet, EPFO, ESIC, and state PT slabs.">
+          <Select id="branchId" {...register('branchId')}>
+            <option value="">— Head Office (default) —</option>
+            {branches.data?.filter((b) => b.active || b.id === employee?.branch?.id).map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name} ({b.code} · {b.state})
               </option>
             ))}
           </Select>

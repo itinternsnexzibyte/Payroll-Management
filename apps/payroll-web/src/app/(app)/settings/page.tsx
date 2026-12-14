@@ -66,6 +66,8 @@ const MAPPINGS: { key: keyof Settings['inputMappings']; label: string; hint: str
   { key: 'unpaidLeaveDays', label: 'Unpaid leave days (LOP)', hint: 'Approved leave of unpaid leave types in the payroll month.' },
   { key: 'advanceRecovery', label: 'Salary advance / loan recovery', hint: 'The monthly instalment of the employee’s active salary advance or loan.' },
   { key: 'healthInsurance', label: 'Health insurance deduction', hint: 'Approved employee health insurance monthly premium (separate from statutory PF/ESI/TDS).' },
+  { key: 'reimbursements', label: 'Expense reimbursements (tax-free payout)', hint: 'Approved travel, medical, fuel, phone & other expense claims pushed to payroll.' },
+  { key: 'arrears', label: 'Salary arrears (backdated revisions)', hint: 'Calculated backdated increment arrears pushed to an open payroll run.' },
 ];
 const EMAILS: { key: keyof Settings['emailNotifications']; label: string }[] = [
   { key: 'reviewRequests', label: 'Email approvers when payroll is submitted for review' },

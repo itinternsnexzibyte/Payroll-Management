@@ -5,12 +5,26 @@ export interface NamedRef {
   name: string;
 }
 
+export interface Branch {
+  id: string;
+  code: string;
+  name: string;
+  state: string;
+  address: string | null;
+  pfCode: string | null;
+  esiCode: string | null;
+  ptNumber: string | null;
+  active: boolean;
+  employeeCount?: number;
+}
+
 export interface Employee {
   id: string;
   employeeCode: string;
   fullName: string;
   department: NamedRef | null;
   designation: NamedRef | null;
+  branch?: { id: string; code: string; name: string; state: string } | null;
   joiningDate: string;
   exitDate: string | null;
   status: 'ACTIVE' | 'INACTIVE' | 'EXITED';
@@ -128,7 +142,15 @@ export interface Settings {
   separateApprover: boolean;
   unusualChangeThresholdPercent: number | null;
   anomalyRules: AnomalyRules;
-  inputMappings: { unpaidLeaveDays: string | null; advanceRecovery: string | null; bonus: string | null; incentive: string | null; healthInsurance: string | null };
+  inputMappings: {
+    unpaidLeaveDays: string | null;
+    advanceRecovery: string | null;
+    bonus: string | null;
+    incentive: string | null;
+    healthInsurance: string | null;
+    reimbursements: string | null;
+    arrears: string | null;
+  };
   emailNotifications: { reviewRequests: boolean; readyToFinalise: boolean; payslipsAvailable: boolean; leaveDecisions: boolean; attendanceAlerts: boolean };
   salaryTemplate: SalaryTemplate;
   proration: { enabled: boolean };
@@ -176,6 +198,10 @@ export interface Branding {
   epfoEstablishmentId: string | null;
   employerLin: string | null;
   employerEsiCode: string | null;
+  signatoryName: string | null;
+  signatoryDesignation: string | null;
+  signatureDataUrl: string | null;
+  sealDataUrl: string | null;
 }
 
 export interface AnomalyRules {

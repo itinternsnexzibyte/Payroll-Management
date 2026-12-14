@@ -21,7 +21,7 @@ ENV NODE_ENV=production \
     STORAGE_DIR=/var/lib/nexzi/storage
 # Chromium + fonts for server-side PDF rendering (payslips, reports).
 RUN apt-get update \
- && apt-get install -y --no-install-recommends chromium fonts-dejavu-core fonts-liberation openssl ca-certificates tini \
+ && apt-get install -y --no-install-recommends chromium fonts-dejavu-core fonts-liberation openssl ca-certificates tini qpdf \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /var/lib/nexzi/storage && chown -R node:node /var/lib/nexzi
 WORKDIR /app

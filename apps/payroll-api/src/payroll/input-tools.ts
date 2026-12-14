@@ -39,17 +39,27 @@ export async function fillFromModules(runId: string, user: AuthUser, ip: string 
   if (bad.length) throw new AppError('CONFIGURATION_MISSING', `Mapped input column(s) ${bad.map(([, k]) => k).join(', ')} are missing, inactive or not numeric. Check Payroll settings → Input mappings.`);
 
   const ids = members.map((m) => m.employeeId);
-  const sources = {
+  const sources: Partial<Record<keyof typeof map, () => Promise<Map<string, ReturnType<typeof dec>>>>> = {
     unpaidLeaveDays: () => unpaidLeaveDays(run.year, run.month, ids),
     advanceRecovery: () => advanceInstalments(run.year, run.month, ids),
     bonus: async () => (await approvedBonuses(run.year, run.month, ids)).bonus,
     incentive: async () => (await approvedBonuses(run.year, run.month, ids)).incentive,
     healthInsurance: () => activeHealthInsuranceDeductions(run.year, run.month, ids),
+    reimbursements: async () => {
+      const claims = await prisma.reimbursementClaim.findMany({
+        where: { year: run.year, month: run.month, status: 'APPROVED', employeeId: { in: ids } },
+      });
+      const out = new Map<string, ReturnType<typeof dec>>();
+      for (const c of claims) out.set(c.employeeId, (out.get(c.employeeId) ?? dec(0)).add(dec(c.amount.toString())));
+      return out;
+    },
   };
   const entries: InputEntry[] = [];
   const summary: Record<string, { inputKey: string; employees: number; total: string }> = {};
   for (const [source, key] of mapped) {
-    const values = await sources[source]();
+    const loader = sources[source];
+    if (!loader) continue;
+    const values = await loader();
     let total = dec(0);
     let count = 0;
     for (const m of members) {

@@ -200,12 +200,12 @@ export function BrandingForm() {
   if (q.isLoading || !b) return <Spinner />;
   const text = (k: keyof Branding) => (e: { target: { value: string } }) => setB({ ...b, [k]: e.target.value || null });
 
-  const onLogo = (file: File | undefined) => {
+  const onImage = (field: 'logoDataUrl' | 'signatureDataUrl' | 'sealDataUrl', file: File | undefined) => {
     if (!file) return;
     if (!/^image\/(png|jpeg|svg\+xml)$/.test(file.type)) return toast.error('Upload a PNG, JPEG or SVG image.');
-    if (file.size > MAX_LOGO_BYTES) return toast.error('Keep the logo under 500 KB — it is embedded in every PDF.');
+    if (file.size > MAX_LOGO_BYTES) return toast.error('Keep the image under 500 KB — it is embedded in PDFs.');
     const reader = new FileReader();
-    reader.onload = () => setB({ ...b, logoDataUrl: String(reader.result) });
+    reader.onload = () => setB({ ...b, [field]: String(reader.result) });
     reader.readAsDataURL(file);
   };
   const save = async () => {
@@ -232,7 +232,7 @@ export function BrandingForm() {
             <div className="flex items-center gap-2">
               <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-line px-3 py-2 text-sm hover:bg-mist/40">
                 <Upload className="h-4 w-4" aria-hidden /> Choose file
-                <input id="b-logo" type="file" accept="image/png,image/jpeg,image/svg+xml" className="sr-only" onChange={(e) => onLogo(e.target.files?.[0])} />
+                <input id="b-logo" type="file" accept="image/png,image/jpeg,image/svg+xml" className="sr-only" onChange={(e) => onImage('logoDataUrl', e.target.files?.[0])} />
               </label>
               {b.logoDataUrl && (
                 <Button variant="ghost" size="sm" onClick={() => setB({ ...b, logoDataUrl: null })}>
@@ -274,6 +274,38 @@ export function BrandingForm() {
           <Field label="Company ESI code number" htmlFor="b-esi" hint="Printed on Pay Sheet and ESIC Contribution statements (e.g. 52000526380001099).">
             <Input id="b-esi" value={b.employerEsiCode ?? ''} onChange={text('employerEsiCode')} maxLength={30} placeholder="52000526380001099" />
           </Field>
+          <Field label="Authorised signatory name" htmlFor="b-sig-name" hint="Printed on Form 16, F&F settlement, and HR letters.">
+            <Input id="b-sig-name" value={b.signatoryName ?? ''} onChange={text('signatoryName')} maxLength={120} placeholder="e.g. Director / HR Head" />
+          </Field>
+          <Field label="Signatory designation" htmlFor="b-sig-desig" hint="Title printed beneath the signature.">
+            <Input id="b-sig-desig" value={b.signatoryDesignation ?? ''} onChange={text('signatoryDesignation')} maxLength={120} placeholder="e.g. Authorised Signatory" />
+          </Field>
+          <Field label="Authorised signature image" htmlFor="b-sig-img" hint="PNG/JPEG/SVG under 500 KB (transparent PNG recommended).">
+            <div className="flex items-center gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-line px-3 py-2 text-sm hover:bg-mist/40">
+                <Upload className="h-4 w-4" aria-hidden /> Upload signature
+                <input id="b-sig-img" type="file" accept="image/png,image/jpeg,image/svg+xml" className="sr-only" onChange={(e) => onImage('signatureDataUrl', e.target.files?.[0])} />
+              </label>
+              {b.signatureDataUrl && (
+                <Button variant="ghost" size="sm" onClick={() => setB({ ...b, signatureDataUrl: null })}>
+                  Remove
+                </Button>
+              )}
+            </div>
+          </Field>
+          <Field label="Company rubber seal / stamp" htmlFor="b-seal-img" hint="PNG/JPEG/SVG under 500 KB. Embedded on Form 16, F&F, and HR letters.">
+            <div className="flex items-center gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-line px-3 py-2 text-sm hover:bg-mist/40">
+                <Upload className="h-4 w-4" aria-hidden /> Upload seal
+                <input id="b-seal-img" type="file" accept="image/png,image/jpeg,image/svg+xml" className="sr-only" onChange={(e) => onImage('sealDataUrl', e.target.files?.[0])} />
+              </label>
+              {b.sealDataUrl && (
+                <Button variant="ghost" size="sm" onClick={() => setB({ ...b, sealDataUrl: null })}>
+                  Remove
+                </Button>
+              )}
+            </div>
+          </Field>
         </div>
         <div className="mt-6 flex justify-end">
           <Button loading={saving} onClick={save}>
@@ -282,27 +314,36 @@ export function BrandingForm() {
         </div>
       </Card>
       <Card title="Preview">
-        <div className="overflow-hidden rounded-md border border-line bg-white p-4 text-[11px] text-ink">
-          <div className="mb-3 h-1.5 rounded" style={{ background: `linear-gradient(90deg, ${b.primaryColor}, ${b.accentColor})` }} />
-          <div className="flex items-start justify-between gap-3">
+        <div className="overflow-hidden rounded-md border border-line bg-white text-[11px] text-ink">
+          <div className="flex items-start justify-between gap-3 bg-[#16324f] px-4 py-3 text-white">
             <div>
-              <div className="text-xl font-extrabold" style={{ color: b.primaryColor }}>
-                PAYSLIP <span className="font-normal text-muted">OCT 2026</span>
+              <div className="font-bold uppercase">{b.companyName || q.data?.payslipCompanyName}</div>
+              {b.address && <div className="mt-0.5 whitespace-pre-line text-[9.5px] uppercase text-slate-300">{b.address}</div>}
+            </div>
+            <img src={b.logoDataUrl ?? '/brand/nexzibyte-logo.png'} alt="Company logo" className="max-h-9 max-w-[110px] rounded bg-white/95 p-1 object-contain" />
+          </div>
+          <div className="flex justify-between border-b border-line bg-[#edf2f7] px-4 py-1.5 text-[10px]">
+            <span>{b.employerPfNumber ? `PF CODE NO: ${b.employerPfNumber}` : 'PAYSLIP PREVIEW'}</span>
+            <span className="font-semibold">OCT 2026</span>
+          </div>
+          <div className="p-4">
+            <div className="bg-[#1e6234] px-3 py-2 text-white">
+              <div className="flex justify-between">
+                <span className="font-bold uppercase">Net Salary Payable</span>
+                <b className="tabular-nums">₹ 1,10,000.00</b>
               </div>
-              <div className="mt-2 font-semibold uppercase">{b.companyName || q.data?.payslipCompanyName}</div>
-              {b.address && <div className="whitespace-pre-line uppercase text-muted">{b.address}</div>}
-              {b.employerPfNumber && <div className="mt-1 uppercase text-muted">PF Establishment No: {b.employerPfNumber}</div>}
             </div>
-            <img src={b.logoDataUrl ?? '/brand/nexzibyte-logo.png'} alt="Company logo" className="max-h-10 max-w-[120px] object-contain" />
-          </div>
-          <div className="mt-4 border-b-2 pb-1 font-bold uppercase" style={{ borderColor: b.primaryColor }}>
-            Employee name
-          </div>
-          <div className="mt-3 rounded border-l-4 px-3 py-2" style={{ borderColor: b.accentColor, background: '#f4f3fb' }}>
-            <div className="flex justify-between">
-              <span>Net Salary Payable ( A - B - C )</span>
-              <b style={{ color: b.primaryColor }}>1,10,000.00</b>
-            </div>
+            {(b.signatureDataUrl || b.sealDataUrl || b.signatoryName) && (
+              <div className="mt-4 border-t border-line pt-3">
+                <div className="text-[10px] font-semibold uppercase text-muted">Form 16 / F&amp;F / HR Letters Signatory</div>
+                <div className="mt-2 flex items-end gap-4">
+                  {b.signatureDataUrl && <img src={b.signatureDataUrl} alt="Authorised signature" className="max-h-10 max-w-[120px] object-contain" />}
+                  {b.sealDataUrl && <img src={b.sealDataUrl} alt="Company seal" className="max-h-12 max-w-[64px] object-contain" />}
+                </div>
+                <div className="mt-1 font-semibold">{b.signatoryName || 'Authorised Signatory'}</div>
+                {b.signatoryDesignation && <div className="text-[10px] text-muted">{b.signatoryDesignation}</div>}
+              </div>
+            )}
           </div>
         </div>
       </Card>

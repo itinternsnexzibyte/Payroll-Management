@@ -170,6 +170,10 @@ async function computeFnf(body: z.infer<typeof fnfBody>) {
       pfNumber: brand.employerPfNumber || 'AP/HYD/1358124',
       esiCode: brand.employerEsiCode || '52000526380001099',
       logoDataUrl: brand.logoDataUrl ?? DEFAULT_LOGO_DATA_URL,
+      signatureDataUrl: brand.signatureDataUrl ?? null,
+      sealDataUrl: brand.sealDataUrl ?? null,
+      signatoryName: brand.signatoryName ?? null,
+      signatoryDesignation: brand.signatoryDesignation ?? 'Authorised Signatory',
       primaryColor: brand.primaryColor,
       accentColor: brand.accentColor,
     },
@@ -290,9 +294,15 @@ const fnfTemplate = hb.compile(`<!doctype html><html><head><meta charset="utf-8"
 {{#if remarks}}<div class="remarks"><b>Remarks:</b> {{remarks}}</div>{{/if}}
 
 <div class="sign">
-  <div>Prepared By (HR / Payroll)</div>
-  <div>Approved By (Finance / Authorised Signatory)</div>
-  <div>Accepted &amp; Received By ({{employee.fullName}})</div>
+  <div><div style="min-height:38px;"></div>Prepared By (HR / Payroll)</div>
+  <div>
+    <div style="display:flex;justify-content:center;align-items:center;gap:8px;min-height:38px;margin-bottom:3px;">
+      {{#if employer.sealDataUrl}}<img src="{{employer.sealDataUrl}}" alt="Seal" style="max-height:38px;max-width:75px;object-fit:contain;">{{/if}}
+      {{#if employer.signatureDataUrl}}<img src="{{employer.signatureDataUrl}}" alt="Signature" style="max-height:34px;max-width:110px;object-fit:contain;">{{/if}}
+    </div>
+    Approved By ({{#if employer.signatoryName}}{{employer.signatoryName}} · {{/if}}{{employer.signatoryDesignation}})
+  </div>
+  <div><div style="min-height:38px;"></div>Accepted &amp; Received By ({{employee.fullName}})</div>
 </div>
 </body></html>`);
 

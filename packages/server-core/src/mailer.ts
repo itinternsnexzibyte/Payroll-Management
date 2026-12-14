@@ -6,11 +6,18 @@ import { z } from 'zod';
 import { AppError } from './errors';
 import { envBool } from './env';
 
+export interface MailAttachment {
+  filename: string;
+  content: Buffer;
+  contentType?: string;
+}
+
 export interface MailMessage {
   to: string;
   subject: string;
   text: string;
   html: string;
+  attachments?: MailAttachment[];
 }
 
 export interface Mailer {
@@ -126,10 +133,16 @@ export function createMailer(
       async send(m) {
         let r: { ok: boolean; status: number; text: string };
         try {
+          const brevoAttachments = m.attachments?.length
+            ? { attachment: m.attachments.map((a) => ({ name: a.filename, content: a.content.toString('base64') })) }
+            : {};
+          const resendAttachments = m.attachments?.length
+            ? { attachments: m.attachments.map((a) => ({ filename: a.filename, content: a.content.toString('base64') })) }
+            : {};
           r =
             provider === 'brevo'
-              ? await postJson('https://api.brevo.com/v3/smtp/email', { 'api-key': key }, { sender: from, to: [{ email: m.to }], subject: m.subject, textContent: m.text, htmlContent: m.html })
-              : await postJson('https://api.resend.com/emails', { authorization: `Bearer ${key}` }, { from: env.MAIL_FROM, to: [m.to], subject: m.subject, text: m.text, html: m.html });
+              ? await postJson('https://api.brevo.com/v3/smtp/email', { 'api-key': key }, { sender: from, to: [{ email: m.to }], subject: m.subject, textContent: m.text, htmlContent: m.html, ...brevoAttachments })
+              : await postJson('https://api.resend.com/emails', { authorization: `Bearer ${key}` }, { from: env.MAIL_FROM, to: [m.to], subject: m.subject, text: m.text, html: m.html, ...resendAttachments });
         } catch (err) {
           logger.error({ provider, err: (err as Error).message }, 'Email API request failed');
           throw sendFailed();
@@ -176,7 +189,14 @@ export function createMailer(
       mode: 'smtp',
       async send(m) {
         try {
-          await transport.sendMail({ from: env.MAIL_FROM, to: m.to, subject: m.subject, text: m.text, html: m.html });
+          await transport.sendMail({
+            from: env.MAIL_FROM,
+            to: m.to,
+            subject: m.subject,
+            text: m.text,
+            html: m.html,
+            attachments: m.attachments?.map((a) => ({ filename: a.filename, content: a.content, contentType: a.contentType })),
+          });
         } catch (err) {
           const e = err as Error & { code?: string; responseCode?: number };
           logger.error({ ...target, code: e.code, responseCode: e.responseCode, err: e.message }, 'SMTP send failed');
@@ -196,7 +216,13 @@ export function createMailer(
       if (devOutbox.length > 200) devOutbox.shift();
       await mkdir(dir, { recursive: true });
       const safeTo = m.to.replace(/[^a-z0-9@._-]/gi, '_');
-      await writeFile(resolve(dir, `${Date.now()}-${safeTo}-${randomUUID().slice(0, 8)}.json`), JSON.stringify({ ...m, from: env.MAIL_FROM, at: new Date().toISOString() }, null, 2));
+      const diskCopy = {
+        ...m,
+        attachments: m.attachments?.map((a) => ({ filename: a.filename, bytes: a.content.length, contentType: a.contentType })),
+        from: env.MAIL_FROM,
+        at: new Date().toISOString(),
+      };
+      await writeFile(resolve(dir, `${Date.now()}-${safeTo}-${randomUUID().slice(0, 8)}.json`), JSON.stringify(diskCopy, null, 2));
     },
   };
 }

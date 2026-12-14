@@ -37,6 +37,10 @@ import { registerEpfoRoutes } from './epfo/routes';
 import { registerEsicRoutes } from './esic/routes';
 import { registerForm16Routes } from './form16/routes';
 import { registerFnfRoutes } from './fnf/routes';
+import { registerComplianceRoutes } from './compliance/routes';
+import { registerFinanceRoutes } from './finance/routes';
+import { registerLetterRoutes } from './letters/routes';
+import { registerOperationsRoutes } from './operations/routes';
 import { isDatabasePrepared } from './database-bootstrap';
 
 export const logger = createLogger('payroll-api', config.LOG_LEVEL);
@@ -96,6 +100,10 @@ export function createApp() {
       registerEsicRoutes(r);
       registerForm16Routes(r);
       registerFnfRoutes(r);
+      registerComplianceRoutes(r);
+      registerFinanceRoutes(r);
+      registerLetterRoutes(r);
+      registerOperationsRoutes(r);
       registerAnomalyRoutes(r);
       registerReconciliationRoutes(r);
       registerKnowledgeRoutes(r);

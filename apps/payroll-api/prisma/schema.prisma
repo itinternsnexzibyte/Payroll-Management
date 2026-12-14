@@ -184,6 +184,8 @@ model Employee {
   department     Department?          @relation(fields: [departmentId], references: [id])
   designationId  String?              @db.Uuid
   designation    Designation?         @relation(fields: [designationId], references: [id])
+  branchId       String?              @db.Uuid
+  branch         Branch?              @relation(fields: [branchId], references: [id], onDelete: SetNull)
   joiningDate    DateTime             @db.Date
   exitDate       DateTime?            @db.Date
   status         EmployeeStatus       @default(ACTIVE)
@@ -227,10 +229,13 @@ model Employee {
   workforceProfile EmployeeWorkforceProfile?
   ratings          EmployeeRating[]
   documents        EmployeeDocument[]
+  reimbursementClaims ReimbursementClaim[]
+  payslipDispatches   PayslipDispatch[]
 
   @@index([fullName])
   @@index([status])
   @@index([departmentId])
+  @@index([branchId])
   @@index([managerId])
   @@map("employees")
 }
@@ -566,6 +571,7 @@ model PayrollRun {
   checklist       PayrollRunChecklist[]
   reconAsBase     ReconciliationNote[]  @relation("ReconBase")
   reconAsCompare  ReconciliationNote[]  @relation("ReconCompare")
+  payslipDispatches PayslipDispatch[]
 
   /// One payroll run per month (business rule pending client confirmation)
   @@unique([year, month])
@@ -1331,4 +1337,154 @@ model SalaryAdvanceRequest {
   @@index([employeeId, status])
   @@index([status, createdAt])
   @@map("salary_advance_requests")
+}
+
+// ---------------------------------------------------------------- Multi-branch / entity establishments
+
+model Branch {
+  id          String     @id @default(uuid()) @db.Uuid
+  code        String     @unique @db.VarChar(30)
+  name        String     @db.VarChar(160)
+  state       String     @default("TELANGANA") @db.VarChar(40)
+  address     String?
+  pfCode      String?    @db.VarChar(40)
+  esiCode     String?    @db.VarChar(40)
+  ptNumber    String?    @db.VarChar(40)
+  active      Boolean    @default(true)
+  employees   Employee[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  createdById String?    @db.Uuid
+  updatedById String?    @db.Uuid
+
+  @@map("branches")
+}
+
+// ---------------------------------------------------------------- Statutory compliance & TDS Challan 281
+
+enum ComplianceCategory {
+  TDS
+  PT
+  EPFO
+  ESIC
+  LWF
+}
+
+enum ComplianceStatus {
+  PENDING
+  FILED
+  PAID
+}
+
+model TdsChallan {
+  id              String   @id @default(uuid()) @db.Uuid
+  /// Start year of the Indian financial year (e.g. 2026 for FY 2026-27)
+  financialYear   Int
+  /// 1 (Apr-Jun), 2 (Jul-Sep), 3 (Oct-Dec), 4 (Jan-Mar)
+  quarter         Int
+  bsrCode         String   @db.VarChar(20)
+  challanSerial   String   @db.VarChar(30)
+  depositDate     DateTime @db.Date
+  taxAmount       Decimal  @db.Decimal(18, 2)
+  surchargeAmount Decimal  @default(0) @db.Decimal(18, 2)
+  cessAmount      Decimal  @default(0) @db.Decimal(18, 2)
+  interestAmount  Decimal  @default(0) @db.Decimal(18, 2)
+  totalAmount     Decimal  @db.Decimal(18, 2)
+  notes           String?
+  createdById     String?  @db.Uuid
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([financialYear, quarter])
+  @@map("tds_challans")
+}
+
+model ComplianceFiling {
+  id              String             @id @default(uuid()) @db.Uuid
+  year            Int
+  month           Int
+  category        ComplianceCategory
+  dueDate         DateTime           @db.Date
+  status          ComplianceStatus   @default(PENDING)
+  referenceNo     String?            @db.VarChar(80)
+  amount          Decimal?           @db.Decimal(18, 2)
+  paidDate        DateTime?          @db.Date
+  receiptFileKey  String?
+  receiptFileName String?            @db.VarChar(200)
+  notes           String?
+  updatedById     String?            @db.Uuid
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@unique([year, month, category])
+  @@index([status, dueDate])
+  @@map("compliance_filings")
+}
+
+// ---------------------------------------------------------------- Expense reimbursements
+
+enum ReimbursementCategory {
+  TRAVEL
+  INTERNET
+  MEDICAL
+  LTA
+  OTHER
+}
+
+enum ReimbursementStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  PAID
+}
+
+model ReimbursementClaim {
+  id              String                @id @default(uuid()) @db.Uuid
+  employeeId      String                @db.Uuid
+  employee        Employee              @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  category        ReimbursementCategory @default(TRAVEL)
+  year            Int
+  month           Int
+  amount          Decimal               @db.Decimal(18, 2)
+  description     String
+  receiptFileKey  String?
+  receiptFileName String?               @db.VarChar(200)
+  status          ReimbursementStatus   @default(REQUESTED)
+  requestedById   String?               @db.Uuid
+  requestedByName String?
+  decidedById     String?               @db.Uuid
+  decidedByName   String?
+  decidedAt       DateTime?
+  decisionNote    String?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  @@index([employeeId, year, month])
+  @@index([status, createdAt])
+  @@map("reimbursement_claims")
+}
+
+// ---------------------------------------------------------------- Payslip email dispatch log
+
+enum PayslipDispatchStatus {
+  SENT
+  FAILED
+}
+
+model PayslipDispatch {
+  id             String                @id @default(uuid()) @db.Uuid
+  payrollRunId   String                @db.Uuid
+  payrollRun     PayrollRun            @relation(fields: [payrollRunId], references: [id], onDelete: Restrict)
+  employeeId     String                @db.Uuid
+  employee       Employee              @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  recipientEmail String                @db.VarChar(200)
+  passwordHint   String?               @db.VarChar(80)
+  status         PayslipDispatchStatus
+  errorMessage   String?
+  sentById       String?               @db.Uuid
+  sentAt         DateTime              @default(now())
+
+  @@index([payrollRunId, sentAt])
+  @@index([employeeId])
+  @@map("payslip_dispatches")
 }

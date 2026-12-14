@@ -28,96 +28,100 @@ const FONT_STACK = `'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial
  */
 const PAYSLIP_CSS = `
   * { box-sizing: border-box; }
-  body { font-family: ${FONT_STACK}; color: #0f172a; font-size: 9.8px; margin: 0; line-height: 1.38; }
+  body { font-family: ${FONT_STACK}; color: #1a2433; font-size: 9.6px; margin: 0; line-height: 1.38; }
   .slip { page-break-after: always; padding: 1mm 1mm; position: relative; }
   .slip:last-child { page-break-after: auto; }
-  .double-rule { border-top: 3.5px solid #0b1f3a; border-bottom: 1.2px solid #b8933e; height: 6px; margin-bottom: 10px; }
   .banner { border: 1px solid #f59e0b; border-left: 3.5px solid #d97706; background: #fffbeb; color: #92400e; padding: 5px 10px; font-size: 9px; margin-bottom: 8px; border-radius: 2px; }
-  .letterhead { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; padding-bottom: 10px; border-bottom: 1.2px solid #cbd5e1; }
-  .co-name { font-size: 14.5px; font-weight: 800; color: #0b1f3a; text-transform: uppercase; letter-spacing: .5px; line-height: 1.2; }
-  .co-addr { font-size: 8.8px; color: #475569; white-space: pre-line; margin-top: 3px; line-height: 1.42; }
-  .co-stat { display: inline-block; margin-top: 5px; font-size: 8.3px; font-weight: 700; color: #1e293b; background: #f1f5f9; border: 1px solid #cbd5e1; padding: 2px 7px; border-radius: 2px; letter-spacing: .25px; }
+  .top-banner { background: #16324f; color: #ffffff; padding: 11px 14px; display: flex; justify-content: space-between; align-items: center; gap: 14px; }
+  .co-name { font-size: 14.5px; font-weight: 800; color: #ffffff; text-transform: uppercase; letter-spacing: .45px; line-height: 1.2; }
+  .co-addr { font-size: 8.4px; color: #cbd9e8; white-space: pre-line; margin-top: 3px; line-height: 1.38; }
   .lh-right { text-align: right; flex-shrink: 0; }
-  .logo { max-height: 38px; max-width: 175px; object-fit: contain; display: block; margin-left: auto; margin-bottom: 5px; }
-  .doc-box { display: inline-block; border: 1px solid #0b1f3a; border-radius: 2px; overflow: hidden; text-align: center; min-width: 148px; }
-  .doc-box-top { background: #0b1f3a; color: #fff; font-size: 8.5px; font-weight: 800; letter-spacing: 1px; padding: 3px 10px; text-transform: uppercase; }
-  .doc-box-bot { background: #f8fafc; color: #0b1f3a; font-size: 9.5px; font-weight: 700; padding: 3px 10px; letter-spacing: .4px; }
-  .sec-bar { margin-top: 10px; display: flex; justify-content: space-between; align-items: center; background: #162d4c; color: #fff; padding: 4.5px 10px; font-size: 8.4px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; border-radius: 2px 2px 0 0; }
-  .sec-bar .sub-r { font-weight: 600; color: #cbd5e1; font-size: 8px; text-transform: none; letter-spacing: .1px; }
+  .logo { max-height: 36px; max-width: 170px; object-fit: contain; display: block; margin-left: auto; margin-bottom: 5px; background: rgba(255,255,255,0.95); padding: 3px 6px; border-radius: 2px; }
+  .doc-title { font-size: 11.5px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; color: #ffffff; }
+  .doc-period { font-size: 9px; font-weight: 700; color: #a9bfd6; margin-top: 2px; letter-spacing: .4px; }
+  .sub-strip { background: #edf2f7; border-bottom: 1.2px solid #cbd5e1; padding: 5px 14px; display: flex; justify-content: space-between; align-items: center; font-size: 8.3px; color: #1e293b; margin-bottom: 9px; }
+  .sub-strip b { color: #0f172a; font-weight: 700; }
+  .sec-bar { margin-top: 9px; display: flex; justify-content: space-between; align-items: center; background: #1e3a5f; color: #fff; padding: 4.5px 10px; font-size: 8.3px; font-weight: 700; text-transform: uppercase; letter-spacing: .55px; }
+  .sec-bar.teal { background: #1a6b6b; }
+  .sec-bar .sub-r { font-weight: 600; color: #d6e4f0; font-size: 7.9px; text-transform: none; letter-spacing: .1px; }
   table.meta { width: 100%; border-collapse: collapse; table-layout: fixed; border: 1px solid #cbd5e1; border-top: 0; }
-  table.meta td { border: 1px solid #e2e8f0; padding: 5px 8px; vertical-align: top; overflow-wrap: break-word; }
-  .k { color: #64748b; font-size: 7.6px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px; }
-  .v { font-size: 9.6px; font-weight: 600; margin-top: 1.5px; color: #0f172a; }
+  table.meta td { border: 1px solid #d5dde5; padding: 5px 8px; vertical-align: top; overflow-wrap: break-word; }
+  .k { color: #64748b; font-size: 7.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px; }
+  .v { font-size: 9.5px; font-weight: 600; margin-top: 1.5px; color: #0f172a; }
   .att-strip { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 9px; }
-  .att-box { background: #f7f8fa; border: 1px solid #cbd5e1; border-radius: 2px; padding: 5.5px 8px; }
-  .att-box.lop-alert { background: #fdf2f2; border-color: #f87171; border-left: 3px solid #9b1c1c; }
-  .att-box.lop-alert .k { color: #9b1c1c; }
-  .att-box.lop-alert .v { color: #9b1c1c; font-weight: 800; }
-  .att-box .v { font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 1.5px; }
-  .att-box .hint { font-size: 7.4px; color: #64748b; margin-top: 1px; }
-  .att-box.lop-alert .hint { color: #9b1c1c; }
+  .att-box { background: #f4f7fa; border: 1px solid #cbd5e1; padding: 5.5px 8px; }
+  .att-box.lop-alert { background: #fdf2f2; border-color: #f87171; border-left: 3px solid #7a2429; }
+  .att-box.lop-alert .k { color: #7a2429; }
+  .att-box.lop-alert .v { color: #7a2429; font-weight: 800; }
+  .att-box .v { font-size: 10.8px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 1.5px; color: #0f172a; }
+  .att-box .hint { font-size: 7.3px; color: #64748b; margin-top: 1px; }
+  .att-box.lop-alert .hint { color: #7a2429; }
   table.earn-tbl { width: 100%; border-collapse: collapse; border: 1px solid #cbd5e1; border-top: 0; }
-  table.earn-tbl th { background: #f1f5f9; color: #334155; font-size: 7.8px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px; border: 1px solid #d6dce5; padding: 4.5px 8px; text-align: left; }
+  table.earn-tbl th { background: #217b7b; color: #ffffff; font-size: 7.7px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px; border: 1px solid rgba(255,255,255,0.22); padding: 4.5px 8px; text-align: left; }
   table.earn-tbl th.num { text-align: right; }
-  table.earn-tbl td { border: 1px solid #e5e9f0; padding: 4.5px 8px; font-size: 9.5px; }
-  table.earn-tbl tbody tr:nth-child(even) { background: #f9fafb; }
-  table.earn-tbl tfoot td { background: #edf2f7; font-weight: 800; color: #0b1f3a; border-top: 1.5px solid #0b1f3a; padding: 5.5px 8px; }
-  .lop-txt { color: #9b1c1c; font-weight: 700; }
+  table.earn-tbl td { border: 1px solid #d5dde5; padding: 4.5px 8px; font-size: 9.4px; }
+  table.earn-tbl tbody tr:nth-child(even) { background: #f8fafc; }
+  table.earn-tbl tfoot td { background: #e8eef5; font-weight: 800; color: #0f172a; border-top: 1.8px solid #16324f; padding: 5.5px 8px; }
+  .lop-txt { color: #7a2429; font-weight: 700; }
   .cols { display: flex; gap: 10px; margin-top: 9px; align-items: stretch; }
-  .col-card { flex: 1; border: 1px solid #cbd5e1; border-radius: 2px; overflow: hidden; display: flex; flex-direction: column; }
-  .col-hdr { background: #162d4c; color: #fff; font-size: 8.2px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; padding: 4.5px 9px; display: flex; justify-content: space-between; }
+  .col-card { flex: 1; border: 1px solid #cbd5e1; overflow: hidden; display: flex; flex-direction: column; }
+  .col-hdr { color: #fff; font-size: 8.1px; font-weight: 700; text-transform: uppercase; letter-spacing: .45px; padding: 4.5px 9px; display: flex; justify-content: space-between; }
+  .col-hdr.blue { background: #1f5b8c; }
+  .col-hdr.burg { background: #7a2429; }
   .col-body { padding: 3px 9px; flex: 1; }
-  .d-row { display: flex; justify-content: space-between; align-items: baseline; padding: 4.5px 0; font-size: 9.4px; border-bottom: 1px solid #edf2f7; gap: 8px; }
+  .d-row { display: flex; justify-content: space-between; align-items: baseline; padding: 4.5px 0; font-size: 9.3px; border-bottom: 1px solid #edf2f7; gap: 8px; }
   .d-row:last-child { border-bottom: 0; }
-  .d-note { display: block; font-size: 7.6px; color: #64748b; margin-top: 1px; }
-  .d-tot { display: flex; justify-content: space-between; align-items: baseline; background: #edf2f7; border-top: 1.5px solid #0b1f3a; padding: 5.5px 9px; font-weight: 800; font-size: 9.5px; color: #0b1f3a; }
+  .d-note { display: block; font-size: 7.5px; color: #64748b; margin-top: 1px; }
+  .d-tot { display: flex; justify-content: space-between; align-items: baseline; background: #e8eef5; border-top: 1.5px solid #16324f; padding: 5.5px 9px; font-weight: 800; font-size: 9.4px; color: #0f172a; }
   .num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
   .muted { color: #94a3b8; font-style: italic; }
-  .recon-bar { margin-top: 9px; display: flex; align-items: stretch; border: 1px solid #cbd5e1; border-radius: 2px; background: #f7f8fa; overflow: hidden; }
-  .recon-step { flex: 1; padding: 5.5px 7px; text-align: center; border-right: 1px solid #e2e8f0; }
-  .recon-step:last-child { border-right: 0; background: #eef7f2; }
-  .recon-step .rk { font-size: 7.2px; font-weight: 700; text-transform: uppercase; color: #64748b; letter-spacing: .25px; }
-  .recon-step .rv { font-size: 10px; font-weight: 800; color: #0b1f3a; margin-top: 1.5px; font-variant-numeric: tabular-nums; }
-  .recon-step.neg .rv { color: #9b1c1c; }
-  .recon-step:last-child .rk { color: #0f5132; }
-  .recon-step:last-child .rv { color: #0f5132; font-size: 11px; }
-  .recon-op { display: flex; align-items: center; justify-content: center; width: 16px; font-weight: 800; font-size: 11px; color: #64748b; background: #edf2f7; border-right: 1px solid #e2e8f0; }
-  .net-card { margin-top: 8px; background: #eef7f2; border: 1px solid #198754; border-left: 4px solid #0f5132; border-radius: 2px; padding: 8px 12px; }
+  .recon-bar { margin-top: 9px; display: flex; align-items: stretch; border: 1px solid #cbd5e1; background: #f4f7fa; overflow: hidden; }
+  .recon-step { flex: 1; padding: 5.5px 7px; text-align: center; border-right: 1px solid #d5dde5; }
+  .recon-step:last-child { border-right: 0; background: #eef7f0; }
+  .recon-step .rk { font-size: 7.1px; font-weight: 700; text-transform: uppercase; color: #475569; letter-spacing: .25px; }
+  .recon-step .rv { font-size: 9.8px; font-weight: 800; color: #0f172a; margin-top: 1.5px; font-variant-numeric: tabular-nums; }
+  .recon-step.neg .rv { color: #7a2429; }
+  .recon-step:last-child .rk { color: #14532d; }
+  .recon-step:last-child .rv { color: #14532d; font-size: 10.8px; }
+  .recon-op { display: flex; align-items: center; justify-content: center; width: 16px; font-weight: 800; font-size: 11px; color: #475569; background: #e8eef5; border-right: 1px solid #d5dde5; }
+  .net-card { margin-top: 8px; background: #1e6234; color: #ffffff; padding: 9px 13px; }
   .net-top { display: flex; justify-content: space-between; align-items: baseline; }
-  .net-lbl { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; color: #0f5132; }
-  .net-amt { font-size: 16px; font-weight: 800; color: #0a3622; font-variant-numeric: tabular-nums; }
-  .net-words { margin-top: 4px; padding-top: 4px; border-top: 1px solid #badbcc; font-size: 9.2px; color: #14532d; }
-  .net-words b { color: #0a3622; }
-  .employer { margin-top: 9px; border: 1px solid #cbd5e1; border-radius: 2px; overflow: hidden; }
-  .employer-hdr { background: #f1f5f9; border-bottom: 1px solid #cbd5e1; padding: 4px 10px; font-size: 7.8px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: #334155; }
+  .net-lbl { font-size: 9.8px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; color: #dcfce7; }
+  .net-amt { font-size: 16px; font-weight: 800; color: #ffffff; font-variant-numeric: tabular-nums; }
+  .net-words { margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(255,255,255,0.22); font-size: 9px; color: #dcfce7; }
+  .net-words b { color: #ffffff; }
+  .employer { margin-top: 9px; border: 1px solid #cbd5e1; overflow: hidden; }
+  .employer-hdr { background: #1e3a5f; color: #ffffff; padding: 4px 10px; font-size: 7.8px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; }
   .emp-grid { display: grid; grid-template-columns: repeat(4, 1fr); background: #fff; }
-  .emp-grid > div { padding: 5.5px 9px; border-right: 1px solid #e5e9f0; }
-  .emp-grid > div:last-child { border-right: 0; background: #f7f8fa; }
-  .emp-grid .v { font-size: 9.8px; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .note { margin-top: 9px; font-size: 8.6px; color: #64748b; text-align: center; padding-top: 6px; border-top: 1px solid #e5e9f0; }
-  .wm { position: absolute; top: 44%; left: 0; right: 0; text-align: center; font-size: 48px; color: rgba(11,31,58,0.07); transform: rotate(-18deg); font-weight: 800; pointer-events: none; letter-spacing: 3px; }
+  .emp-grid > div { padding: 5.5px 9px; border-right: 1px solid #d5dde5; }
+  .emp-grid > div:last-child { border-right: 0; background: #f4f7fa; }
+  .emp-grid .v { font-size: 9.8px; font-weight: 700; font-variant-numeric: tabular-nums; color: #0f172a; }
+  .how-note { margin-top: 7px; font-size: 7.8px; color: #334155; background: #f8fafc; border: 1px solid #e2e8f0; padding: 4.5px 8px; line-height: 1.4; }
+  .note { margin-top: 8px; font-size: 8.4px; color: #64748b; text-align: center; padding-top: 5px; border-top: 1px solid #e2e8f0; }
+  .wm { position: absolute; top: 44%; left: 0; right: 0; text-align: center; font-size: 48px; color: rgba(22,50,79,0.07); transform: rotate(-18deg); font-weight: 800; pointer-events: none; letter-spacing: 3px; }
 `;
 
 const PAYSLIP_BODY = `
 {{#each slips}}
 <section class="slip">
   {{#if ../watermark}}<div class="wm">{{../watermark}}</div>{{/if}}
-  <div class="double-rule"></div>
   {{#each ../banners}}<div class="banner">{{this}}</div>{{/each}}
 
-  <div class="letterhead">
+  <div class="top-banner">
     <div>
       <div class="co-name">{{../companyName}}</div>
       {{#if ../companyAddress}}<div class="co-addr">{{../companyAddress}}</div>{{/if}}
-      {{#if ../employerPfNumber}}<div class="co-stat">PF CODE NO: {{../employerPfNumber}}</div>{{/if}}
     </div>
     <div class="lh-right">
       {{#if ../logoDataUrl}}<img class="logo" src="{{../logoDataUrl}}" alt="">{{/if}}
-      <div class="doc-box">
-        <div class="doc-box-top">PAYSLIP</div>
-        <div class="doc-box-bot">{{../periodShort}}</div>
-      </div>
+      <div class="doc-title">PAYSLIP — {{../periodShort}}</div>
+      <div class="doc-period">{{../runStatus}}</div>
     </div>
+  </div>
+  <div class="sub-strip">
+    <span>{{#if ../employerPfNumber}}<b>PF CODE NO: {{../employerPfNumber}}</b>{{else}}<b>ESTABLISHMENT PAYSLIP</b>{{/if}}</span>
+    <span><b>EMPLOYEE ID:</b> {{employeeCode}}</span>
+    <span><b>All amounts in INR</b></span>
   </div>
 
   <div class="sec-bar">
@@ -169,11 +173,11 @@ const PAYSLIP_BODY = `
     <div class="att-box {{#if (gtZero lopDeduction)}}lop-alert{{/if}}">
       <div class="k">LOP Deduction</div>
       <div class="v">{{#if (gtZero lopDeduction)}}₹ {{money lopDeduction}}{{else}}₹ 0.00{{/if}}</div>
-      <div class="hint">{{#if (eq lopMode "PRORATION")}}Prorated earnings{{else}}{{#if (eq lopMode "DEDUCTION")}}Direct deduction{{else}}No LOP deduction{{/if}}{{/if}}</div>
+      <div class="hint">{{#if (eq lopMode "PRORATION")}}Prorated earnings*{{else}}{{#if (eq lopMode "DEDUCTION")}}Direct deduction{{else}}No LOP deduction{{/if}}{{/if}}</div>
     </div>
   </div>
 
-  <div class="sec-bar">
+  <div class="sec-bar teal">
     <span>Earnings Schedule</span>
     <span class="sub-r">Monthly Rate − LOP Adjustment = Earned Gross</span>
   </div>
@@ -208,7 +212,7 @@ const PAYSLIP_BODY = `
 
   <div class="cols">
     <div class="col-card">
-      <div class="col-hdr"><span>Statutory Contributions</span><span>Amount (INR)</span></div>
+      <div class="col-hdr blue"><span>Statutory Contributions</span><span>Amount (INR)</span></div>
       <div class="col-body">
         {{#if contributions.length}}
           {{#each contributions}}
@@ -225,7 +229,7 @@ const PAYSLIP_BODY = `
     </div>
 
     <div class="col-card">
-      <div class="col-hdr"><span>Taxes &amp; Deductions</span><span>Amount (INR)</span></div>
+      <div class="col-hdr burg"><span>Taxes &amp; Deductions</span><span>Amount (INR)</span></div>
       <div class="col-body">
         {{#if deductions.length}}
           {{#each deductions}}
@@ -286,6 +290,12 @@ const PAYSLIP_BODY = `
       <div><div class="k">Cost to Company (Month)</div><div class="v">₹ {{money employer.ctc}}</div></div>
     </div>
   </div>
+
+  {{#if (gtZero lopDeduction)}}
+  <div class="how-note">
+    <b>* LOP (loss of pay):</b> {{days.lopDays}} LOP day(s) reduced earned wages by <b>₹ {{money lopDeduction}}</b>{{#if (eq lopMode "PRORATION")}} via component proration (already reflected in Gross Earned — not deducted a second time in Total Deductions){{/if}}.
+  </div>
+  {{/if}}
 
   <div class="note"><b>Note :</b> This is Computer Generated Slip. Signature not required</div>
 </section>
@@ -387,32 +397,28 @@ export const renderPayslipHtml = (data: PayslipData) => payslipTemplate(data);
 
 const REPORT_CSS = `
   * { box-sizing: border-box; }
-  body { font-family: ${FONT_STACK}; color: #0f172a; font-size: 9.2px; margin: 0; line-height: 1.4; }
-  .double-rule { border-top: 3.5px solid #0b1f3a; border-bottom: 1.2px solid #b8933e; height: 6px; margin-bottom: 10px; }
-  .hdr { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; padding-bottom: 8px; margin-bottom: 10px; border-bottom: 1.2px solid #cbd5e1; }
-  h1 { font-size: 14.5px; font-weight: 800; color: #0b1f3a; margin: 0 0 3px; letter-spacing: .3px; text-transform: uppercase; }
-  .sub { color: #475569; font-size: 9.2px; }
-  .pill { background: #0b1f3a; color: #fff; font-size: 8px; font-weight: 700; padding: 3.5px 10px; border-radius: 2px; white-space: nowrap; letter-spacing: .4px; text-transform: uppercase; }
-  .banner { border: 1px solid #f59e0b; border-left: 3.5px solid #d97706; background: #fffbeb; color: #92400e; padding: 6px 10px; margin-bottom: 8px; border-radius: 2px; font-size: 8.8px; }
-  table { width: 100%; border-collapse: collapse; border: 1px solid #cbd5e1; }
-  th, td { border: 1px solid #e2e8f0; padding: 5.5px 7px; vertical-align: middle; overflow-wrap: break-word; }
-  th { background: #162d4c; color: #ffffff; text-align: left; font-weight: 700; font-size: 8px; text-transform: uppercase; letter-spacing: .35px; border-color: #243b5a; }
+  body { font-family: ${FONT_STACK}; color: #1a2433; font-size: 9px; margin: 0; line-height: 1.38; }
+  .top-banner { background: #16324f; color: #ffffff; padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  h1 { font-size: 13.5px; font-weight: 800; color: #ffffff; margin: 0; letter-spacing: .35px; text-transform: uppercase; }
+  .pill { background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.28); color: #ffffff; font-size: 8px; font-weight: 700; padding: 3px 10px; white-space: nowrap; letter-spacing: .4px; text-transform: uppercase; }
+  .sub-strip { background: #edf2f7; border-bottom: 1px solid #cbd5e1; padding: 5px 14px; color: #1e293b; font-size: 8.6px; font-weight: 600; margin-bottom: 9px; }
+  .banner { border: 1px solid #f59e0b; border-left: 3.5px solid #d97706; background: #fffbeb; color: #92400e; padding: 5.5px 10px; margin-bottom: 8px; font-size: 8.6px; }
+  table { width: 100%; border-collapse: collapse; border: 1px solid #b8c4d0; }
+  th, td { border: 1px solid #d5dde5; padding: 5.5px 7px; vertical-align: middle; overflow-wrap: break-word; }
+  th { background: #1e3a5f; color: #ffffff; text-align: left; font-weight: 700; font-size: 7.8px; text-transform: uppercase; letter-spacing: .3px; border-color: rgba(255,255,255,0.22); }
   thead { display: table-header-group; }
   tbody tr { page-break-inside: avoid; }
-  tbody tr:nth-child(even) { background: #f7f8fa; }
+  tbody tr:nth-child(even) { background: #f8fafc; }
   .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  tfoot td { font-weight: 800; background: #edf2f7; color: #0b1f3a; border-top: 2px solid #0b1f3a; border-bottom: 2px solid #0b1f3a; padding: 6.5px 7px; }
+  tfoot td { font-weight: 800; background: #e8eef5; color: #0f172a; border-top: 1.8px solid #16324f; border-bottom: 1.5px solid #16324f; padding: 6px 7px; }
 `;
 
 const reportTemplate = hb.compile(`<!doctype html><html><head><meta charset="utf-8"><style>${REPORT_CSS}</style></head><body>
-<div class="double-rule"></div>
-<div class="hdr">
-  <div>
-    <h1>{{title}}</h1>
-    <div class="sub">{{subtitle}}</div>
-  </div>
+<div class="top-banner">
+  <h1>{{title}}</h1>
   <div class="pill">{{rows.length}} Record(s)</div>
 </div>
+<div class="sub-strip">{{subtitle}}</div>
 {{#each banners}}<div class="banner">{{this}}</div>{{/each}}
 <table><thead><tr>{{#each columns}}<th class="{{#if numeric}}num{{/if}}">{{header}}</th>{{/each}}</tr></thead>
 <tbody>{{#each rows}}<tr>{{#each this}}<td class="{{#if numeric}}num{{/if}}">{{#if numeric}}{{money value}}{{else}}{{value}}{{/if}}</td>{{/each}}</tr>{{/each}}</tbody>
