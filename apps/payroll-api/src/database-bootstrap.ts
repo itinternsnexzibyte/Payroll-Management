@@ -13,39 +13,65 @@ export const isDatabasePrepared = () => prepared;
 
 /**
  * Ensures the live salary structure uses DA (20% of Basic) and HRA (30% of Basic) instead of a
- * standalone Special Allowance component on existing installations as soon as the server boots.
+ * standalone Special Allowance component on existing installations as soon as the server boots,
+ * removes standalone Special Allowance rows from existing employee salary versions, and activates
+ * any next-day Version 2 created on the same day as Version 1 immediately from today.
  */
 async function ensureDaHraSalaryStructure(logger: Logger): Promise<void> {
   const basic = await prisma.salaryComponent.findUnique({ where: { code: 'BASIC' } });
   if (!basic) return; // Fresh empty DB (before seed) — leave untouched until masters are created.
 
   const allComps = await prisma.salaryComponent.findMany();
-  const standaloneSpecials = allComps.filter((c) => c.active && isStandaloneSpecialComponent(c));
+  const allStandaloneSpecials = allComps.filter((c) => isStandaloneSpecialComponent(c));
+  const activeStandaloneSpecials = allStandaloneSpecials.filter((c) => c.active);
+  const specialIds = allStandaloneSpecials.map((c) => c.id);
   const savedTplRow = await prisma.payrollSetting.findUnique({ where: { key: 'salaryTemplate' } });
   const savedTpl = savedTplRow?.value as SalaryTemplate | undefined;
   const tplHasSpecial = Boolean(savedTpl?.lines?.some((l) => /^SPECIAL(_|$)/i.test(l.code)));
 
-  if (!standaloneSpecials.length && !tplHasSpecial) return;
+  const staleSpecialValues = specialIds.length
+    ? await prisma.salaryValue.findMany({ where: { componentId: { in: specialIds } }, select: { id: true, salaryVersionId: true } })
+    : [];
+
+  const today = new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
+  const futureOpenVersions = await prisma.salaryVersion.findMany({
+    where: { effectiveTo: null, effectiveFrom: { gt: today }, versionNo: { gt: 1 } },
+    orderBy: [{ employeeId: 'asc' }, { versionNo: 'desc' }],
+  });
+
+  if (!activeStandaloneSpecials.length && !tplHasSpecial && !staleSpecialValues.length && !futureOpenVersions.length) return;
+
+  let cleanedVersions = 0;
+  let activatedVersions = 0;
 
   await prisma.$transaction(async (tx) => {
-    for (const [code, name, pct, sortOrder] of [
-      ['DA', 'Dearness Allowance (DA)', 20, 20],
-      ['HRA', 'House Rent Allowance (HRA)', 30, 30],
-    ] as const) {
-      const existing = await tx.salaryComponent.findUnique({ where: { code } });
+    const daComp = await (async () => {
+      const existing = await tx.salaryComponent.findUnique({ where: { code: 'DA' } });
       if (existing) {
-        await tx.salaryComponent.update({
+        return tx.salaryComponent.update({
           where: { id: existing.id },
-          data: { name, basis: 'PERCENTAGE', percentOfCode: 'BASIC', defaultPercentage: new Prisma.Decimal(pct), active: true, showOnPayslip: true },
-        });
-      } else {
-        await tx.salaryComponent.create({
-          data: { code, name, type: 'EARNING', basis: 'PERCENTAGE', percentOfCode: 'BASIC', defaultPercentage: new Prisma.Decimal(pct), sortOrder, active: true, showOnPayslip: true },
+          data: { name: 'Dearness Allowance (DA)', basis: 'PERCENTAGE', percentOfCode: 'BASIC', defaultPercentage: new Prisma.Decimal(20), active: true, showOnPayslip: true },
         });
       }
-    }
+      return tx.salaryComponent.create({
+        data: { code: 'DA', name: 'Dearness Allowance (DA)', type: 'EARNING', basis: 'PERCENTAGE', percentOfCode: 'BASIC', defaultPercentage: new Prisma.Decimal(20), sortOrder: 20, active: true, showOnPayslip: true },
+      });
+    })();
 
-    for (const c of standaloneSpecials) {
+    const hraComp = await (async () => {
+      const existing = await tx.salaryComponent.findUnique({ where: { code: 'HRA' } });
+      if (existing) {
+        return tx.salaryComponent.update({
+          where: { id: existing.id },
+          data: { name: 'House Rent Allowance (HRA)', basis: 'PERCENTAGE', percentOfCode: 'BASIC', defaultPercentage: new Prisma.Decimal(30), active: true, showOnPayslip: true },
+        });
+      }
+      return tx.salaryComponent.create({
+        data: { code: 'HRA', name: 'House Rent Allowance (HRA)', type: 'EARNING', basis: 'PERCENTAGE', percentOfCode: 'BASIC', defaultPercentage: new Prisma.Decimal(30), sortOrder: 30, active: true, showOnPayslip: true },
+      });
+    })();
+
+    for (const c of activeStandaloneSpecials) {
       await tx.salaryComponent.update({ where: { id: c.id }, data: { active: false } });
     }
 
@@ -62,8 +88,51 @@ async function ensureDaHraSalaryStructure(logger: Logger): Promise<void> {
         data: { value: { ...savedTpl, lines: nextLines } as unknown as Prisma.InputJsonValue },
       });
     }
+
+    if (staleSpecialValues.length) {
+      const affectedVersionIds = [...new Set(staleSpecialValues.map((v) => v.salaryVersionId))];
+      const existingDaHra = await tx.salaryValue.findMany({
+        where: { salaryVersionId: { in: affectedVersionIds }, componentId: { in: [daComp.id, hraComp.id] } },
+        select: { salaryVersionId: true, componentId: true },
+      });
+      const hasComp = new Set(existingDaHra.map((v) => `${v.salaryVersionId}:${v.componentId}`));
+      for (const vid of affectedVersionIds) {
+        if (!hasComp.has(`${vid}:${daComp.id}`)) {
+          await tx.salaryValue.create({ data: { salaryVersionId: vid, componentId: daComp.id, value: new Prisma.Decimal(20) } });
+        }
+        if (!hasComp.has(`${vid}:${hraComp.id}`)) {
+          await tx.salaryValue.create({ data: { salaryVersionId: vid, componentId: hraComp.id, value: new Prisma.Decimal(30) } });
+        }
+      }
+      await tx.salaryValue.deleteMany({ where: { id: { in: staleSpecialValues.map((v) => v.id) } } });
+      cleanedVersions = affectedVersionIds.length;
+    }
+
+    for (const latest of futureOpenVersions) {
+      const prev = await tx.salaryVersion.findFirst({
+        where: { employeeId: latest.employeeId, versionNo: latest.versionNo - 1 },
+      });
+      if (!prev) continue;
+      // Only pull forward versions forced to the next day (effectiveFrom === prev.effectiveFrom + 1 day, while prev is active today).
+      const diffMs = latest.effectiveFrom.getTime() - prev.effectiveFrom.getTime();
+      if (diffMs === 86_400_000 && prev.effectiveFrom <= today) {
+        await tx.salaryVersion.update({
+          where: { id: prev.id },
+          data: { effectiveTo: prev.effectiveFrom.getTime() === today.getTime() ? prev.effectiveFrom : new Date(today.getTime() - 86_400_000) },
+        });
+        await tx.salaryVersion.update({
+          where: { id: latest.id },
+          data: { effectiveFrom: today },
+        });
+        activatedVersions++;
+      }
+    }
   });
-  logger.info('Upgraded salary structure to classify Special Allowance into DA (20%) and HRA (30%)');
+
+  logger.info(
+    { cleanedVersions, activatedVersions },
+    'Upgraded salary structure to classify Special Allowance into DA (20%) and HRA (30%) and activated pending structure versions',
+  );
 }
 
 export function prepareDatabase(logger: Logger): Promise<void> {

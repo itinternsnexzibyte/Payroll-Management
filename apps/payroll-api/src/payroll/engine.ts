@@ -379,7 +379,7 @@ export function calculateRun(
 }
 
 /** Selects the salary version effective for a payroll month according to the configured rule. */
-export function selectSalaryVersion<T extends { effectiveFrom: Date; effectiveTo: Date | null }>(
+export function selectSalaryVersion<T extends { effectiveFrom: Date; effectiveTo: Date | null; versionNo?: number }>(
   versions: T[],
   year: number,
   month: number,
@@ -387,7 +387,13 @@ export function selectSalaryVersion<T extends { effectiveFrom: Date; effectiveTo
 ): T | null {
   const asOf = rule === 'MONTH_START' ? new Date(Date.UTC(year, month - 1, 1)) : new Date(Date.UTC(year, month, 0));
   const candidates = versions.filter((v) => v.effectiveFrom <= asOf && (v.effectiveTo === null || v.effectiveTo >= asOf));
-  candidates.sort((a, b) => b.effectiveFrom.getTime() - a.effectiveFrom.getTime());
+  candidates.sort((a, b) => {
+    const dateDiff = b.effectiveFrom.getTime() - a.effectiveFrom.getTime();
+    if (dateDiff !== 0) return dateDiff;
+    const verDiff = (b.versionNo ?? 0) - (a.versionNo ?? 0);
+    if (verDiff !== 0) return verDiff;
+    return (a.effectiveTo === null ? 0 : 1) - (b.effectiveTo === null ? 0 : 1);
+  });
   return candidates[0] ?? null;
 }
 

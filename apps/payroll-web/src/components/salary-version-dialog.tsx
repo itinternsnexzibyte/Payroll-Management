@@ -34,6 +34,7 @@ export function SalaryVersionDialog({ open, onClose, employeeId, current }: { op
     const initialPcts: Record<string, string> = {};
     const initialAmts: Record<string, string> = {};
     for (const v of current?.values ?? []) {
+      if (/^SPECIAL(_|$)/i.test(v.code) || /^special\s*(allowance|salary)/i.test(v.name.trim())) continue;
       if (v.basis === 'PERCENTAGE') initialPcts[v.code] = String(Number(v.value));
       else if (v.basis === 'FIXED') initialAmts[v.code] = String(Number(v.value));
     }

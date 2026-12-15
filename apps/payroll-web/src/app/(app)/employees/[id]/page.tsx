@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { History, Plus, UserMinus, UserCheck } from 'lucide-react';
 import {
+  Alert,
   Badge,
   Button,
   Card,
@@ -130,14 +131,46 @@ function EmployeeProfile() {
   );
 }
 
+const isStandaloneSpecial = (c: { code: string; name?: string }) =>
+  /^SPECIAL(_|$)/i.test(c.code) || (c.name ? /^special\s*(allowance|salary)/i.test(c.name.trim()) : false);
+
 function SalaryTab({ employeeId }: { employeeId: string }) {
   const { can } = useAuth();
+  const toast = useToast();
+  const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const cur = useQuery({ queryKey: ['salary', employeeId, 'current'], queryFn: () => get<{ current: SalaryVersion | null; upcoming: SalaryVersion[] }>(`/employees/${employeeId}/salary`) });
   const hist = useQuery({ queryKey: ['salary', employeeId, 'history'], queryFn: () => get<SalaryVersion[]>(`/employees/${employeeId}/salary-history`) });
+  const activateNow = useMutation({
+    mutationFn: (versionId: string) => post(`/employees/${employeeId}/salary/${versionId}/activate-now`, {}),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['salary', employeeId] });
+      toast.success('Salary version activated immediately from today.');
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
   const latest = hist.data?.[0] ?? null;
+  const currentValues = (cur.data?.current?.values ?? []).filter((v) => !isStandaloneSpecial(v));
+  const upcoming = cur.data?.upcoming ?? [];
   return (
     <div className="space-y-6">
+      <Alert tone="info">
+        <strong>Special Allowance</strong> is classified into <strong>1. DA (Dearness Allowance · 20% of Basic)</strong> and <strong>2. HRA (House Rent Allowance · 30% of Basic)</strong>. There is no separate Special Allowance percentage.
+      </Alert>
+      {upcoming.length > 0 && (
+        <Alert tone="warning" title={`Upcoming salary version scheduled (Version ${upcoming[0].versionNo} · from ${formatDate(upcoming[0].effectiveFrom)})`}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span>
+              Version {upcoming[0].versionNo} ({upcoming[0].changeReason || 'Updated structure'}) is scheduled to start on {formatDate(upcoming[0].effectiveFrom)}.
+            </span>
+            {can('salary.manage') && (
+              <Button size="sm" loading={activateNow.isPending} onClick={() => activateNow.mutate(upcoming[0].id)}>
+                Activate from today
+              </Button>
+            )}
+          </div>
+        </Alert>
+      )}
       <Card
         title={cur.data?.current ? `Current structure · version ${cur.data.current.versionNo}` : 'Current structure'}
         actions={
@@ -154,7 +187,7 @@ function SalaryTab({ employeeId }: { employeeId: string }) {
         ) : cur.error ? (
           <ErrorState message={errorMessage(cur.error)} onRetry={() => cur.refetch()} />
         ) : !cur.data?.current ? (
-          <EmptyState title="No salary structure in effect today" hint={cur.data?.upcoming.length ? 'A future-dated version exists (see history).' : 'Create the first salary version to include this employee in payroll.'} />
+          <EmptyState title="No salary structure in effect today" hint={upcoming.length ? 'An upcoming version is scheduled above — click "Activate from today" to put it into effect now.' : 'Create the first salary version to include this employee in payroll.'} />
         ) : (
           <>
             <p className="px-5 pt-4 text-sm text-muted">
@@ -163,10 +196,20 @@ function SalaryTab({ employeeId }: { employeeId: string }) {
             </p>
             <DataTable
               dense
-              rows={cur.data.current.values}
+              rows={currentValues}
               rowKey={(v) => v.componentId}
               columns={[
-                { key: 'name', header: 'Component', render: (v) => <span className="font-medium">{v.name}</span> },
+                {
+                  key: 'name',
+                  header: 'Component',
+                  render: (v) => (
+                    <span className="inline-flex flex-wrap items-center gap-2">
+                      <span className="font-medium">{v.name}</span>
+                      {v.code === 'DA' && <Badge tone="brand">Special Allowance · 1. DA</Badge>}
+                      {v.code === 'HRA' && <Badge tone="brand">Special Allowance · 2. HRA</Badge>}
+                    </span>
+                  ),
+                },
                 { key: 'type', header: 'Type', render: (v) => <Badge tone={v.type === 'EARNING' ? 'brand' : 'neutral'}>{v.type === 'EARNING' ? 'Earning' : 'Deduction'}</Badge> },
                 { key: 'basis', header: 'Basis', render: (v) => v.basis.toLowerCase() },
                 { key: 'value', header: 'Value', align: 'right', render: (v) => (v.basis === 'PERCENTAGE' ? `${v.value}%` : formatMoney(v.value)) },
@@ -182,26 +225,31 @@ function SalaryTab({ employeeId }: { employeeId: string }) {
           <EmptyState title="No salary versions yet" />
         ) : (
           <ol className="divide-y divide-line">
-            {hist.data.map((v) => (
-              <li key={v.id} className="px-5 py-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm font-semibold text-ink">
-                    Version {v.versionNo} · {formatDate(v.effectiveFrom)} – {v.effectiveTo ? formatDate(v.effectiveTo) : 'open'}
-                  </p>
-                  <span className="text-xs text-muted">Recorded {formatDateTime(v.createdAt)}</span>
-                </div>
-                <p className="mt-0.5 text-sm text-muted">{v.changeReason}</p>
-                {v.changes && v.changes.length > 0 && (
-                  <ul className="mt-2 flex flex-wrap gap-2">
-                    {v.changes.map((c) => (
-                      <li key={c.code} className="rounded border border-line bg-canvas px-2 py-1 text-xs text-ink">
-                        {c.name}: {c.from ?? '—'} → <strong>{c.to ?? 'removed'}</strong>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </li>
-            ))}
+            {hist.data.map((v) => {
+              const visibleChanges = (v.changes ?? []).filter((c) => !isStandaloneSpecial(c));
+              return (
+                <li key={v.id} className="px-5 py-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-ink">
+                      Version {v.versionNo} · {formatDate(v.effectiveFrom)} – {v.effectiveTo ? formatDate(v.effectiveTo) : 'open'}
+                    </p>
+                    <span className="text-xs text-muted">Recorded {formatDateTime(v.createdAt)}</span>
+                  </div>
+                  <p className="mt-0.5 text-sm text-muted">{v.changeReason}</p>
+                  {visibleChanges.length > 0 ? (
+                    <ul className="mt-2 flex flex-wrap gap-2">
+                      {visibleChanges.map((c) => (
+                        <li key={c.code} className="rounded border border-line bg-canvas px-2 py-1 text-xs text-ink">
+                          {c.name}: {c.from ?? '—'} → <strong>{c.to ?? 'removed'}</strong>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-2 text-xs text-muted">Structure aligned to DA (20%) &amp; HRA (30%).</p>
+                  )}
+                </li>
+              );
+            })}
           </ol>
         )}
       </Card>

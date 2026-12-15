@@ -51,7 +51,7 @@ async function computeFnf(body: z.infer<typeof fnfBody>) {
     prisma.salaryVersion.findFirst({
       where: { employeeId: emp.id, effectiveFrom: { lte: body.lastWorkingDate } },
       include: { values: { include: { component: true } } },
-      orderBy: { effectiveFrom: 'desc' },
+      orderBy: [{ effectiveFrom: 'desc' }, { versionNo: 'desc' }],
     }),
     prisma.loan.findMany({ where: { employeeId: emp.id, status: 'ACTIVE' } }),
   ]);

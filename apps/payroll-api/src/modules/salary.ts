@@ -7,6 +7,8 @@ import { buildStatutoryFormulas, DEFAULT_STATUTORY, STATUTORY_REFS } from '../st
 
 const STATUTORY_FORMULAS = buildStatutoryFormulas(DEFAULT_STATUTORY);
 const isStatutory = (ref: string | null) => !!ref && (Object.values(STATUTORY_REFS) as string[]).includes(ref);
+const isStandaloneSpecial = (c: { code: string; name: string; type: string }) =>
+  c.type === 'EARNING' && (/^SPECIAL(_|$)/i.test(c.code) || /^special\s*(allowance|salary)/i.test(c.name.trim()));
 
 const componentBase = z.object({
   name: z.string().trim().min(1).max(80),
@@ -97,6 +99,7 @@ function serializeVersion(v: VersionRow) {
     createdAt: v.createdAt,
     createdById: v.createdById,
     values: v.values
+      .filter((val) => !isStandaloneSpecial(val.component))
       .sort((a, b) => a.component.sortOrder - b.component.sortOrder)
       .map((val) => ({ componentId: val.componentId, code: val.component.code, name: val.component.name, type: val.component.type, basis: val.component.basis, value: val.value.toString() })),
   };
@@ -122,6 +125,7 @@ export async function createSalaryVersion(employeeId: string, body: SalaryVersio
   body.values.forEach((v, i) => {
     const c = components.find((x) => x.id === v.componentId);
     if (!c) fields.push({ path: `values.${i}.componentId`, message: 'Unknown component.' });
+    else if (isStandaloneSpecial(c)) fields.push({ path: `values.${i}.componentId`, message: 'Special Allowance is classified into DA (20%) and HRA (30%) and cannot be added separately.' });
     else if (!c.active) fields.push({ path: `values.${i}.componentId`, message: `${c.name} is inactive.` });
     else if (c.basis === 'INPUT') fields.push({ path: `values.${i}.componentId`, message: `${c.name} is entered monthly, not in the salary structure.` });
     if (v.value.startsWith('-')) fields.push({ path: `values.${i}.value`, message: 'Values cannot be negative.' });
@@ -131,14 +135,18 @@ export async function createSalaryVersion(employeeId: string, body: SalaryVersio
   const created = await prisma.$transaction(async (tx) => {
     // Serialise concurrent edits for the same employee.
     await tx.$queryRaw`SELECT id FROM employees WHERE id = ${emp.id}::uuid FOR UPDATE`;
-    const latest = await tx.salaryVersion.findFirst({ where: { employeeId: emp.id }, orderBy: { effectiveFrom: 'desc' } });
-    if (latest && body.effectiveFrom <= latest.effectiveFrom) {
-      throw new AppError('VALIDATION_ERROR', `The effective date must be after the latest version's effective date (${toIsoDate(latest.effectiveFrom)}).`, {
-        fields: [{ path: 'effectiveFrom', message: `Must be after ${toIsoDate(latest.effectiveFrom)}.` }],
+    const latest = await tx.salaryVersion.findFirst({ where: { employeeId: emp.id }, orderBy: [{ effectiveFrom: 'desc' }, { versionNo: 'desc' }] });
+    if (latest && body.effectiveFrom < latest.effectiveFrom) {
+      throw new AppError('VALIDATION_ERROR', `The effective date cannot be before the latest version's effective date (${toIsoDate(latest.effectiveFrom)}).`, {
+        fields: [{ path: 'effectiveFrom', message: `Must be on or after ${toIsoDate(latest.effectiveFrom)}.` }],
       });
     }
     if (latest) {
-      await tx.salaryVersion.update({ where: { id: latest.id }, data: { effectiveTo: new Date(body.effectiveFrom.getTime() - 86_400_000) } });
+      const sameDay = body.effectiveFrom.getTime() === latest.effectiveFrom.getTime();
+      await tx.salaryVersion.update({
+        where: { id: latest.id },
+        data: { effectiveTo: sameDay ? latest.effectiveFrom : new Date(body.effectiveFrom.getTime() - 86_400_000) },
+      });
     }
     return tx.salaryVersion.create({
       data: {
@@ -225,10 +233,65 @@ export function registerSalaryRoutes(r: ApiRegistry) {
       const emp = await prisma.employee.findUnique({ where: { id: params.id } });
       if (!emp) throw notFound('Employee');
       const today = new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
-      const versions = await prisma.salaryVersion.findMany({ where: { employeeId: params.id }, include: versionInclude, orderBy: { effectiveFrom: 'desc' } });
+      const versions = await prisma.salaryVersion.findMany({ where: { employeeId: params.id }, include: versionInclude, orderBy: [{ effectiveFrom: 'desc' }, { versionNo: 'desc' }] });
       const current = versions.find((v) => v.effectiveFrom <= today && (!v.effectiveTo || v.effectiveTo >= today)) ?? null;
       const upcoming = versions.filter((v) => v.effectiveFrom > today);
       return { current: current && serializeVersion(current), upcoming: upcoming.map(serializeVersion), versionCount: versions.length };
+    },
+  });
+
+  r.add({
+    method: 'post',
+    path: '/employees/:id/salary/:versionId/activate-now',
+    tag: 'Salary',
+    summary: 'Make a future-dated latest salary version effective from today immediately',
+    permission: 'salary.manage',
+    params: z.object({ id: z.string().uuid(), versionId: z.string().uuid() }),
+    handler: async ({ params, user, ip }) => {
+      const emp = await prisma.employee.findUnique({ where: { id: params.id } });
+      if (!emp) throw notFound('Employee');
+      const today = new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
+      if (today < emp.joiningDate) {
+        throw new AppError('VALIDATION_ERROR', 'Cannot activate before the employee joining date.');
+      }
+      const updated = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM employees WHERE id = ${emp.id}::uuid FOR UPDATE`;
+        const versions = await tx.salaryVersion.findMany({ where: { employeeId: emp.id }, orderBy: [{ versionNo: 'desc' }] });
+        const target = versions.find((v) => v.id === params.versionId);
+        if (!target) throw notFound('Salary version');
+        if (target.effectiveTo !== null || target.id !== versions[0]?.id) {
+          throw new AppError('CONFLICT', 'Only the latest open salary version can be activated immediately.');
+        }
+        if (target.effectiveFrom <= today) {
+          return tx.salaryVersion.findUniqueOrThrow({ where: { id: target.id }, include: versionInclude });
+        }
+        const prev = versions[1] ?? null;
+        if (prev && today < prev.effectiveFrom) {
+          throw new AppError('VALIDATION_ERROR', `Cannot activate before the previous version's effective date (${toIsoDate(prev.effectiveFrom)}).`);
+        }
+        if (prev) {
+          const sameDay = prev.effectiveFrom.getTime() === today.getTime();
+          await tx.salaryVersion.update({
+            where: { id: prev.id },
+            data: { effectiveTo: sameDay ? prev.effectiveFrom : new Date(today.getTime() - 86_400_000) },
+          });
+        }
+        return tx.salaryVersion.update({
+          where: { id: target.id },
+          data: { effectiveFrom: today },
+          include: versionInclude,
+        });
+      });
+      const out = serializeVersion(updated);
+      await audit.write({
+        actorId: user.id,
+        action: 'salary.version_activated_now',
+        entity: 'employee',
+        entityId: emp.id,
+        after: { versionNo: out.versionNo, effectiveFrom: out.effectiveFrom },
+        ip,
+      });
+      return out;
     },
   });
 

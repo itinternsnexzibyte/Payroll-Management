@@ -591,7 +591,7 @@ export function registerComplianceRoutes(r: ApiRegistry) {
           include: {
             department: true,
             branch: true,
-            salaryVersions: { orderBy: { effectiveFrom: 'desc' }, take: 1, include: { values: { include: { component: true } } } },
+            salaryVersions: { orderBy: [{ effectiveFrom: 'desc' }, { versionNo: 'desc' }], take: 1, include: { values: { include: { component: true } } } },
           },
           orderBy: { employeeCode: 'asc' },
         }),

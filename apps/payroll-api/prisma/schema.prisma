@@ -481,7 +481,6 @@ model SalaryVersion {
   runEmployees  PayrollRunEmployee[]
 
   @@unique([employeeId, versionNo])
-  @@unique([employeeId, effectiveFrom])
   @@index([employeeId, effectiveFrom])
   @@map("employee_salary_versions")
 }

@@ -41,11 +41,14 @@ function ComponentsList() {
   const { can } = useAuth();
   const q = useComponents();
   const [editing, setEditing] = useState<SalaryComponent | 'new' | null>(null);
+  const visibleItems = (q.data?.items ?? []).filter(
+    (c) => !(c.type === 'EARNING' && (/^SPECIAL(_|$)/i.test(c.code) || /^special\s*(allowance|salary)/i.test(c.name.trim()))),
+  );
   return (
     <>
       <PageHeader
         title="Salary components"
-        description="Earnings and deductions that make up salary structures. The initial configuration must be taken from the client's approved payroll workbook."
+        description="Earnings and deductions that make up salary structures. Special Allowance is classified into 1. DA (20%) and 2. HRA (30%)."
         breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Salary components' }]}
         actions={
           can('salary.manage') && (
@@ -55,14 +58,14 @@ function ComponentsList() {
           )
         }
       />
-      {q.data?.items.some((c) => c.basis === 'FORMULA') && (
+      {visibleItems.some((c) => c.basis === 'FORMULA') && (
         <Alert tone="warning" className="mb-4" title="Formulas awaiting the client workbook">
           No client formula has been implemented yet. Components using the &quot;Approved formula&quot; basis stay blocked (they raise an exception on calculation) until the formula is coded from the workbook and tested against sample months.
         </Alert>
       )}
       <Card padded={false}>
         <DataTable<SalaryComponent>
-          rows={q.data?.items}
+          rows={visibleItems}
           loading={q.isLoading}
           error={q.error ? errorMessage(q.error) : null}
           onRetry={() => q.refetch()}
