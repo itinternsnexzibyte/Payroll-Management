@@ -164,7 +164,8 @@ export const DEFAULT_SETTINGS: PayrollSettings = {
     enabled: true,
     lines: [
       { code: 'BASIC', method: 'PERCENT_OF_GROSS', value: 50 },
-      { code: 'SPECIAL', method: 'RATE', value: 20 },
+      { code: 'DA', method: 'RATE', value: 20 },
+      { code: 'HRA', method: 'RATE', value: 30 },
       { code: 'PT', method: 'AMOUNT', value: 200 },
     ],
   },

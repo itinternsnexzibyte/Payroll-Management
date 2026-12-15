@@ -45,23 +45,25 @@ describe('automatic salary structures', () => {
     const res = await post(admin, '/salary-template/preview', { annualCtc: 1_500_000 });
     expect(res.status).toBe(200);
     expect(res.body.problems).toEqual([]);
-    // 1,500,000 / 12 = 125,000 -> BASIC 50% = 62,500; SPECIAL (DA & HRA) 20% of Basic = 12,500 -> Gross = 75,000
+    // 1,500,000 / 12 = 125,000 -> BASIC 50% = 62,500; Special Allowance = DA (20% = 12,500) + HRA (30% = 18,750) -> Gross = 93,750
     expect(res.body.lines.map((l: { code: string; amount: string }) => [l.code, l.amount])).toEqual([
       ['BASIC', '62500.00'],
-      ['SPECIAL', '12500.00'],
+      ['DA', '12500.00'],
+      ['HRA', '18750.00'],
       ['PT', '200.00'],
     ]);
-    expect(res.body.earnings).toBe('75000.00');
+    expect(res.body.earnings).toBe('93750.00');
 
     // Manual percentage overrides immediately recalculate
-    const custom = await post(admin, '/salary-template/preview', { monthlyGross: 50000, overrides: { percentages: { SPECIAL: 25 } } });
+    const custom = await post(admin, '/salary-template/preview', { monthlyGross: 50000, overrides: { percentages: { DA: 25, HRA: 35 } } });
     expect(custom.status).toBe(200);
     expect(custom.body.lines.map((l: { code: string; amount: string }) => [l.code, l.amount])).toEqual([
       ['BASIC', '25000.00'],
-      ['SPECIAL', '6250.00'],
+      ['DA', '6250.00'],
+      ['HRA', '8750.00'],
       ['PT', '200.00'],
     ]);
-    expect(custom.body.earnings).toBe('31250.00');
+    expect(custom.body.earnings).toBe('40000.00');
   });
 
   it('creates salary versions from a salary base, recording the base', async () => {
@@ -71,7 +73,16 @@ describe('automatic salary structures', () => {
       expect(res.body.monthlyGross).toBe(String(gross));
     }
     const v = await prisma.salaryVersion.findFirstOrThrow({ where: { employeeId: emp.low }, include: { values: { include: { component: true } } } });
-    expect(Object.fromEntries(v.values.map((x) => [x.component.code, x.value.toString()]))).toEqual({ BASIC: '10000', SPECIAL: '20', PT: '200' });
+    expect(Object.fromEntries(v.values.map((x) => [x.component.code, x.value.toString()]))).toEqual({ BASIC: '10000', DA: '20', HRA: '30', PT: '200' });
+
+    // Standard setup removes standalone SPECIAL and uses 1. DA + 2. HRA to compose Special Allowance
+    const std = await post(admin, '/salary-template/standard-setup', {});
+    expect(std.status).toBe(200);
+    expect(std.body.problems).toEqual([]);
+    expect(std.body.template.lines.map((l: { code: string }) => l.code)).toEqual(['BASIC', 'DA', 'HRA', 'CONVEYANCE', 'PT']);
+    expect((await prisma.salaryComponent.findUnique({ where: { code: 'SPECIAL' } }))?.active).toBe(false);
+    expect((await prisma.salaryComponent.findUnique({ where: { code: 'DA' } }))?.active).toBe(true);
+    expect((await prisma.salaryComponent.findUnique({ where: { code: 'HRA' } }))?.active).toBe(true);
   });
 });
 
@@ -128,10 +139,10 @@ describe('PF / ESI wage band, ECR consistency and automatic payroll', () => {
       ['Calculate', 'DONE'],
     ]);
     expect(res.body.result).toMatchObject({ ok: 3, error: 0 });
-    // Low earner: Basic 10,000 + Special (DA & HRA) 2,000 = Gross 12,000 <= 21,000 -> ESI (0.75% = 90.00) and no PF
-    expect(await lines(emp.low)).toMatchObject({ BASIC: '10000', SPECIAL: '2000', PF: '0', ESI_EMPLOYEE: '90' });
-    // High earner: Basic 62,500 + Special (DA & HRA) 12,500 = Gross 75,000 > 21,000 -> PF (12% of 15,000 = 1800) and no ESI
-    expect(await lines(emp.high)).toMatchObject({ BASIC: '62500', PF: '1800', ESI_EMPLOYEE: '0' });
+    // Low earner: Basic 10,000 + Special Allowance (DA 2,000 + HRA 3,000) = Gross 15,000 <= 21,000 -> ESI (0.75% = 112.50) and no PF
+    expect(await lines(emp.low)).toMatchObject({ BASIC: '10000', DA: '2000', HRA: '3000', PF: '0', ESI_EMPLOYEE: '112.5' });
+    // High earner: Basic 62,500 + Special Allowance (DA 12,500 + HRA 18,750) = Gross 93,750 > 21,000 -> PF (12% of 15,000 = 1800) and no ESI
+    expect(await lines(emp.high)).toMatchObject({ BASIC: '62500', DA: '12500', HRA: '18750', PF: '1800', ESI_EMPLOYEE: '0' });
     const again = await post(admin, '/payroll-runs/auto', { year: 2026, month: 9 });
     expect(again.body.steps[0].status).toBe('SKIPPED');
   });
@@ -149,9 +160,9 @@ describe('PF / ESI wage band, ECR consistency and automatic payroll', () => {
       employerPfNumber: 'TSHYD9988776000',
       employeePf: '3600.00',
       employerPf: '3900.00',
-      employeeEsi: '90.00',
-      employerEsi: '390.00',
-      totalEsi: '480.00',
+      employeeEsi: '112.50',
+      employerEsi: '487.50',
+      totalEsi: '600.00',
       professionalTax: '600.00',
     });
 
@@ -182,8 +193,12 @@ describe('branded payslip', () => {
     const lowSlip = d.slips.find((s) => s.employeeCode === 'T-2')!;
     expect(highSlip.contributions).toMatchObject([{ name: 'Provident Fund', amount: '1800' }]);
     expect(highSlip.deductions).toMatchObject([{ name: 'Professional Tax', amount: '200' }]);
-    expect(highSlip).toMatchObject({ pan: 'ABCDE1234F', uan: '102242295762', esiNumber: 'ESI002', manager: 'Team Lead', gross: '75000', net: '73000', netInWords: 'Seventy Three Thousand Rupees only' });
-    expect(highSlip.employer).toMatchObject({ pf: '1950.00', gratuity: '3006.25', ctc: '79956.25' });
+    expect(highSlip.earnings).toMatchObject([
+      { name: 'Basic Salary', amount: '62500' },
+      { name: 'Special Allowance (DA & HRA)', amount: '31250.00' },
+    ]);
+    expect(highSlip).toMatchObject({ pan: 'ABCDE1234F', uan: '102242295762', esiNumber: 'ESI002', manager: 'Team Lead', gross: '93750', net: '91750', netInWords: 'Ninety One Thousand Seven Hundred Fifty Rupees only' });
+    expect(highSlip.employer).toMatchObject({ pf: '1950.00', gratuity: '3006.25', ctc: '98706.25' });
     expect(lowSlip.esiNumber).toBe('ESI003');
   });
 });
@@ -318,7 +333,7 @@ describe('all 7 statutory & payroll PDF document generations', () => {
     const f16Json = await admin.get(`/form16/employees/${emp.high}?fy=2026&regime=NEW`);
     expect(f16Json.status).toBe(200);
     expect(f16Json.body.employee.employeeCode).toBe('T-3');
-    expect(f16Json.body.partB.grossSalary).toBe('75000.00');
+    expect(f16Json.body.partB.grossSalary).toBe('93750.00');
     const f16Pdf = await getPdf(`/form16/employees/${emp.high}/pdf?fy=2026&regime=NEW`);
     expectValidPdf(f16Pdf);
 
@@ -352,10 +367,10 @@ describe('all 7 statutory & payroll PDF document generations', () => {
     expect(esicPreview.body).toMatchObject({
       employerEsiCode: '52000526380001099',
       totals: {
-        totalIpContribution: '90.00',
-        totalEmployerContribution: '390.00',
-        totalContribution: '480.00',
-        totalMonthlyWages: '12000.00',
+        totalIpContribution: '112.50',
+        totalEmployerContribution: '487.50',
+        totalContribution: '600.00',
+        totalMonthlyWages: '15000.00',
       },
     });
     expect(esicPreview.body.records).toHaveLength(1);

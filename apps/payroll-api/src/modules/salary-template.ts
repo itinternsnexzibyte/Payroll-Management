@@ -17,6 +17,10 @@ export function isIncentiveComponent(c: { code: string; name: string; type: stri
   return c.type === 'EARNING' && (/^INCENTIVES?(_|$)/i.test(c.code) || /^incentives?$/i.test(c.name.trim()));
 }
 
+export function isStandaloneSpecialComponent(c: { code: string; name: string; type: string }): boolean {
+  return c.type === 'EARNING' && (/^SPECIAL(_|$)/i.test(c.code) || /^special\s*(allowance|salary)/i.test(c.name.trim()));
+}
+
 export interface TemplateLine {
   componentId: string;
   code: string;
@@ -243,7 +247,7 @@ export function registerSalaryTemplateRoutes(r: ApiRegistry) {
     method: 'post',
     path: '/salary-template/standard-setup',
     tag: 'Salary',
-    summary: 'Configure standard earnings components (Basic 50%, Special Allowance 20%, DA 20%, HRA 30%, retain Conveyance, exclude Incentives) and update the salary template',
+    summary: 'Configure standard earnings components (Basic 50%, Special Allowance = 1. DA 20% + 2. HRA 30%, retain Conveyance, exclude standalone Special Allowance & Incentives) and update the salary template',
     permission: 'settings.manage',
     handler: async ({ user, ip }) => {
       const result = await prisma.$transaction(async (tx) => {
@@ -266,6 +270,7 @@ export function registerSalaryTemplateRoutes(r: ApiRegistry) {
             return tx.salaryComponent.update({
               where: { id: existing.id },
               data: {
+                name,
                 basis: 'PERCENTAGE',
                 percentOfCode: 'BASIC',
                 defaultPercentage: new Prisma.Decimal(defaultPct),
@@ -293,24 +298,9 @@ export function registerSalaryTemplateRoutes(r: ApiRegistry) {
         };
 
         await ensureFixed('BASIC', 'Basic Salary', 'EARNING', 10);
-        // Special Salary combines DA and HRA together (20% total, not separate components).
-        const specialExisting = await tx.salaryComponent.findUnique({ where: { code: 'SPECIAL' } });
-        if (specialExisting) {
-          await tx.salaryComponent.update({
-            where: { id: specialExisting.id },
-            data: {
-              name: 'Special Salary (DA & HRA)',
-              basis: 'PERCENTAGE',
-              percentOfCode: 'BASIC',
-              defaultPercentage: new Prisma.Decimal(20),
-              active: true,
-              showOnPayslip: true,
-              updatedById: user.id,
-            },
-          });
-        } else {
-          await ensurePercentageOfBasic('SPECIAL', 'Special Salary (DA & HRA)', 20, 20);
-        }
+        // Special Allowance consists of 1. DA (Dearness Allowance) and 2. HRA (House Rent Allowance) — no standalone Special Allowance component.
+        await ensurePercentageOfBasic('DA', 'Dearness Allowance (DA)', 20, 20);
+        await ensurePercentageOfBasic('HRA', 'House Rent Allowance (HRA)', 30, 30);
         await ensureFixed('PT', 'Professional Tax', 'DEDUCTION', 200);
 
         // Retain existing Conveyance if configured, or create it so Conveyance is always available in Earnings.
@@ -319,14 +309,10 @@ export function registerSalaryTemplateRoutes(r: ApiRegistry) {
             where: { type: 'EARNING', active: true, OR: [{ code: 'CONVEYANCE' }, { code: 'CONV' }, { name: { contains: 'conveyance', mode: 'insensitive' } }] },
           })) ?? (await ensureFixed('CONVEYANCE', 'Conveyance Allowance', 'EARNING', 50));
 
-        // Deactivate Incentive components and separate DA / HRA components (DA & HRA are combined into Special Salary 20%).
+        // Deactivate Incentive components and standalone Special Allowance (since Special Allowance = DA + HRA).
         const allComps = await tx.salaryComponent.findMany();
         for (const c of allComps) {
-          if (
-            c.active &&
-            (isIncentiveComponent(c) ||
-              (c.type === 'EARNING' && (/^(DA|HRA)$/i.test(c.code) || /^(dearness allowance|house rent allowance)/i.test(c.name.trim()))))
-          ) {
+          if (c.active && (isIncentiveComponent(c) || isStandaloneSpecialComponent(c))) {
             await tx.salaryComponent.update({ where: { id: c.id }, data: { active: false, updatedById: user.id } });
           }
         }
@@ -337,7 +323,8 @@ export function registerSalaryTemplateRoutes(r: ApiRegistry) {
           enabled: true,
           lines: [
             { code: 'BASIC', method: 'PERCENT_OF_GROSS', value: 50 },
-            { code: 'SPECIAL', method: 'RATE', value: 20 },
+            { code: 'DA', method: 'RATE', value: 20 },
+            { code: 'HRA', method: 'RATE', value: 30 },
             ...(conveyance
               ? [
                   existingConvLine ??

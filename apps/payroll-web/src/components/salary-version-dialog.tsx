@@ -148,7 +148,7 @@ export function SalaryVersionDialog({ open, onClose, employeeId, current }: { op
     >
       <div className="space-y-4">
         <Alert tone="info">
-          Basic Salary defaults to 50% and Special Salary (DA &amp; HRA combined) defaults to 20%. All pay values and percentages below are editable in Admin login — amounts and gross earnings recalculate automatically from the{' '}
+          Basic Salary defaults to 50%, and Special Allowance consists of <strong>1. DA</strong> (20% of Basic) and <strong>2. HRA</strong> (30% of Basic). All pay values and percentages below are editable in Admin login — amounts and gross earnings recalculate automatically from the{' '}
           <Link href="/settings" className="font-medium underline">
             salary structure template
           </Link>

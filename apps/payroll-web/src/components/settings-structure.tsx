@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2, Upload } from 'lucide-react';
-import { Alert, Button, Card, Checkbox, Field, Input, Select, Spinner, Textarea, errorMessage, get, post, put, useToast } from '@nexzi/ui';
+import { Alert, Badge, Button, Card, Checkbox, Field, Input, Select, Spinner, Textarea, errorMessage, get, post, put, useToast } from '@nexzi/ui';
 import { useComponents } from '@/lib/hooks';
 import type { Branding, SalaryTemplate, Settings, TemplateMethod } from '@/lib/types';
 
@@ -25,18 +25,34 @@ export function StructureForm() {
   const [gratuity, setGratuity] = useState<Settings['gratuity'] | null>(null);
   const [saving, setSaving] = useState(false);
   const [applyingStandard, setApplyingStandard] = useState(false);
+  const isIncentive = (c: { code: string; name: string; type: string }) =>
+    c.type === 'EARNING' && (/^INCENTIVES?(_|$)/i.test(c.code) || /^incentives?$/i.test(c.name.trim()));
+  const isStandaloneSpecial = (c: { code: string; name?: string; type?: string }) =>
+    (c.type === undefined || c.type === 'EARNING') && (/^SPECIAL(_|$)/i.test(c.code) || (c.name ? /^special\s*(allowance|salary)/i.test(c.name.trim()) : false));
+
   useEffect(() => {
     if (q.data) {
-      setT(q.data.salaryTemplate);
+      const tpl = q.data.salaryTemplate;
+      const hadStandaloneSpecial = tpl.lines.some((l) => /^SPECIAL(_|$)/i.test(l.code));
+      const cleanedLines = tpl.lines.filter((l) => !/^SPECIAL(_|$)/i.test(l.code));
+      if (hadStandaloneSpecial) {
+        const hasDa = cleanedLines.some((l) => l.code === 'DA');
+        const hasHra = cleanedLines.some((l) => l.code === 'HRA');
+        const basicIdx = cleanedLines.findIndex((l) => l.code === 'BASIC');
+        const insertAt = basicIdx >= 0 ? basicIdx + 1 : 0;
+        const toInsert: SalaryTemplate['lines'] = [];
+        if (!hasDa) toInsert.push({ code: 'DA', method: 'RATE', value: 20 });
+        if (!hasHra) toInsert.push({ code: 'HRA', method: 'RATE', value: 30 });
+        cleanedLines.splice(insertAt, 0, ...toInsert);
+      }
+      setT({ ...tpl, lines: cleanedLines });
       setProration(q.data.proration.enabled);
       setGratuity(q.data.gratuity);
     }
   }, [q.data]);
   if (q.isLoading || !t || !gratuity) return <Spinner />;
-  const isIncentive = (c: { code: string; name: string; type: string }) =>
-    c.type === 'EARNING' && (/^INCENTIVES?(_|$)/i.test(c.code) || /^incentives?$/i.test(c.name.trim()));
-  const active = (comps.data?.items ?? []).filter((c) => c.active && c.basis !== 'INPUT' && c.basis !== 'FORMULA' && !isIncentive(c));
-  const earnings = (comps.data?.items ?? []).filter((c) => c.active && c.type === 'EARNING' && !isIncentive(c));
+  const active = (comps.data?.items ?? []).filter((c) => c.active && c.basis !== 'INPUT' && c.basis !== 'FORMULA' && !isIncentive(c) && !isStandaloneSpecial(c));
+  const earnings = (comps.data?.items ?? []).filter((c) => c.active && c.type === 'EARNING' && !isIncentive(c) && !isStandaloneSpecial(c));
   const setLine = (i: number, patch: Partial<SalaryTemplate['lines'][number]>) => setT({ ...t, lines: t.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) });
 
   const applyStandardStructure = async () => {
@@ -49,7 +65,7 @@ export function StructureForm() {
         qc.invalidateQueries({ queryKey: ['salary-template'] }),
         qc.invalidateQueries({ queryKey: ['salary-components'] }),
       ]);
-      toast.success('Standard earnings structure applied (Basic 50%, Special Salary [DA & HRA] 20% combined, Conveyance retained, Incentives excluded).');
+      toast.success('Standard earnings structure applied (Basic 50%, Special Allowance = 1. DA 20% + 2. HRA 30%, Conveyance retained, Incentives & standalone Special Allowance removed).');
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
@@ -60,7 +76,8 @@ export function StructureForm() {
   const save = async () => {
     setSaving(true);
     try {
-      await put('/settings', { salaryTemplate: t, proration: { enabled: proration }, gratuity });
+      const cleanedTemplate: SalaryTemplate = { ...t, lines: t.lines.filter((l) => !/^SPECIAL(_|$)/i.test(l.code)) };
+      await put('/settings', { salaryTemplate: cleanedTemplate, proration: { enabled: proration }, gratuity });
       await Promise.all([qc.invalidateQueries({ queryKey: ['settings'] }), qc.invalidateQueries({ queryKey: ['salary-template'] })]);
       toast.success('Saved. New salary versions use this template; recalculate open payroll runs to apply proration or gratuity changes.');
     } catch (e) {
@@ -73,9 +90,12 @@ export function StructureForm() {
   return (
     <div className="space-y-6">
       <Card title="Salary structure template">
-        <p className="mb-4 text-sm text-muted">
+        <p className="mb-3 text-sm text-muted">
           Salaries are not typed component by component. When a salary version is created, the monthly gross (or annual CTC ÷ 12) is split by these lines, and payroll is then calculated from that structure automatically.
         </p>
+        <Alert tone="info" className="mb-4">
+          <strong>Special Allowance</strong> is not configured separately — it consists of two components: <strong>1. DA (Dearness Allowance)</strong> and <strong>2. HRA (House Rent Allowance)</strong>. Both are configured below and automatically summed as <em>Special Allowance (DA &amp; HRA)</em> on Payslips and Pay Sheets.
+        </Alert>
         <Checkbox label="Generate salary structures from this template" checked={t.enabled} onChange={(e) => setT({ ...t, enabled: e.target.checked })} />
         <div className="mt-4 overflow-hidden rounded-md border border-line">
           <table className="w-full text-sm">
@@ -90,17 +110,25 @@ export function StructureForm() {
             <tbody>
               {t.lines.map((l, i) => {
                 const unit = METHODS.find((m) => m.id === l.method)?.unit;
+                const specialPart = l.code === 'DA' ? 'Special Allowance · 1. DA' : l.code === 'HRA' ? 'Special Allowance · 2. HRA' : null;
                 return (
                   <tr key={i} className="border-t border-line">
                     <td className="px-3 py-2">
-                      <Select aria-label="Component" value={l.code} onChange={(e) => setLine(i, { code: e.target.value })}>
-                        {!active.some((c) => c.code === l.code) && <option value={l.code}>{l.code} (not found)</option>}
-                        {active.map((c) => (
-                          <option key={c.id} value={c.code}>
-                            {c.name} ({c.code})
-                          </option>
-                        ))}
-                      </Select>
+                      <div className="flex flex-col gap-1">
+                        <Select aria-label="Component" value={l.code} onChange={(e) => setLine(i, { code: e.target.value })}>
+                          {!active.some((c) => c.code === l.code) && <option value={l.code}>{l.code} (not found)</option>}
+                          {active.map((c) => (
+                            <option key={c.id} value={c.code}>
+                              {c.name} ({c.code})
+                            </option>
+                          ))}
+                        </Select>
+                        {specialPart && (
+                          <div>
+                            <Badge tone="brand">{specialPart}</Badge>
+                          </div>
+                        )}
+                      </div>
                     </td>
                     <td className="px-3 py-2">
                       <Select aria-label="Rule" value={l.method} onChange={(e) => setLine(i, { method: e.target.value as TemplateMethod, value: e.target.value === 'BALANCE' ? null : l.value })}>
@@ -137,7 +165,7 @@ export function StructureForm() {
           <Button variant="secondary" size="sm" loading={applyingStandard} onClick={applyStandardStructure}>
             Apply standard earnings structure
           </Button>
-          <span className="text-xs text-muted">Standard: Basic 50% · Special Salary (DA &amp; HRA) 20% combined · Conveyance retained · Incentives excluded · PT ₹200.</span>
+          <span className="text-xs text-muted">Standard: Basic 50% · Special Allowance = 1. DA (20%) + 2. HRA (30%) · Conveyance retained · Incentives excluded · PT ₹200.</span>
         </div>
         {tq.data && tq.data.problems.length > 0 && (
           <Alert tone="warning" className="mt-4" title="Saved template has problems">
