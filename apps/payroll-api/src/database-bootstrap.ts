@@ -113,9 +113,11 @@ async function ensureDaHraSalaryStructure(logger: Logger): Promise<void> {
         where: { employeeId: latest.employeeId, versionNo: latest.versionNo - 1 },
       });
       if (!prev) continue;
-      // Only pull forward versions forced to the next day (effectiveFrom === prev.effectiveFrom + 1 day, while prev is active today).
-      const diffMs = latest.effectiveFrom.getTime() - prev.effectiveFrom.getTime();
-      if (diffMs === 86_400_000 && prev.effectiveFrom <= today) {
+      // Pull forward versions forced to the next day (either prev.effectiveFrom + 1 day or createdAt + 1 day) while prev is active today.
+      const prevDiffMs = latest.effectiveFrom.getTime() - prev.effectiveFrom.getTime();
+      const createdDay = new Date(latest.createdAt.toISOString().slice(0, 10) + 'T00:00:00Z');
+      const createdDiffMs = latest.effectiveFrom.getTime() - createdDay.getTime();
+      if ((prevDiffMs === 86_400_000 || createdDiffMs === 86_400_000) && prev.effectiveFrom <= today) {
         await tx.salaryVersion.update({
           where: { id: prev.id },
           data: { effectiveTo: prev.effectiveFrom.getTime() === today.getTime() ? prev.effectiveFrom : new Date(today.getTime() - 86_400_000) },

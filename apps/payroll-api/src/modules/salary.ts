@@ -241,61 +241,6 @@ export function registerSalaryRoutes(r: ApiRegistry) {
   });
 
   r.add({
-    method: 'post',
-    path: '/employees/:id/salary/:versionId/activate-now',
-    tag: 'Salary',
-    summary: 'Make a future-dated latest salary version effective from today immediately',
-    permission: 'salary.manage',
-    params: z.object({ id: z.string().uuid(), versionId: z.string().uuid() }),
-    handler: async ({ params, user, ip }) => {
-      const emp = await prisma.employee.findUnique({ where: { id: params.id } });
-      if (!emp) throw notFound('Employee');
-      const today = new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
-      if (today < emp.joiningDate) {
-        throw new AppError('VALIDATION_ERROR', 'Cannot activate before the employee joining date.');
-      }
-      const updated = await prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM employees WHERE id = ${emp.id}::uuid FOR UPDATE`;
-        const versions = await tx.salaryVersion.findMany({ where: { employeeId: emp.id }, orderBy: [{ versionNo: 'desc' }] });
-        const target = versions.find((v) => v.id === params.versionId);
-        if (!target) throw notFound('Salary version');
-        if (target.effectiveTo !== null || target.id !== versions[0]?.id) {
-          throw new AppError('CONFLICT', 'Only the latest open salary version can be activated immediately.');
-        }
-        if (target.effectiveFrom <= today) {
-          return tx.salaryVersion.findUniqueOrThrow({ where: { id: target.id }, include: versionInclude });
-        }
-        const prev = versions[1] ?? null;
-        if (prev && today < prev.effectiveFrom) {
-          throw new AppError('VALIDATION_ERROR', `Cannot activate before the previous version's effective date (${toIsoDate(prev.effectiveFrom)}).`);
-        }
-        if (prev) {
-          const sameDay = prev.effectiveFrom.getTime() === today.getTime();
-          await tx.salaryVersion.update({
-            where: { id: prev.id },
-            data: { effectiveTo: sameDay ? prev.effectiveFrom : new Date(today.getTime() - 86_400_000) },
-          });
-        }
-        return tx.salaryVersion.update({
-          where: { id: target.id },
-          data: { effectiveFrom: today },
-          include: versionInclude,
-        });
-      });
-      const out = serializeVersion(updated);
-      await audit.write({
-        actorId: user.id,
-        action: 'salary.version_activated_now',
-        entity: 'employee',
-        entityId: emp.id,
-        after: { versionNo: out.versionNo, effectiveFrom: out.effectiveFrom },
-        ip,
-      });
-      return out;
-    },
-  });
-
-  r.add({
     method: 'get',
     path: '/employees/:id/salary-history',
     tag: 'Salary',

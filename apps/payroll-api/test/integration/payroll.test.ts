@@ -71,24 +71,6 @@ describe('employees and salary structures', () => {
     expect(sameDay.status).toBe(201);
     expect(sameDay.body.versionNo).toBe(3);
 
-    // Future-dated version can be activated immediately from today
-    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
-    const future = await post(admin, `/employees/${emp1}/salary`, {
-      effectiveFrom: tomorrow,
-      changeReason: 'Immediate new structure',
-      values: [
-        { componentId: masters.basic.id, value: '25000' },
-        { componentId: masters.pct.id, value: '10' },
-      ],
-    });
-    expect(future.status).toBe(201);
-    const act = await post(admin, `/employees/${emp1}/salary/${future.body.id}/activate-now`, {});
-    expect(act.status).toBe(200);
-    const curAfter = await admin.get(`/employees/${emp1}/salary`);
-    expect(curAfter.status).toBe(200);
-    expect(curAfter.body.current.id).toBe(future.body.id);
-    expect(curAfter.body.upcoming).toEqual([]);
-
     await post(admin, `/employees/${emp2}/salary`, { effectiveFrom: '2025-06-01', changeReason: 'Initial', values: [{ componentId: masters.basic.id, value: '15000.75' }] });
   });
 

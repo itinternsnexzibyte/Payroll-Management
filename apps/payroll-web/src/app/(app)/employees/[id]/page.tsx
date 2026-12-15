@@ -136,41 +136,16 @@ const isStandaloneSpecial = (c: { code: string; name?: string }) =>
 
 function SalaryTab({ employeeId }: { employeeId: string }) {
   const { can } = useAuth();
-  const toast = useToast();
-  const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const cur = useQuery({ queryKey: ['salary', employeeId, 'current'], queryFn: () => get<{ current: SalaryVersion | null; upcoming: SalaryVersion[] }>(`/employees/${employeeId}/salary`) });
   const hist = useQuery({ queryKey: ['salary', employeeId, 'history'], queryFn: () => get<SalaryVersion[]>(`/employees/${employeeId}/salary-history`) });
-  const activateNow = useMutation({
-    mutationFn: (versionId: string) => post(`/employees/${employeeId}/salary/${versionId}/activate-now`, {}),
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ['salary', employeeId] });
-      toast.success('Salary version activated immediately from today.');
-    },
-    onError: (e) => toast.error(errorMessage(e)),
-  });
   const latest = hist.data?.[0] ?? null;
   const currentValues = (cur.data?.current?.values ?? []).filter((v) => !isStandaloneSpecial(v));
-  const upcoming = cur.data?.upcoming ?? [];
   return (
     <div className="space-y-6">
       <Alert tone="info">
         <strong>Special Allowance</strong> is classified into <strong>1. DA (Dearness Allowance · 20% of Basic)</strong> and <strong>2. HRA (House Rent Allowance · 30% of Basic)</strong>. There is no separate Special Allowance percentage.
       </Alert>
-      {upcoming.length > 0 && (
-        <Alert tone="warning" title={`Upcoming salary version scheduled (Version ${upcoming[0].versionNo} · from ${formatDate(upcoming[0].effectiveFrom)})`}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <span>
-              Version {upcoming[0].versionNo} ({upcoming[0].changeReason || 'Updated structure'}) is scheduled to start on {formatDate(upcoming[0].effectiveFrom)}.
-            </span>
-            {can('salary.manage') && (
-              <Button size="sm" loading={activateNow.isPending} onClick={() => activateNow.mutate(upcoming[0].id)}>
-                Activate from today
-              </Button>
-            )}
-          </div>
-        </Alert>
-      )}
       <Card
         title={cur.data?.current ? `Current structure · version ${cur.data.current.versionNo}` : 'Current structure'}
         actions={
@@ -187,7 +162,7 @@ function SalaryTab({ employeeId }: { employeeId: string }) {
         ) : cur.error ? (
           <ErrorState message={errorMessage(cur.error)} onRetry={() => cur.refetch()} />
         ) : !cur.data?.current ? (
-          <EmptyState title="No salary structure in effect today" hint={upcoming.length ? 'An upcoming version is scheduled above — click "Activate from today" to put it into effect now.' : 'Create the first salary version to include this employee in payroll.'} />
+          <EmptyState title="No salary structure in effect today" hint="Create the first salary version to include this employee in payroll." />
         ) : (
           <>
             <p className="px-5 pt-4 text-sm text-muted">
