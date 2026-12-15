@@ -161,6 +161,8 @@ export interface PaySheetRegisterData {
   lopEmployees?: PaySheetLopEntry[];
   totals: {
     rateBasic?: string;
+    rateDa?: string;
+    rateHra?: string;
     rateSpecial?: string;
     rateConveyance?: string;
     rateOther?: string;
@@ -290,38 +292,40 @@ const paySheetRegisterTemplate = hb.compile(`<!doctype html><html><head><meta ch
 <table class="sheet">
   <thead>
     <tr class="grp">
-      <th rowspan="2" class="g-navy" style="width:1.9%">SNO</th>
-      <th rowspan="2" class="g-navy" style="width:4.0%">ID NO</th>
-      <th class="g-navy" style="width:12.5%">EMPLOYEE DETAILS</th>
-      <th colspan="3" class="g-navy" style="width:7.4%">ATTENDANCE</th>
-      <th colspan="5" class="g-blue" style="width:19.9%">RATE OF PAY</th>
-      <th colspan="5" class="g-teal" style="width:20.1%">EARNED WAGES</th>
-      <th colspan="8" class="g-burg" style="width:26.8%">DEDUCTIONS</th>
-      <th class="g-green" style="width:7.4%">WAGES / NET</th>
+      <th rowspan="2" class="g-navy" style="width:1.8%">SNO</th>
+      <th rowspan="2" class="g-navy" style="width:3.8%">ID NO</th>
+      <th class="g-navy" style="width:11.6%">EMPLOYEE DETAILS</th>
+      <th colspan="3" class="g-navy" style="width:6.8%">ATTENDANCE</th>
+      <th colspan="6" class="g-blue" style="width:21.6%">RATE OF PAY</th>
+      <th colspan="6" class="g-teal" style="width:21.8%">EARNED WAGES</th>
+      <th colspan="8" class="g-burg" style="width:25.4%">DEDUCTIONS</th>
+      <th class="g-green" style="width:7.2%">WAGES / NET</th>
     </tr>
     <tr class="sub">
       <th class="g-navy-sub">NAME / DESIG / DOJ / ESI / PF / UAN</th>
-      <th class="g-navy-sub" style="width:2.0%">PRE</th>
-      <th class="g-navy-sub" style="width:2.0%">LOP</th>
-      <th class="g-navy-sub" style="width:3.4%">PAYABLE</th>
-      <th class="g-blue-sub" style="width:4.3%">BASIC</th>
-      <th class="g-blue-sub" style="width:4.4%">SPECIAL<br>(DA &amp; HRA)</th>
-      <th class="g-blue-sub" style="width:3.5%">CONV</th>
+      <th class="g-navy-sub" style="width:1.9%">PRE</th>
+      <th class="g-navy-sub" style="width:1.9%">LOP</th>
+      <th class="g-navy-sub" style="width:3.0%">PAYABLE</th>
+      <th class="g-blue-sub" style="width:3.9%">BASIC</th>
+      <th class="g-blue-sub" style="width:3.3%">DA</th>
+      <th class="g-blue-sub" style="width:3.5%">HRA</th>
+      <th class="g-blue-sub" style="width:3.3%">CONV</th>
       <th class="g-blue-sub" style="width:3.1%">OTHER</th>
-      <th class="g-blue-sub" style="width:4.6%">TOTAL</th>
-      <th class="g-teal-sub" style="width:4.3%">BASIC</th>
-      <th class="g-teal-sub" style="width:4.4%">SPECIAL<br>(DA &amp; HRA)</th>
-      <th class="g-teal-sub" style="width:3.5%">CONV</th>
-      <th class="g-teal-sub" style="width:3.3%">OTHER</th>
+      <th class="g-blue-sub" style="width:4.5%">TOTAL</th>
+      <th class="g-teal-sub" style="width:3.9%">BASIC</th>
+      <th class="g-teal-sub" style="width:3.3%">DA</th>
+      <th class="g-teal-sub" style="width:3.5%">HRA</th>
+      <th class="g-teal-sub" style="width:3.3%">CONV</th>
+      <th class="g-teal-sub" style="width:3.2%">OTHER</th>
       <th class="g-teal-sub" style="width:4.6%">GROSS</th>
-      <th class="g-burg-sub" style="width:3.5%">EPF</th>
-      <th class="g-burg-sub" style="width:3.1%">P.TAX</th>
-      <th class="g-burg-sub" style="width:3.6%">ADV</th>
-      <th class="g-burg-sub" style="width:3.0%">ESI</th>
-      <th class="g-burg-sub" style="width:3.5%">LOP</th>
-      <th class="g-burg-sub" style="width:2.5%">TDS</th>
-      <th class="g-burg-sub" style="width:3.4%">OTHER</th>
-      <th class="g-burg-sub" style="width:4.2%">TOT DED</th>
+      <th class="g-burg-sub" style="width:3.3%">EPF</th>
+      <th class="g-burg-sub" style="width:2.9%">P.TAX</th>
+      <th class="g-burg-sub" style="width:3.4%">ADV</th>
+      <th class="g-burg-sub" style="width:2.8%">ESI</th>
+      <th class="g-burg-sub" style="width:3.4%">LOP</th>
+      <th class="g-burg-sub" style="width:2.4%">TDS</th>
+      <th class="g-burg-sub" style="width:3.2%">OTHER</th>
+      <th class="g-burg-sub" style="width:4.0%">TOT DED</th>
       <th class="g-green-sub">EPF WAGE / ESI<br>WAGE / NET</th>
     </tr>
   </thead>
@@ -341,12 +345,14 @@ const paySheetRegisterTemplate = hb.compile(`<!doctype html><html><head><meta ch
       <td class="ctr">{{trimDay leavesDays}}</td>
       <td class="ctr">{{trimDay payableDays}} / {{daysInMonth}}</td>
       <td class="num">{{dash rate.basic}}</td>
-      <td class="num">{{dash rate.special}}</td>
+      <td class="num">{{dash rate.da}}</td>
+      <td class="num">{{dash rate.hra}}</td>
       <td class="num">{{dash rate.conveyance}}</td>
       <td class="num">{{dash rate.other}}</td>
       <td class="num bold">{{money rate.total}}</td>
       <td class="num">{{dash earned.basic}}</td>
-      <td class="num">{{dash earned.special}}</td>
+      <td class="num">{{dash earned.da}}</td>
+      <td class="num">{{dash earned.hra}}</td>
       <td class="num">{{dash earned.conveyance}}</td>
       <td class="num">{{dash earned.other}}</td>
       <td class="num bold">{{money earned.gross}}</td>
@@ -370,12 +376,14 @@ const paySheetRegisterTemplate = hb.compile(`<!doctype html><html><head><meta ch
     <tr>
       <td colspan="6" style="padding-left:6px;">TOTAL ({{rows.length}} EMPLOYEES)</td>
       <td class="num">{{#if totals.rateBasic}}{{dash totals.rateBasic}}{{else}}-{{/if}}</td>
-      <td class="num">{{#if totals.rateSpecial}}{{dash totals.rateSpecial}}{{else}}-{{/if}}</td>
+      <td class="num">{{#if totals.rateDa}}{{dash totals.rateDa}}{{else}}-{{/if}}</td>
+      <td class="num">{{#if totals.rateHra}}{{dash totals.rateHra}}{{else}}-{{/if}}</td>
       <td class="num">{{#if totals.rateConveyance}}{{dash totals.rateConveyance}}{{else}}-{{/if}}</td>
       <td class="num">{{#if totals.rateOther}}{{dash totals.rateOther}}{{else}}-{{/if}}</td>
       <td class="num">{{money totals.rateTotal}}</td>
       <td class="num">{{money totals.earnedBasic}}</td>
-      <td class="num">{{money totals.earnedSpecial}}</td>
+      <td class="num">{{dash totals.earnedDa}}</td>
+      <td class="num">{{dash totals.earnedHra}}</td>
       <td class="num">{{money totals.earnedConveyance}}</td>
       <td class="num">{{#if totals.earnedOther}}{{dash totals.earnedOther}}{{else}}-{{/if}}</td>
       <td class="num">{{money totals.gross}}</td>
@@ -397,7 +405,7 @@ const paySheetRegisterTemplate = hb.compile(`<!doctype html><html><head><meta ch
 </table>
 
 <div class="notes-block">
-  <div><b>How to read:</b> Earned wage = Rate of pay × Payable days / {{#if daysInMonth}}{{daysInMonth}}{{else}}30{{/if}} | GROSS = Basic + Special + Conv + Other | TOT DED = EPF + P.TAX + ADV + ESI + TDS + OTHER | <b>NET = GROSS − TOT DED</b> | EPF = 12% of EPF wage (max 15,000) | ESI = 0.75% of gross | EX = exempt from ESI</div>
+  <div><b>How to read:</b> Earned wage = Rate of pay × Payable days / {{#if daysInMonth}}{{daysInMonth}}{{else}}30{{/if}} | GROSS = Basic + DA + HRA + Conv + Other | TOT DED = EPF + P.TAX + ADV + ESI + TDS + OTHER | <b>NET = GROSS − TOT DED</b> | EPF = 12% of EPF wage (max 15,000) | ESI = 0.75% of gross | EX = exempt from ESI</div>
   {{#each lopEmployees}}
   <div><b>* LOP (loss of pay):</b> {{employeeName}} had {{trimDay lopDays}} LOP day(s). {{#if isProrated}}LOP = Rate total − Earned wages = {{money monthlyRate}} − {{#if proratedEarned}}{{money proratedEarned}}{{else}}{{money earnedGross}}{{/if}} = <b>{{money lopDeduction}}</b>{{#if componentBreakdown}} ({{componentBreakdown}}){{/if}}. It is already reduced from earned wages, so it is shown here for information and is <b>not deducted a second time</b> in TOT DED or NET.{{else}}Direct LOP deduction of <b>{{money lopDeduction}}</b> is included in TOT DED.{{/if}}</div>
   {{/each}}
@@ -409,7 +417,8 @@ const paySheetRegisterTemplate = hb.compile(`<!doctype html><html><head><meta ch
     <div class="card-hdr teal">EARNINGS</div>
     <table class="card-tbl">
       <tr><td>Basic Salary</td><td class="v">{{money totals.earnedBasic}}</td></tr>
-      <tr><td>Special Allowance (DA &amp; HRA)</td><td class="v">{{money totals.earnedSpecial}}</td></tr>
+      <tr><td>Dearness Allowance (DA)</td><td class="v">{{money totals.earnedDa}}</td></tr>
+      <tr><td>House Rent Allowance (HRA)</td><td class="v">{{money totals.earnedHra}}</td></tr>
       <tr><td>Conveyance</td><td class="v">{{money totals.earnedConveyance}}</td></tr>
       {{#if (gtZero totals.earnedOther)}}<tr><td>Other</td><td class="v">{{money totals.earnedOther}}</td></tr>{{/if}}
       <tr class="tot"><td>TOTAL EARNINGS</td><td class="v">{{money totals.gross}}</td></tr>
@@ -637,7 +646,8 @@ const compactPayslipsTemplate = hb.compile(`<!doctype html><html><head><meta cha
         <td>
           <table class="inner">
             <tr><td>Basic</td><td class="num">{{money rate.basic}}</td></tr>
-            <tr><td>Special (DA &amp; HRA)</td><td class="num">{{money rate.special}}</td></tr>
+            <tr><td>DA (Dearness Allow.)</td><td class="num">{{money rate.da}}</td></tr>
+            <tr><td>HRA (House Rent)</td><td class="num">{{money rate.hra}}</td></tr>
             <tr><td>Conveyance</td><td class="num">{{money rate.conveyance}}</td></tr>
             <tr><td>Other Allow.</td><td class="num">{{dash rate.other}}</td></tr>
             <tr class="tot"><td>Monthly Rate</td><td class="num">{{money rate.total}}</td></tr>
@@ -654,7 +664,8 @@ const compactPayslipsTemplate = hb.compile(`<!doctype html><html><head><meta cha
         <td>
           <table class="inner">
             <tr><td>Basic</td><td class="num">{{money earned.basic}}</td></tr>
-            <tr><td>Special (DA &amp; HRA)</td><td class="num">{{money earned.special}}</td></tr>
+            <tr><td>DA (Dearness Allow.)</td><td class="num">{{money earned.da}}</td></tr>
+            <tr><td>HRA (House Rent)</td><td class="num">{{money earned.hra}}</td></tr>
             <tr><td>Conveyance</td><td class="num">{{money earned.conveyance}}</td></tr>
             <tr><td>Other Allow.</td><td class="num">{{dash earned.other}}</td></tr>
             <tr class="tot"><td>Gross Earned</td><td class="num">{{money earned.total}}</td></tr>
@@ -1200,6 +1211,8 @@ export interface EmployeeStatementRow {
   monthlyRate?: string;
   lopDeduction?: string;
   basic: string;
+  da?: string;
+  hra?: string;
   special: string;
   conveyance: string;
   otherEarning: string;
@@ -1241,6 +1254,8 @@ export interface EmployeeStatementData {
     monthlyRate?: string;
     lopDeduction?: string;
     basic: string;
+    da?: string;
+    hra?: string;
     special: string;
     conveyance: string;
     otherEarning: string;
@@ -1364,32 +1379,33 @@ const employeeStatementTemplate = hb.compile(`<!doctype html><html><head><meta c
 <table class="stmt">
   <thead>
     <tr class="grp">
-      <th class="g-navy" style="width:2.5%">#</th>
-      <th class="g-navy" style="width:8.5%">Month</th>
-      <th class="g-navy" style="width:5.5%">Days</th>
-      <th colspan="2" class="g-blue" style="width:12.3%">Rate &amp; LOP</th>
-      <th colspan="4" class="g-teal" style="width:23.9%">Earned Wages (INR)</th>
-      <th colspan="7" class="g-burg" style="width:34.3%">Statutory &amp; Other Deductions (INR)</th>
-      <th colspan="2" class="g-green" style="width:13.0%">Statutory &amp; Net</th>
+      <th class="g-navy" style="width:2.4%">#</th>
+      <th class="g-navy" style="width:8.0%">Month</th>
+      <th class="g-navy" style="width:5.3%">Days</th>
+      <th colspan="2" class="g-blue" style="width:11.6%">Rate &amp; LOP</th>
+      <th colspan="5" class="g-teal" style="width:26.8%">Earned Wages (INR)</th>
+      <th colspan="7" class="g-burg" style="width:33.1%">Statutory &amp; Other Deductions (INR)</th>
+      <th colspan="2" class="g-green" style="width:12.8%">Statutory &amp; Net</th>
     </tr>
     <tr class="sub">
       <th class="g-navy-sub c">No</th>
       <th class="g-navy-sub l">Period / Status</th>
       <th class="g-navy-sub c">Pay / LOP</th>
-      <th class="g-blue-sub" style="width:6.3%">Rate</th>
-      <th class="g-blue-sub" style="width:6.0%">LOP Ded</th>
-      <th class="g-teal-sub" style="width:6.0%">Basic</th>
-      <th class="g-teal-sub" style="width:6.8%">SPECIAL (DA &amp; HRA)</th>
+      <th class="g-blue-sub" style="width:6.0%">Rate</th>
+      <th class="g-blue-sub" style="width:5.6%">LOP Ded</th>
+      <th class="g-teal-sub" style="width:5.7%">Basic</th>
+      <th class="g-teal-sub" style="width:4.8%">DA</th>
+      <th class="g-teal-sub" style="width:5.3%">HRA</th>
       <th class="g-teal-sub" style="width:4.8%">Conv.</th>
-      <th class="g-teal-sub" style="width:6.3%">Gross</th>
-      <th class="g-burg-sub" style="width:5.0%">EPF</th>
-      <th class="g-burg-sub" style="width:4.6%">ESI</th>
-      <th class="g-burg-sub" style="width:4.3%">P.Tax</th>
-      <th class="g-burg-sub" style="width:5.2%">Adv.</th>
-      <th class="g-burg-sub" style="width:4.5%">TDS</th>
-      <th class="g-burg-sub" style="width:4.7%">Other</th>
-      <th class="g-burg-sub" style="width:6.0%">Tot Ded</th>
-      <th class="g-green-sub" style="width:6.5%">EPF / ESI W</th>
+      <th class="g-teal-sub" style="width:6.2%">Gross</th>
+      <th class="g-burg-sub" style="width:4.8%">EPF</th>
+      <th class="g-burg-sub" style="width:4.4%">ESI</th>
+      <th class="g-burg-sub" style="width:4.1%">P.Tax</th>
+      <th class="g-burg-sub" style="width:5.0%">Adv.</th>
+      <th class="g-burg-sub" style="width:4.4%">TDS</th>
+      <th class="g-burg-sub" style="width:4.6%">Other</th>
+      <th class="g-burg-sub" style="width:5.8%">Tot Ded</th>
+      <th class="g-green-sub" style="width:6.3%">EPF / ESI W</th>
       <th class="g-green-sub" style="width:6.5%">Net Wages</th>
     </tr>
   </thead>
@@ -1406,7 +1422,8 @@ const employeeStatementTemplate = hb.compile(`<!doctype html><html><head><meta c
         <td class="num">{{#if monthlyRate}}{{money monthlyRate}}{{else}}{{money gross}}{{/if}}</td>
         <td class="num {{#if (gtZero lopDeduction)}}col-lop{{/if}}">{{dash lopDeduction}}</td>
         <td class="num">{{money basic}}</td>
-        <td class="num">{{dash special}}</td>
+        <td class="num">{{dash da}}</td>
+        <td class="num">{{dash hra}}</td>
         <td class="num">{{dash conveyance}}</td>
         <td class="num shade">{{money gross}}</td>
         <td class="num">{{dash epf}}</td>
@@ -1421,7 +1438,7 @@ const employeeStatementTemplate = hb.compile(`<!doctype html><html><head><meta c
       </tr>
       {{/each}}
     {{else}}
-      <tr><td colspan="18" class="ctr" style="padding:14px;color:#64748b;">No salary records found for this period.</td></tr>
+      <tr><td colspan="19" class="ctr" style="padding:14px;color:#64748b;">No salary records found for this period.</td></tr>
     {{/if}}
   </tbody>
   {{#if rows.length}}
@@ -1431,7 +1448,8 @@ const employeeStatementTemplate = hb.compile(`<!doctype html><html><head><meta c
       <td class="num">{{#if totals.monthlyRate}}{{money totals.monthlyRate}}{{else}}{{money totals.gross}}{{/if}}</td>
       <td class="num {{#if (gtZero totals.lopDeduction)}}col-lop{{/if}}">{{#if totals.lopDeduction}}{{money totals.lopDeduction}}{{else}}0.00{{/if}}</td>
       <td class="num">{{money totals.basic}}</td>
-      <td class="num">{{money totals.special}}</td>
+      <td class="num">{{dash totals.da}}</td>
+      <td class="num">{{dash totals.hra}}</td>
       <td class="num">{{money totals.conveyance}}</td>
       <td class="num">{{money totals.gross}}</td>
       <td class="num">{{money totals.epf}}</td>
@@ -1457,7 +1475,7 @@ const employeeStatementTemplate = hb.compile(`<!doctype html><html><head><meta c
     <tr>
       <td class="sec-k" style="width:14%">Earnings</td>
       <td class="lbl" style="width:19%">Monthly Rate: <b>₹ {{#if totals.monthlyRate}}{{money totals.monthlyRate}}{{else}}{{money totals.gross}}{{/if}}</b></td>
-      <td class="lbl" style="width:24%">Special (DA &amp; HRA): <b>₹ {{money totals.special}}</b> · Basic: <b>₹ {{money totals.basic}}</b></td>
+      <td class="lbl" style="width:24%">Basic: <b>₹ {{money totals.basic}}</b> · DA: <b>₹ {{#if totals.da}}{{money totals.da}}{{else}}0.00{{/if}}</b> · HRA: <b>₹ {{#if totals.hra}}{{money totals.hra}}{{else}}0.00{{/if}}</b></td>
       <td class="lbl" style="width:15%;{{#if (gtZero totals.lopDeduction)}}color:#9b1c1c;{{/if}}">LOP Deduction: <b>{{#if (gtZero totals.lopDeduction)}}− ₹ {{money totals.lopDeduction}}{{else}}₹ 0.00{{/if}}</b></td>
       <td class="sec-k" style="width:14%">Total Earnings</td>
       <td class="val" style="width:14%">₹ {{money totals.gross}}</td>

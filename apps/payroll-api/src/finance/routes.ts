@@ -28,6 +28,7 @@ import { getSettings } from '../settings';
 import { MONTHS, periodLabel } from '../payroll/service';
 import { sendReport } from '../output/report-export';
 import { payslipData, storage } from '../output/routes';
+import { isBasicComponent, isDaComponent, isHraComponent, isLegacySpecialComponent, splitLegacySpecial } from '../output/special-split';
 import { renderPayslipHtml, type ReportData } from '../output/templates';
 import type { CalcSummary } from '../payroll/engine';
 
@@ -83,7 +84,8 @@ export function registerFinanceRoutes(r: ApiRegistry) {
 
       const advanceKey = settings.inputMappings.advanceRecovery;
       let drBasic = new Dec(0);
-      let drSpecial = new Dec(0);
+      let drDa = new Dec(0);
+      let drHra = new Dec(0);
       let drConvOther = new Dec(0);
       let drEmployerPf = new Dec(0);
       let drEmployerEsi = new Dec(0);
@@ -99,9 +101,14 @@ export function registerFinanceRoutes(r: ApiRegistry) {
         const amt = new Dec(l.amount.toString());
         const det = (l.calcDetail ?? {}) as Record<string, unknown>;
         if (l.componentType === 'EARNING') {
-          if (/^BASIC$/i.test(l.componentCode) || /\bbasic\b/i.test(l.componentName)) drBasic = drBasic.add(amt);
-          else if (/^(SPECIAL|DA|HRA)$/i.test(l.componentCode) || /special|dearness|house\s*rent/i.test(l.componentName)) drSpecial = drSpecial.add(amt);
-          else drConvOther = drConvOther.add(amt);
+          if (isBasicComponent(l.componentCode, l.componentName)) drBasic = drBasic.add(amt);
+          else if (isDaComponent(l.componentCode, l.componentName)) drDa = drDa.add(amt);
+          else if (isHraComponent(l.componentCode, l.componentName)) drHra = drHra.add(amt);
+          else if (isLegacySpecialComponent(l.componentCode, l.componentName)) {
+            const sp = splitLegacySpecial(amt);
+            drDa = drDa.add(sp.da);
+            drHra = drHra.add(sp.hra);
+          } else drConvOther = drConvOther.add(amt);
         } else {
           if (det.formulaRef === 'STATUTORY_PF' || /^(E?PF)(_|$)/i.test(l.componentCode)) {
             crEmployeePf = crEmployeePf.add(amt);
@@ -127,7 +134,8 @@ export function registerFinanceRoutes(r: ApiRegistry) {
 
       const rawEntries: { ledger: string; group: string; side: 'DR' | 'CR'; amount: Dec; narration: string }[] = [
         { ledger: 'Basic Salary Expense', group: 'Indirect Expenses', side: 'DR', amount: r2(drBasic), narration: 'Monthly basic wages' },
-        { ledger: 'Special Allowance (DA & HRA) Expense', group: 'Indirect Expenses', side: 'DR', amount: r2(drSpecial), narration: 'Monthly special allowance' },
+        { ledger: 'Dearness Allowance (DA) Expense', group: 'Indirect Expenses', side: 'DR', amount: r2(drDa), narration: 'Monthly Dearness Allowance (DA)' },
+        { ledger: 'House Rent Allowance (HRA) Expense', group: 'Indirect Expenses', side: 'DR', amount: r2(drHra), narration: 'Monthly House Rent Allowance (HRA)' },
         { ledger: 'Conveyance & Other Allowances Expense', group: 'Indirect Expenses', side: 'DR', amount: r2(drConvOther), narration: 'Conveyance & other earnings' },
         { ledger: 'Employer EPF Contribution Expense', group: 'Indirect Expenses', side: 'DR', amount: r2(drEmployerPf), narration: 'Employer PF share' },
         { ledger: 'Employer ESIC Contribution Expense', group: 'Indirect Expenses', side: 'DR', amount: r2(drEmployerEsi), narration: 'Employer ESI share' },

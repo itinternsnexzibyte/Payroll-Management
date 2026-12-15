@@ -17,6 +17,7 @@ import { getSettings } from '../settings';
 import { DEFAULT_LOGO_DATA_URL } from '../output/brand-logo';
 import { amountInWords } from '../output/templates';
 import { sendPdf } from '../output/report-export';
+import { isLegacySpecialComponent, splitLegacySpecial } from '../output/special-split';
 
 const hb = createTemplateEngine();
 const r2 = (d: Dec) => roundTo(d, 2, 'HALF_UP');
@@ -38,7 +39,13 @@ function computeVersionBreakup(values: { value: { toString(): string }; componen
     }
     if (amt.gt(0)) {
       monthlyGross = monthlyGross.add(amt);
-      rows.push({ name: v.component.name, monthly: money(amt), annual: money(amt.mul(12)) });
+      if (isLegacySpecialComponent(v.component.code, v.component.name)) {
+        const sp = splitLegacySpecial(amt);
+        rows.push({ name: 'Dearness Allowance (DA)', monthly: money(sp.da), annual: money(sp.da.mul(12)) });
+        rows.push({ name: 'House Rent Allowance (HRA)', monthly: money(sp.hra), annual: money(sp.hra.mul(12)) });
+      } else {
+        rows.push({ name: v.component.name, monthly: money(amt), annual: money(amt.mul(12)) });
+      }
     }
   }
   return { rows, monthlyGross, annualGross: monthlyGross.mul(12) };

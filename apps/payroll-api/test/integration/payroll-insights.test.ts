@@ -195,7 +195,8 @@ describe('branded payslip', () => {
     expect(highSlip.deductions).toMatchObject([{ name: 'Professional Tax', amount: '200' }]);
     expect(highSlip.earnings).toMatchObject([
       { name: 'Basic Salary', amount: '62500' },
-      { name: 'Special Allowance (DA & HRA)', amount: '31250.00' },
+      { name: 'Dearness Allowance (DA)', amount: '12500.00' },
+      { name: 'House Rent Allowance (HRA)', amount: '18750.00' },
     ]);
     expect(highSlip).toMatchObject({ pan: 'ABCDE1234F', uan: '102242295762', esiNumber: 'ESI002', manager: 'Team Lead', gross: '93750', net: '91750', netInWords: 'Ninety One Thousand Seven Hundred Fifty Rupees only' });
     expect(highSlip.employer).toMatchObject({ pf: '1950.00', gratuity: '3006.25', ctc: '98706.25' });
@@ -432,7 +433,10 @@ describe('all 7 statutory & payroll PDF document generations', () => {
     const stmtJson = await admin.get(`/reports/employee-statement?employeeId=${emp.high}&year=2026&format=json`);
     expect(stmtJson.status).toBe(200);
     expect(stmtJson.body.rows).toHaveLength(1);
-    expect(stmtJson.body.columns.map((c: { key: string }) => c.key)).toContain('special');
+    const stmtColKeys = stmtJson.body.columns.map((c: { key: string }) => c.key);
+    expect(stmtColKeys).toContain('da');
+    expect(stmtColKeys).toContain('hra');
+    expect(stmtColKeys).not.toContain('special');
     expect(stmtJson.body.subtitle).not.toMatch(/generated\s+\d{4}-/i);
     const stmtPdf = await getPdf(`/reports/employee-statement?employeeId=${emp.high}&year=2026&format=pdf`);
     expectValidPdf(stmtPdf);

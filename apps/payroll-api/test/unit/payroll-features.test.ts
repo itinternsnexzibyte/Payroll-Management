@@ -14,6 +14,7 @@ import {
 } from '../../src/output/statutory-templates';
 import { parseSettingsRows, type SalaryTemplate } from '../../src/settings';
 import { computeLopBreakdown } from '../../src/output/lop-helper';
+import { splitLegacySpecial } from '../../src/output/special-split';
 
 const comp = (o: Partial<ComponentDef> & Pick<ComponentDef, 'code' | 'type' | 'basis'>): ComponentDef => ({
   id: o.code,
@@ -516,6 +517,8 @@ describe('statutory PDF HTML templates', () => {
           lopDays: '0',
           daysInMonth: '30',
           basic: '30000.00',
+          da: '9600.00',
+          hra: '14400.00',
           special: '24000.00',
           conveyance: '1600.00',
           otherEarning: '0.00',
@@ -533,6 +536,8 @@ describe('statutory PDF HTML templates', () => {
       ],
       totals: {
         basic: '30000.00',
+        da: '9600.00',
+        hra: '14400.00',
         special: '24000.00',
         conveyance: '1600.00',
         otherEarning: '0.00',
@@ -555,7 +560,8 @@ describe('statutory PDF HTML templates', () => {
     expect(html).toContain('EMPLOYEE SALARY STATEMENT');
     expect(html).toContain('AP/HYD/1358124');
     expect(html).toContain('52-00-052639-000-1099');
-    expect(html).toContain('SPECIAL (DA &amp; HRA)');
+    expect(html).toContain('9,600.00');
+    expect(html).toContain('14,400.00');
     expect(html).toContain('SALARY STATEMENT SUMMARY');
     expect(html).toContain('Fifty Three Thousand Six Hundred Rupees only');
     expect(html).toContain('This is Computer Generated Salary Statement. Signature not required.');
@@ -621,8 +627,8 @@ describe('statutory PDF HTML templates', () => {
           leavesDays: '1',
           payableDays: '29',
           daysInMonth: '30',
-          rate: { basic: '10000.00', da: '0.00', basicDaTotal: '10000.00', hra: '0.00', special: '7000.00', conveyance: '1600.00', other: '0.00', total: '18600.00' },
-          earned: { basic: '9666.67', da: '0.00', basicDaTotal: '9666.67', hra: '0.00', special: '6766.66', conveyance: '1546.67', other: '1500.00', gross: '19480.00' },
+          rate: { basic: '10000.00', da: '2800.00', basicDaTotal: '12800.00', hra: '4200.00', special: '0.00', conveyance: '1600.00', other: '0.00', total: '18600.00' },
+          earned: { basic: '9666.67', da: '2706.66', basicDaTotal: '12373.33', hra: '4060.00', special: '0.00', conveyance: '1546.67', other: '1500.00', gross: '19480.00' },
           deductions: { epf: '0.00', esi: '146.10', pt: '200.00', advance: '3000.00', lop: '620.00', tds: '0.00', other: '0.00', totalDeductions: '3346.10' },
           lopMode: 'PRORATION',
           epfWages: '0.00',
@@ -642,21 +648,23 @@ describe('statutory PDF HTML templates', () => {
           proratedEarned: '17980.00',
           lopDeduction: '620.00',
           earnedGross: '19480.00',
-          componentBreakdown: 'Basic 333.33 + Special 233.34 + Conv 53.33',
+          componentBreakdown: 'Basic 333.33 + DA 93.34 + HRA 140.00 + Conv 53.33',
           isProrated: true,
           lopMode: 'Prorated Earnings',
         },
       ],
       totals: {
         rateBasic: '10000.00',
-        rateSpecial: '7000.00',
+        rateDa: '2800.00',
+        rateHra: '4200.00',
+        rateSpecial: '0.00',
         rateConveyance: '1600.00',
         rateOther: '0.00',
         rateTotal: '18600.00',
         earnedBasic: '9666.67',
-        earnedDa: '0.00',
-        earnedHra: '0.00',
-        earnedSpecial: '6766.66',
+        earnedDa: '2706.66',
+        earnedHra: '4060.00',
+        earnedSpecial: '0.00',
         earnedConveyance: '1546.67',
         earnedOther: '1500.00',
         gross: '19480.00',
@@ -685,12 +693,29 @@ describe('statutory PDF HTML templates', () => {
       },
     });
     expect(registerHtml).toContain('How to read:');
+    expect(registerHtml).toContain('GROSS = Basic + DA + HRA + Conv + Other');
     expect(registerHtml).toContain('* LOP (loss of pay):');
     expect(registerHtml).toContain('Radhakrishna had 1 LOP day(s).');
     expect(registerHtml).toContain('620.00*');
-    expect(registerHtml).toContain('Basic 333.33 + Special 233.34 + Conv 53.33');
+    expect(registerHtml).toContain('Basic 333.33 + DA 93.34 + HRA 140.00 + Conv 53.33');
     expect(registerHtml).toContain('not deducted a second time');
     expect(registerHtml).toContain('NET SALARY PAYABLE');
     expect(registerHtml).toContain('All amounts in INR');
+  });
+
+  it('classifies legacy Special Allowance into 40% DA and 60% HRA with exact paisa sum', () => {
+    const even = splitLegacySpecial(dec('10000'));
+    expect(even.da.toFixed(2)).toBe('4000.00');
+    expect(even.hra.toFixed(2)).toBe('6000.00');
+    expect(even.da.add(even.hra).toFixed(2)).toBe('10000.00');
+
+    const odd = splitLegacySpecial(dec('6766.67'));
+    expect(odd.da.toFixed(2)).toBe('2706.67');
+    expect(odd.hra.toFixed(2)).toBe('4060.00');
+    expect(odd.da.add(odd.hra).toFixed(2)).toBe('6766.67');
+
+    const zero = splitLegacySpecial(dec('0'));
+    expect(zero.da.toFixed(2)).toBe('0.00');
+    expect(zero.hra.toFixed(2)).toBe('0.00');
   });
 });

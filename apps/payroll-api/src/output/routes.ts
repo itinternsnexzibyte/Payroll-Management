@@ -33,6 +33,7 @@ import { sendPdf, sendReport } from './report-export';
 import { registerEmployeeStatementRoutes } from './employee-statement';
 import { registerDashboardRoutes } from './dashboard';
 import { computeLopBreakdown } from './lop-helper';
+import { isBasicComponent, isConveyanceComponent, isDaComponent, isHraComponent, isLegacySpecialComponent, splitLegacySpecial } from './special-split';
 import { notifyRun } from '../notify';
 
 export const storage = new FileStorage(config.STORAGE_DIR);
@@ -115,39 +116,68 @@ export async function payslipData(runId: string, employeeIds?: string[]): Promis
           const note = detailNote(l);
           return note ? { name: l.componentName, amount: l.amount.toString(), note } : { name: l.componentName, amount: l.amount.toString() };
         };
-        const isCombinedSpecial = (l: (typeof mine)[number]) =>
-          /^(SPECIAL|DA|HRA)$/i.test(l.componentCode) || /special|dearness|house\s*rent/i.test(l.componentName);
         const rawEarnings = mine.filter((l) => l.componentType === 'EARNING');
-        const specialCombined = rawEarnings.filter(isCombinedSpecial).reduce((acc, l) => acc.add(new Dec(l.amount.toString())), new Dec(0));
-        const specialRateCombined = rawEarnings
-          .filter(isCombinedSpecial)
-          .reduce((acc, l) => acc.add(rateLookup.get(l.componentCode)?.monthlyRate ?? new Dec(l.amount.toString())), new Dec(0));
-        const specialLopCombined = rawEarnings
-          .filter(isCombinedSpecial)
-          .reduce((acc, l) => acc.add(rateLookup.get(l.componentCode)?.lopReduction ?? new Dec(0)), new Dec(0));
         const earnings: { name: string; monthlyRate?: string; lopReduction?: string; amount: string }[] = [];
-        let specialAdded = false;
+        let daEarned = new Dec(0);
+        let daRate = new Dec(0);
+        let daLop = new Dec(0);
+        let hraEarned = new Dec(0);
+        let hraRate = new Dec(0);
+        let hraLop = new Dec(0);
+        let hasDaHra = false;
+        const otherEarnings: { name: string; monthlyRate?: string; lopReduction?: string; amount: string }[] = [];
+
         for (const l of rawEarnings) {
-          if (isCombinedSpecial(l)) {
-            if (!specialAdded && specialCombined.gt(0)) {
-              earnings.push({
-                name: 'Special Allowance (DA & HRA)',
-                monthlyRate: money(specialRateCombined),
-                lopReduction: money(specialLopCombined),
-                amount: money(specialCombined),
-              });
-              specialAdded = true;
-            }
-          } else {
-            const rInfo = rateLookup.get(l.componentCode);
+          const amt = new Dec(l.amount.toString());
+          const rInfo = rateLookup.get(l.componentCode);
+          const rateDec = rInfo ? rInfo.monthlyRate : amt;
+          const lopDec = rInfo ? rInfo.lopReduction : new Dec(0);
+          if (isDaComponent(l.componentCode, l.componentName)) {
+            hasDaHra = true;
+            daEarned = daEarned.add(amt);
+            daRate = daRate.add(rateDec);
+            daLop = daLop.add(lopDec);
+          } else if (isHraComponent(l.componentCode, l.componentName)) {
+            hasDaHra = true;
+            hraEarned = hraEarned.add(amt);
+            hraRate = hraRate.add(rateDec);
+            hraLop = hraLop.add(lopDec);
+          } else if (isLegacySpecialComponent(l.componentCode, l.componentName)) {
+            hasDaHra = true;
+            const eSplit = splitLegacySpecial(amt);
+            const rSplit = splitLegacySpecial(rateDec);
+            const lSplit = splitLegacySpecial(lopDec);
+            daEarned = daEarned.add(eSplit.da);
+            hraEarned = hraEarned.add(eSplit.hra);
+            daRate = daRate.add(rSplit.da);
+            hraRate = hraRate.add(rSplit.hra);
+            daLop = daLop.add(lSplit.da);
+            hraLop = hraLop.add(lSplit.hra);
+          } else if (isBasicComponent(l.componentCode, l.componentName)) {
             earnings.push({
               name: l.componentName,
-              monthlyRate: rInfo ? money(rInfo.monthlyRate) : l.amount.toString(),
-              lopReduction: rInfo ? money(rInfo.lopReduction) : '0.00',
+              monthlyRate: money(rateDec),
+              lopReduction: money(lopDec),
+              amount: l.amount.toString(),
+            });
+          } else {
+            otherEarnings.push({
+              name: l.componentName,
+              monthlyRate: money(rateDec),
+              lopReduction: money(lopDec),
               amount: l.amount.toString(),
             });
           }
         }
+        if (hasDaHra) {
+          if (daEarned.gt(0) || daRate.gt(0)) {
+            earnings.push({ name: 'Dearness Allowance (DA)', monthlyRate: money(daRate), lopReduction: money(daLop), amount: money(daEarned) });
+          }
+          if (hraEarned.gt(0) || hraRate.gt(0)) {
+            earnings.push({ name: 'House Rent Allowance (HRA)', monthlyRate: money(hraRate), lopReduction: money(hraLop), amount: money(hraEarned) });
+          }
+        }
+        earnings.push(...otherEarnings);
         const contributions = mine.filter((l) => l.componentType === 'DEDUCTION' && isContribution(l)).map(amount);
         const deductions = mine.filter((l) => l.componentType === 'DEDUCTION' && !isContribution(l)).map(amount);
         // Results calculated before pay-day summaries existed: derive what is known.
@@ -401,11 +431,11 @@ export function registerOutputRoutes(r: ApiRegistry) {
     const periodUpper = `${MONTHS[run.month - 1].toUpperCase()} ${run.year}`;
     const fileNo = `${run.year}${String(run.month).padStart(2, '0')}`;
 
-    const isBasic = (code: string, name: string) => /^BASIC$/i.test(code) || /\bbasic\b/i.test(name);
-    const isDa = (code: string, name: string) => /^DA$/i.test(code) || /dearness/i.test(name);
-    const isHra = (code: string, name: string) => /^HRA$/i.test(code) || /house\s*rent/i.test(name);
-    const isSpecial = (code: string, name: string) => /^SPECIAL/i.test(code) || /special/i.test(name);
-    const isConv = (code: string, name: string) => /^CONV/i.test(code) || /conveyance/i.test(name);
+    const isBasic = isBasicComponent;
+    const isDa = isDaComponent;
+    const isHra = isHraComponent;
+    const isSpecial = isLegacySpecialComponent;
+    const isConv = isConveyanceComponent;
 
     const rows: PaySheetRegisterRow[] = [];
     const compactSlips: CompactPayslipItem[] = [];
@@ -413,6 +443,8 @@ export function registerOutputRoutes(r: ApiRegistry) {
 
     const addD = (a: Dec, b: Dec) => a.add(b);
     let totRateBasic = new Dec(0);
+    let totRateDa = new Dec(0);
+    let totRateHra = new Dec(0);
     let totRateSpecial = new Dec(0);
     let totRateConv = new Dec(0);
     let totRateOther = new Dec(0);
@@ -465,20 +497,24 @@ export function registerOutputRoutes(r: ApiRegistry) {
 
       const bucketSum = (entries: { code: string; name: string; amt: Dec }[]) => {
         let basic = new Dec(0);
-        const da = new Dec(0);
-        const hra = new Dec(0);
-        let special = new Dec(0);
+        let da = new Dec(0);
+        let hra = new Dec(0);
         let conveyance = new Dec(0);
         let other = new Dec(0);
         for (const e of entries) {
           if (isBasic(e.code, e.name)) basic = basic.add(e.amt);
-          // Special Allowance includes DA and HRA together (DA & HRA are not separate).
-          else if (isSpecial(e.code, e.name) || isDa(e.code, e.name) || isHra(e.code, e.name)) special = special.add(e.amt);
-          else if (isConv(e.code, e.name)) conveyance = conveyance.add(e.amt);
+          else if (isDa(e.code, e.name)) da = da.add(e.amt);
+          else if (isHra(e.code, e.name)) hra = hra.add(e.amt);
+          else if (isSpecial(e.code, e.name)) {
+            const sp = splitLegacySpecial(e.amt);
+            da = da.add(sp.da);
+            hra = hra.add(sp.hra);
+          } else if (isConv(e.code, e.name)) conveyance = conveyance.add(e.amt);
           else other = other.add(e.amt);
         }
-        const total = basic.add(special).add(conveyance).add(other);
-        return { basic, da, basicDaTotal: basic, hra, special, conveyance, other, total };
+        const special = da.add(hra);
+        const total = basic.add(da).add(hra).add(conveyance).add(other);
+        return { basic, da, basicDaTotal: basic.add(da), hra, special, conveyance, other, total };
       };
 
       const rate = bucketSum(lopInfo.earnings.map((e) => ({ code: e.code, name: e.name, amt: e.monthlyRate })));
@@ -530,6 +566,8 @@ export function registerOutputRoutes(r: ApiRegistry) {
       const netDec = m.net ? new Dec(m.net.toString()) : grossDec.sub(dedDec);
 
       totRateBasic = addD(totRateBasic, rate.basic);
+      totRateDa = addD(totRateDa, rate.da);
+      totRateHra = addD(totRateHra, rate.hra);
       totRateSpecial = addD(totRateSpecial, rate.special);
       totRateConv = addD(totRateConv, rate.conveyance);
       totRateOther = addD(totRateOther, rate.other);
@@ -569,11 +607,13 @@ export function registerOutputRoutes(r: ApiRegistry) {
       if (lopInfo.lopDays.gt(0) || lopDisplay.gt(0)) {
         const compParts: string[] = [];
         const basicRed = Dec.max(new Dec(0), rate.basic.sub(earned.basic));
-        const specialRed = Dec.max(new Dec(0), rate.special.sub(earned.special));
+        const daRed = Dec.max(new Dec(0), rate.da.sub(earned.da));
+        const hraRed = Dec.max(new Dec(0), rate.hra.sub(earned.hra));
         const convRed = Dec.max(new Dec(0), rate.conveyance.sub(earned.conveyance));
         const otherRed = Dec.max(new Dec(0), rate.other.sub(earned.other));
         if (basicRed.gt(0)) compParts.push(`Basic ${formatIndianAmount(money(basicRed))}`);
-        if (specialRed.gt(0)) compParts.push(`Special ${formatIndianAmount(money(specialRed))}`);
+        if (daRed.gt(0)) compParts.push(`DA ${formatIndianAmount(money(daRed))}`);
+        if (hraRed.gt(0)) compParts.push(`HRA ${formatIndianAmount(money(hraRed))}`);
         if (convRed.gt(0)) compParts.push(`Conv ${formatIndianAmount(money(convRed))}`);
         if (otherRed.gt(0)) compParts.push(`Other ${formatIndianAmount(money(otherRed))}`);
         lopEmployees.push({
@@ -706,6 +746,8 @@ export function registerOutputRoutes(r: ApiRegistry) {
       lopEmployees,
       totals: {
         rateBasic: money(totRateBasic),
+        rateDa: money(totRateDa),
+        rateHra: money(totRateHra),
         rateSpecial: money(totRateSpecial),
         rateConveyance: money(totRateConv),
         rateOther: money(totRateOther),
@@ -1007,13 +1049,15 @@ export function registerOutputRoutes(r: ApiRegistry) {
       const linesByEmployee = new Map<string, Line[]>();
       for (const l of lines) linesByEmployee.set(l.employeeId, [...(linesByEmployee.get(l.employeeId) ?? []), l]);
 
-      const isMergedIntoSpecial = (code: string, name: string) =>
-        /^(SPECIAL|DA|HRA)$/i.test(code) || /special|dearness|house\s*rent/i.test(name);
-
       const earningColMap = new Map<string, string>();
       for (const l of lines.filter((x) => x.componentType === 'EARNING')) {
-        if (isMergedIntoSpecial(l.componentCode, l.componentName)) {
-          earningColMap.set('SPECIAL', 'Special Allowance (DA & HRA)');
+        if (isDaComponent(l.componentCode, l.componentName)) {
+          earningColMap.set('DA', 'Dearness Allowance (DA)');
+        } else if (isHraComponent(l.componentCode, l.componentName)) {
+          earningColMap.set('HRA', 'House Rent Allowance (HRA)');
+        } else if (isLegacySpecialComponent(l.componentCode, l.componentName)) {
+          earningColMap.set('DA', 'Dearness Allowance (DA)');
+          earningColMap.set('HRA', 'House Rent Allowance (HRA)');
         } else if (!earningColMap.has(l.componentCode)) {
           earningColMap.set(l.componentCode, l.componentName);
         }
@@ -1074,8 +1118,18 @@ export function registerOutputRoutes(r: ApiRegistry) {
           earnings: (() => {
             const grouped = new Map<string, Dec>();
             for (const l of empLines.filter((x) => x.componentType === 'EARNING')) {
-              const key = isMergedIntoSpecial(l.componentCode, l.componentName) ? 'SPECIAL' : l.componentCode;
-              grouped.set(key, (grouped.get(key) ?? new Dec(0)).add(amountOf(l)));
+              const amt = amountOf(l);
+              if (isDaComponent(l.componentCode, l.componentName)) {
+                grouped.set('DA', (grouped.get('DA') ?? new Dec(0)).add(amt));
+              } else if (isHraComponent(l.componentCode, l.componentName)) {
+                grouped.set('HRA', (grouped.get('HRA') ?? new Dec(0)).add(amt));
+              } else if (isLegacySpecialComponent(l.componentCode, l.componentName)) {
+                const sp = splitLegacySpecial(amt);
+                grouped.set('DA', (grouped.get('DA') ?? new Dec(0)).add(sp.da));
+                grouped.set('HRA', (grouped.get('HRA') ?? new Dec(0)).add(sp.hra));
+              } else {
+                grouped.set(l.componentCode, (grouped.get(l.componentCode) ?? new Dec(0)).add(amt));
+              }
             }
             return Object.fromEntries([...grouped.entries()].map(([k, v]) => [k, money(v)]));
           })(),
@@ -1149,19 +1203,30 @@ export function registerOutputRoutes(r: ApiRegistry) {
         prisma.payrollRunEmployee.findMany({ where: { payrollRunId: run.id }, orderBy: { employeeCode: 'asc' } }),
         prisma.payrollLine.findMany({ where: { payrollRunId: run.id, componentType: query.type }, orderBy: [{ sortOrder: 'asc' }, { componentCode: 'asc' }] }),
       ]);
-      const comps = [...new Map(lines.map((l) => [l.componentCode, l.componentName])).entries()];
+      const expandedLines = lines.flatMap((l) => {
+        if (l.componentType === 'EARNING' && isLegacySpecialComponent(l.componentCode, l.componentName)) {
+          const sp = splitLegacySpecial(dec(l.amount));
+          return [
+            { ...l, componentCode: 'DA', componentName: 'Dearness Allowance (DA)', amount: new Prisma.Decimal(money(sp.da)) },
+            { ...l, componentCode: 'HRA', componentName: 'House Rent Allowance (HRA)', amount: new Prisma.Decimal(money(sp.hra)) },
+          ];
+        }
+        return [l];
+      });
+      const comps = [...new Map(expandedLines.map((l) => [l.componentCode, l.componentName])).entries()];
       const columns: ReportColumn[] = [{ header: 'Employee ID', key: 'code' }, { header: 'Employee Name', key: 'name' }, ...comps.map(([code, name]) => ({ header: name, key: `c_${code}`, numeric: true })), { header: 'Total', key: 'total', numeric: true }];
       const totals: Record<string, Dec> = {};
       const rows = members.map((m) => {
-        const mine = lines.filter((l) => l.employeeId === m.employeeId);
+        const mine = expandedLines.filter((l) => l.employeeId === m.employeeId);
         const row: Record<string, string> = { code: m.employeeCode, name: m.employeeName };
         let total = new Dec(0);
         for (const [code] of comps) {
-          const l = mine.find((x) => x.componentCode === code);
-          row[`c_${code}`] = l ? l.amount.toString() : '';
-          if (l) {
-            total = total.add(dec(l.amount));
-            totals[code] = (totals[code] ?? new Dec(0)).add(dec(l.amount));
+          const matching = mine.filter((x) => x.componentCode === code);
+          const sum = matching.reduce((acc, x) => acc.add(dec(x.amount)), new Dec(0));
+          row[`c_${code}`] = matching.length ? money(sum) : '';
+          if (matching.length) {
+            total = total.add(sum);
+            totals[code] = (totals[code] ?? new Dec(0)).add(sum);
           }
         }
         row.total = money(total);
@@ -1198,7 +1263,17 @@ export function registerOutputRoutes(r: ApiRegistry) {
         getSettings(),
       ]);
       const pfEst = settings.branding.employerPfNumber ? ` · Company PF No: ${settings.branding.employerPfNumber}` : '';
-      const comps = [...new Map(lines.map((l) => [l.componentCode, { name: l.componentName, type: l.componentType }])).entries()];
+      const expandedRegLines = lines.flatMap((l) => {
+        if (l.componentType === 'EARNING' && isLegacySpecialComponent(l.componentCode, l.componentName)) {
+          const sp = splitLegacySpecial(dec(l.amount));
+          return [
+            { ...l, componentCode: 'DA', componentName: 'Dearness Allowance (DA)', amount: new Prisma.Decimal(money(sp.da)) },
+            { ...l, componentCode: 'HRA', componentName: 'House Rent Allowance (HRA)', amount: new Prisma.Decimal(money(sp.hra)) },
+          ];
+        }
+        return [l];
+      });
+      const comps = [...new Map(expandedRegLines.map((l) => [l.componentCode, { name: l.componentName, type: l.componentType }])).entries()];
       const earnings = comps.filter(([, c]) => c.type === 'EARNING');
       const deductions = comps.filter(([, c]) => c.type === 'DEDUCTION');
       const columns: ReportColumn[] = [
@@ -1216,9 +1291,10 @@ export function registerOutputRoutes(r: ApiRegistry) {
       const rows = members.map((m) => {
         const row: Record<string, string> = { code: m.employeeCode, name: m.employeeName, dept: m.departmentName ?? '' };
         for (const [code] of comps) {
-          const l = lines.find((x) => x.employeeId === m.employeeId && x.componentCode === code);
-          row[`c_${code}`] = l ? money(dec(l.amount)) : '';
-          if (l) add(`c_${code}`, dec(l.amount));
+          const matching = expandedRegLines.filter((x) => x.employeeId === m.employeeId && x.componentCode === code);
+          const sum = matching.reduce((acc, x) => acc.add(dec(x.amount)), new Dec(0));
+          row[`c_${code}`] = matching.length ? money(sum) : '';
+          if (matching.length) add(`c_${code}`, sum);
         }
         for (const [k, v] of [['gross', m.gross], ['deductions', m.deductions], ['net', m.net]] as const) {
           row[k] = v === null ? '' : money(dec(v));

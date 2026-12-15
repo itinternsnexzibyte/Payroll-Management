@@ -94,7 +94,7 @@ export function StructureForm() {
           Salaries are not typed component by component. When a salary version is created, the monthly gross (or annual CTC ÷ 12) is split by these lines, and payroll is then calculated from that structure automatically.
         </p>
         <Alert tone="info" className="mb-4">
-          <strong>Special Allowance</strong> is not configured separately — it consists of two components: <strong>1. DA (Dearness Allowance)</strong> and <strong>2. HRA (House Rent Allowance)</strong>. Both are configured below and automatically summed as <em>Special Allowance (DA &amp; HRA)</em> on Payslips and Pay Sheets.
+          <strong>Special Allowance</strong> is classified into two components across the entire platform: <strong>1. DA (Dearness Allowance)</strong> and <strong>2. HRA (House Rent Allowance)</strong>. Both are displayed separately across Salary Structures, Payslips, Pay Sheets, Salary Statements, HR Letters, and Tally JVs.
         </Alert>
         <Checkbox label="Generate salary structures from this template" checked={t.enabled} onChange={(e) => setT({ ...t, enabled: e.target.checked })} />
         <div className="mt-4 overflow-hidden rounded-md border border-line">

@@ -10,16 +10,17 @@ import { amountInWords, type ReportData } from './templates';
 import { renderEmployeeStatementHtml, type EmployeeStatementData, type EmployeeStatementRow } from './statutory-templates';
 import { sendPdf, sendReport } from './report-export';
 import { computeLopBreakdown } from './lop-helper';
+import { isBasicComponent, isConveyanceComponent, isDaComponent, isHraComponent, isLegacySpecialComponent, splitLegacySpecial } from './special-split';
 
 const formatQ = z.enum(['json', 'pdf', 'xlsx']).default('json');
 const canSeeAmounts = (u: AuthUser) => u.permissions.has('payroll.view_amounts');
 const fmtDay = (d: Date) => `${String(d.getUTCDate()).padStart(2, '0')} ${MONTHS[d.getUTCMonth()].slice(0, 3)} ${d.getUTCFullYear()}`;
 
-const isBasic = (code: string, name: string) => /^BASIC$/i.test(code) || /\bbasic\b/i.test(name);
-const isDa = (code: string, name: string) => /^DA$/i.test(code) || /dearness/i.test(name);
-const isHra = (code: string, name: string) => /^HRA$/i.test(code) || /house\s*rent/i.test(name);
-const isSpecial = (code: string, name: string) => /^SPECIAL/i.test(code) || /special/i.test(name);
-const isConv = (code: string, name: string) => /^CONV/i.test(code) || /conveyance/i.test(name);
+const isBasic = isBasicComponent;
+const isDa = isDaComponent;
+const isHra = isHraComponent;
+const isSpecial = isLegacySpecialComponent;
+const isConv = isConveyanceComponent;
 
 export function registerEmployeeStatementRoutes(r: ApiRegistry) {
   r.add({
@@ -67,6 +68,8 @@ export function registerEmployeeStatementRoutes(r: ApiRegistry) {
 
       let totRate = new Dec(0);
       let totBasic = new Dec(0);
+      let totDa = new Dec(0);
+      let totHra = new Dec(0);
       let totSpecial = new Dec(0);
       let totConv = new Dec(0);
       let totOtherEarn = new Dec(0);
@@ -106,16 +109,23 @@ export function registerEmployeeStatementRoutes(r: ApiRegistry) {
         });
 
         let basic = new Dec(0);
-        let special = new Dec(0);
+        let da = new Dec(0);
+        let hra = new Dec(0);
         let conveyance = new Dec(0);
         let otherEarning = new Dec(0);
         for (const l of earnLines) {
           const amt = new Dec(l.amount.toString());
           if (isBasic(l.componentCode, l.componentName)) basic = basic.add(amt);
-          else if (isSpecial(l.componentCode, l.componentName) || isDa(l.componentCode, l.componentName) || isHra(l.componentCode, l.componentName)) special = special.add(amt);
-          else if (isConv(l.componentCode, l.componentName)) conveyance = conveyance.add(amt);
+          else if (isDa(l.componentCode, l.componentName)) da = da.add(amt);
+          else if (isHra(l.componentCode, l.componentName)) hra = hra.add(amt);
+          else if (isSpecial(l.componentCode, l.componentName)) {
+            const sp = splitLegacySpecial(amt);
+            da = da.add(sp.da);
+            hra = hra.add(sp.hra);
+          } else if (isConv(l.componentCode, l.componentName)) conveyance = conveyance.add(amt);
           else otherEarning = otherEarning.add(amt);
         }
+        const special = da.add(hra);
 
         let epf = new Dec(0);
         let esi = new Dec(0);
@@ -163,6 +173,8 @@ export function registerEmployeeStatementRoutes(r: ApiRegistry) {
 
         totRate = totRate.add(lopInfo.monthlyRateTotal);
         totBasic = totBasic.add(basic);
+        totDa = totDa.add(da);
+        totHra = totHra.add(hra);
         totSpecial = totSpecial.add(special);
         totConv = totConv.add(conveyance);
         totOtherEarn = totOtherEarn.add(otherEarning);
@@ -192,6 +204,8 @@ export function registerEmployeeStatementRoutes(r: ApiRegistry) {
           monthlyRate: money(lopInfo.monthlyRateTotal),
           lopDeduction: money(lopDedDec),
           basic: money(basic),
+          da: money(da),
+          hra: money(hra),
           special: money(special),
           conveyance: money(conveyance),
           otherEarning: money(otherEarning),
@@ -243,6 +257,8 @@ export function registerEmployeeStatementRoutes(r: ApiRegistry) {
             monthlyRate: money(totRate),
             lopDeduction: money(totLopDed),
             basic: money(totBasic),
+            da: money(totDa),
+            hra: money(totHra),
             special: money(totSpecial),
             conveyance: money(totConv),
             otherEarning: money(totOtherEarn),
@@ -283,7 +299,8 @@ export function registerEmployeeStatementRoutes(r: ApiRegistry) {
           { header: 'Monthly Rate', key: 'monthlyRate', numeric: true },
           { header: 'LOP Deduction', key: 'lopDeduction', numeric: true },
           { header: 'Basic', key: 'basic', numeric: true },
-          { header: 'Special Allowance (DA & HRA)', key: 'special', numeric: true },
+          { header: 'Dearness Allowance (DA)', key: 'da', numeric: true },
+          { header: 'House Rent Allowance (HRA)', key: 'hra', numeric: true },
           { header: 'Conveyance', key: 'conveyance', numeric: true },
           { header: 'Gross Earned', key: 'gross', numeric: true },
           { header: 'EPF', key: 'epf', numeric: true },
@@ -303,7 +320,8 @@ export function registerEmployeeStatementRoutes(r: ApiRegistry) {
           monthlyRate: row.monthlyRate ?? row.gross,
           lopDeduction: row.lopDeduction ?? '0.00',
           basic: row.basic,
-          special: row.special,
+          da: row.da ?? '0.00',
+          hra: row.hra ?? '0.00',
           conveyance: row.conveyance,
           gross: row.gross,
           epf: row.epf,
@@ -323,7 +341,8 @@ export function registerEmployeeStatementRoutes(r: ApiRegistry) {
           monthlyRate: money(totRate),
           lopDeduction: money(totLopDed),
           basic: money(totBasic),
-          special: money(totSpecial),
+          da: money(totDa),
+          hra: money(totHra),
           conveyance: money(totConv),
           gross: money(totGross),
           epf: money(totEpf),
