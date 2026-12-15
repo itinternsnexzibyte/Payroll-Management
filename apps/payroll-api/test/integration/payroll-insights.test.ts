@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Agent } from 'supertest';
 import { prisma, Prisma } from '../../src/db';
+import { ensureDaHraSalaryStructure } from '../../src/database-bootstrap';
 import { setBankKeyForTests } from '../../src/bank/crypto';
 import { payslipData } from '../../src/output/routes';
 import { login, ORIGIN, resetDb } from '../helpers';
@@ -440,5 +441,57 @@ describe('all 7 statutory & payroll PDF document generations', () => {
     expect(stmtJson.body.subtitle).not.toMatch(/generated\s+\d{4}-/i);
     const stmtPdf = await getPdf(`/reports/employee-statement?employeeId=${emp.high}&year=2026&format=pdf`);
     expectValidPdf(stmtPdf);
+
+    // 12. Startup bootstrap upgrades legacy SPECIAL + activates next-day Version 2 without tripping trg_salary_values_immutable
+    const specialComp = await prisma.salaryComponent.findUniqueOrThrow({ where: { code: 'SPECIAL' } });
+    const basicComp = await prisma.salaryComponent.findUniqueOrThrow({ where: { code: 'BASIC' } });
+    await prisma.salaryComponent.update({ where: { id: specialComp.id }, data: { active: true } });
+    const bootEmp = await post(admin, '/employees', { employeeCode: 'BOOT-1', fullName: 'Bootstrap Test', joiningDate: '2026-01-01' });
+    expect(bootEmp.status).toBe(201);
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const tomorrowIso = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    const bv1 = await prisma.salaryVersion.create({
+      data: {
+        employeeId: bootEmp.body.id,
+        versionNo: 1,
+        effectiveFrom: new Date(`${todayIso}T00:00:00Z`),
+        effectiveTo: new Date(`${todayIso}T00:00:00Z`),
+        changeReason: 'Legacy v1',
+        values: {
+          create: [
+            { componentId: basicComp.id, value: new Prisma.Decimal(25000) },
+            { componentId: specialComp.id, value: new Prisma.Decimal(20) },
+          ],
+        },
+      },
+    });
+    const bv2 = await prisma.salaryVersion.create({
+      data: {
+        employeeId: bootEmp.body.id,
+        versionNo: 2,
+        effectiveFrom: new Date(`${tomorrowIso}T00:00:00Z`),
+        changeReason: 'New Structure',
+        values: {
+          create: [
+            { componentId: basicComp.id, value: new Prisma.Decimal(25000) },
+            { componentId: specialComp.id, value: new Prisma.Decimal(0) },
+          ],
+        },
+      },
+    });
+    expect(bv1.versionNo).toBe(1);
+    expect(bv2.versionNo).toBe(2);
+
+    await ensureDaHraSalaryStructure({ info: () => undefined } as never);
+
+    const bootSal = await admin.get(`/employees/${bootEmp.body.id}/salary`);
+    expect(bootSal.status).toBe(200);
+    expect(bootSal.body.current.versionNo).toBe(2);
+    expect(bootSal.body.current.effectiveFrom).toBe(todayIso);
+    expect(bootSal.body.upcoming).toEqual([]);
+    const bootCodes = bootSal.body.current.values.map((v: { code: string }) => v.code);
+    expect(bootCodes).toContain('DA');
+    expect(bootCodes).toContain('HRA');
+    expect(bootCodes).not.toContain('SPECIAL');
   }, 60_000);
 });

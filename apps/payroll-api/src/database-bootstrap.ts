@@ -14,10 +14,10 @@ export const isDatabasePrepared = () => prepared;
 /**
  * Ensures the live salary structure uses DA (20% of Basic) and HRA (30% of Basic) instead of a
  * standalone Special Allowance component on existing installations as soon as the server boots,
- * removes standalone Special Allowance rows from existing employee salary versions, and activates
- * any next-day Version 2 created on the same day as Version 1 immediately from today.
+ * backfills missing DA/HRA rows without mutating immutable salary_values, and activates any
+ * next-day Version 2 immediately from today.
  */
-async function ensureDaHraSalaryStructure(logger: Logger): Promise<void> {
+export async function ensureDaHraSalaryStructure(logger: Pick<Logger, 'info'>): Promise<void> {
   const basic = await prisma.salaryComponent.findUnique({ where: { code: 'BASIC' } });
   if (!basic) return; // Fresh empty DB (before seed) — leave untouched until masters are created.
 
@@ -25,13 +25,35 @@ async function ensureDaHraSalaryStructure(logger: Logger): Promise<void> {
   const allStandaloneSpecials = allComps.filter((c) => isStandaloneSpecialComponent(c));
   const activeStandaloneSpecials = allStandaloneSpecials.filter((c) => c.active);
   const specialIds = allStandaloneSpecials.map((c) => c.id);
+  const existingDa = allComps.find((c) => c.code === 'DA');
+  const existingHra = allComps.find((c) => c.code === 'HRA');
   const savedTplRow = await prisma.payrollSetting.findUnique({ where: { key: 'salaryTemplate' } });
   const savedTpl = savedTplRow?.value as SalaryTemplate | undefined;
   const tplHasSpecial = Boolean(savedTpl?.lines?.some((l) => /^SPECIAL(_|$)/i.test(l.code)));
 
-  const staleSpecialValues = specialIds.length
-    ? await prisma.salaryValue.findMany({ where: { componentId: { in: specialIds } }, select: { id: true, salaryVersionId: true } })
+  const versionsWithSpecial = specialIds.length
+    ? [
+        ...new Set(
+          (await prisma.salaryValue.findMany({ where: { componentId: { in: specialIds } }, select: { salaryVersionId: true } })).map(
+            (v) => v.salaryVersionId,
+          ),
+        ),
+      ]
     : [];
+
+  let versionsNeedingDaHra: string[] = [];
+  if (versionsWithSpecial.length) {
+    if (!existingDa || !existingHra) {
+      versionsNeedingDaHra = versionsWithSpecial;
+    } else {
+      const existingVals = await prisma.salaryValue.findMany({
+        where: { salaryVersionId: { in: versionsWithSpecial }, componentId: { in: [existingDa.id, existingHra.id] } },
+        select: { salaryVersionId: true, componentId: true },
+      });
+      const has = new Set(existingVals.map((v) => `${v.salaryVersionId}:${v.componentId}`));
+      versionsNeedingDaHra = versionsWithSpecial.filter((vid) => !has.has(`${vid}:${existingDa.id}`) || !has.has(`${vid}:${existingHra.id}`));
+    }
+  }
 
   const today = new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
   const futureOpenVersions = await prisma.salaryVersion.findMany({
@@ -39,9 +61,9 @@ async function ensureDaHraSalaryStructure(logger: Logger): Promise<void> {
     orderBy: [{ employeeId: 'asc' }, { versionNo: 'desc' }],
   });
 
-  if (!activeStandaloneSpecials.length && !tplHasSpecial && !staleSpecialValues.length && !futureOpenVersions.length) return;
+  if (!activeStandaloneSpecials.length && !tplHasSpecial && !versionsNeedingDaHra.length && !futureOpenVersions.length) return;
 
-  let cleanedVersions = 0;
+  let backfilledVersions = 0;
   let activatedVersions = 0;
 
   await prisma.$transaction(async (tx) => {
@@ -89,23 +111,26 @@ async function ensureDaHraSalaryStructure(logger: Logger): Promise<void> {
       });
     }
 
-    if (staleSpecialValues.length) {
-      const affectedVersionIds = [...new Set(staleSpecialValues.map((v) => v.salaryVersionId))];
+    // Only INSERT missing DA/HRA values (never UPDATE/DELETE employee_salary_values due to trg_salary_values_immutable).
+    // Standalone SPECIAL is already deactivated above and filtered from API/UI responses.
+    if (versionsNeedingDaHra.length) {
       const existingDaHra = await tx.salaryValue.findMany({
-        where: { salaryVersionId: { in: affectedVersionIds }, componentId: { in: [daComp.id, hraComp.id] } },
+        where: { salaryVersionId: { in: versionsNeedingDaHra }, componentId: { in: [daComp.id, hraComp.id] } },
         select: { salaryVersionId: true, componentId: true },
       });
       const hasComp = new Set(existingDaHra.map((v) => `${v.salaryVersionId}:${v.componentId}`));
-      for (const vid of affectedVersionIds) {
+      for (const vid of versionsNeedingDaHra) {
+        let added = false;
         if (!hasComp.has(`${vid}:${daComp.id}`)) {
           await tx.salaryValue.create({ data: { salaryVersionId: vid, componentId: daComp.id, value: new Prisma.Decimal(20) } });
+          added = true;
         }
         if (!hasComp.has(`${vid}:${hraComp.id}`)) {
           await tx.salaryValue.create({ data: { salaryVersionId: vid, componentId: hraComp.id, value: new Prisma.Decimal(30) } });
+          added = true;
         }
+        if (added) backfilledVersions++;
       }
-      await tx.salaryValue.deleteMany({ where: { id: { in: staleSpecialValues.map((v) => v.id) } } });
-      cleanedVersions = affectedVersionIds.length;
     }
 
     for (const latest of futureOpenVersions) {
@@ -132,7 +157,7 @@ async function ensureDaHraSalaryStructure(logger: Logger): Promise<void> {
   });
 
   logger.info(
-    { cleanedVersions, activatedVersions },
+    { backfilledVersions, activatedVersions },
     'Upgraded salary structure to classify Special Allowance into DA (20%) and HRA (30%) and activated pending structure versions',
   );
 }
