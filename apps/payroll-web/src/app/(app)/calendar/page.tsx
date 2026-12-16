@@ -73,7 +73,7 @@ export default function CalendarPage() {
       <PageHeader
         title="Calendar"
         description="Shared events, events assigned to you, and your own personal events. Changes to shared or assigned events send in-app notifications."
-        breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Calendar' }]}
+        breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Calendar' }]}
       />
       <CalendarWorkspace />
     </RequirePermission>

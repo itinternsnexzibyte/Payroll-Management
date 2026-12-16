@@ -3,6 +3,7 @@ import request from 'supertest';
 import { prisma } from '../../src/db';
 import { app, login, ORIGIN, PASSWORD, resetDb } from '../helpers';
 import { createUser } from '../../src/bootstrap';
+import { currentCompanyId } from '../../src/tenant';
 
 beforeAll(resetDb);
 
@@ -34,7 +35,7 @@ describe('authentication and session security', () => {
 
   it('blocks disabled accounts', async () => {
     await createUser('disabled@test.local', 'Disabled', 'PAYROLL_USER', PASSWORD, false);
-    await prisma.user.update({ where: { email: 'disabled@test.local' }, data: { status: 'DISABLED' } });
+    await prisma.user.update({ where: { companyId_email: { companyId: currentCompanyId(), email: 'disabled@test.local' } }, data: { status: 'DISABLED' } });
     const res = await request(app).post('/auth/login').set('Origin', ORIGIN).send({ email: 'disabled@test.local', password: PASSWORD });
     expect(res.status).toBe(403);
     expect(res.body.error.code).toBe('ACCOUNT_DISABLED');

@@ -77,8 +77,8 @@ describe('Private client profiles and documents', () => {
     expect(uploaded.status, JSON.stringify(uploaded.body)).toBe(201);
     expect(uploaded.body).toMatchObject({ clientId, category: 'AADHAAR', contentType: 'application/pdf' });
 
-    const row = await prisma.clientDocument.findUniqueOrThrow({ where: { id: uploaded.body.id }, select: { storedName: true } });
-    const stored = await readFile(path.join(process.cwd(), '.data', 'private-client-files', row.storedName));
+    const row = await prisma.clientDocument.findUniqueOrThrow({ where: { id: uploaded.body.id }, select: { companyId: true, storedName: true } });
+    const stored = await readFile(path.join(process.cwd(), '.data', 'private-client-files', 'company', row.companyId, row.storedName));
     expect(stored.toString()).not.toContain('private identity material');
 
     expect((await manager.get(`/clients/${clientId}/documents`)).body).toEqual([]);

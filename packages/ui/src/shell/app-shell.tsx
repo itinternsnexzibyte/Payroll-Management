@@ -186,18 +186,29 @@ export function AppShell({ brand, nav, children, banner, notifications = true }:
   const activeItem = visible.find((n) => n.href === activeHref);
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 
+  const activeCompanyName = user.company?.name ?? brand.company;
+  const activeCompanyLogo = user.company?.logoDataUrl ?? null;
+
   const sidebar = (
     <nav aria-label="Main navigation" className="flex h-full flex-col">
       <div className={cn('flex h-16 items-center gap-3 border-b border-white/10 px-4', collapsed && 'justify-center px-2')}>
-        {brand.logoImage && !collapsed ? (
-          <img src={brand.logoImage.src} alt={brand.logoImage.alt} title={brand.appName} width={756} height={210} className="h-10 w-auto max-w-[210px] object-contain object-left" />
+        {activeCompanyLogo && !collapsed ? (
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/95 p-1">
+              <img src={activeCompanyLogo} alt={activeCompanyName} className="max-h-7 w-auto max-w-7 object-contain" />
+            </div>
+            <span className="min-w-0 leading-tight">
+              <span className="block truncate text-[13px] font-semibold text-white" title={activeCompanyName}>{activeCompanyName}</span>
+              <span className="block text-[10px] uppercase tracking-[0.12em] text-accent/90">{brand.appName}</span>
+            </span>
+          </div>
         ) : (
           <>
             <span className="shrink-0">{brand.logo}</span>
             {!collapsed && (
-              <span className="leading-tight">
-                <span className="block text-[15px] font-semibold text-white">{brand.appName}</span>
-                <span className="block text-[11px] uppercase tracking-[0.12em] text-accent/90">{brand.company}</span>
+              <span className="min-w-0 leading-tight">
+                <span className="block truncate text-[14px] font-semibold text-white" title={activeCompanyName}>{activeCompanyName}</span>
+                <span className="block text-[10px] uppercase tracking-[0.12em] text-accent/90">{brand.appName}</span>
               </span>
             )}
           </>
@@ -269,6 +280,11 @@ export function AppShell({ brand, nav, children, banner, notifications = true }:
           );
         })}
       </div>
+      {!collapsed && (
+        <div className="border-t border-white/10 px-4 py-2.5 text-[10px] text-haze/75">
+          Powered by <span className="font-medium text-white/85">Nexzibyte Solutions Pvt Ltd</span>
+        </div>
+      )}
       <button onClick={toggle} className="hidden items-center gap-2 border-t border-white/10 px-4 py-3 text-xs text-haze transition-colors hover:text-white lg:flex" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
         {collapsed ? <ChevronsRight className="mx-auto h-4 w-4" /> : <><ChevronsLeft className="h-4 w-4" /> Collapse</>}
       </button>

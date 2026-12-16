@@ -6,6 +6,7 @@ import { Dec } from '@nexzi/server-core';
 import { prisma, Prisma } from '../../src/db';
 import { computeProfessionalTax } from '../../src/compliance/routes';
 import { login, ORIGIN, resetDb } from '../helpers';
+import { currentCompanyId } from '../../src/tenant';
 
 let admin: Agent;
 let emp1Id: string;
@@ -93,7 +94,7 @@ beforeAll(async () => {
   expect(e2.status).toBe(201);
   emp2Id = e2.body.id;
 
-  const ptComp = await prisma.salaryComponent.findUniqueOrThrow({ where: { code: 'PT' } });
+  const ptComp = await prisma.salaryComponent.findUniqueOrThrow({ where: { companyId_code: { companyId: currentCompanyId(), code: 'PT' } } });
   await post(admin, `/employees/${emp1Id}/salary`, {
     effectiveFrom: '2026-01-01',
     changeReason: 'Initial',

@@ -2,9 +2,11 @@ import { hashPassword, passwordSchema } from '@nexzi/server-core';
 import type { Logger } from 'pino';
 import { createUser, ensureRoles } from './bootstrap';
 import { ensureDefaultChecklist } from './knowledge/routes';
-import { prisma, Prisma } from './db';
+import { prisma, Prisma, rawPrisma } from './db';
 import { isStandaloneSpecialComponent } from './modules/salary-template';
 import type { SalaryTemplate } from './settings';
+import { ensureCompanies } from './companies/routes';
+import { currentCompanyId, runWithTenant } from './tenant';
 
 let preparation: Promise<void> | undefined;
 let prepared = false;
@@ -18,7 +20,8 @@ export const isDatabasePrepared = () => prepared;
  * next-day Version 2 immediately from today.
  */
 export async function ensureDaHraSalaryStructure(logger: Pick<Logger, 'info'>): Promise<void> {
-  const basic = await prisma.salaryComponent.findUnique({ where: { code: 'BASIC' } });
+  const companyId = currentCompanyId();
+  const basic = await prisma.salaryComponent.findUnique({ where: { companyId_code: { companyId, code: 'BASIC' } } });
   if (!basic) return; // Fresh empty DB (before seed) — leave untouched until masters are created.
 
   const allComps = await prisma.salaryComponent.findMany();
@@ -27,7 +30,7 @@ export async function ensureDaHraSalaryStructure(logger: Pick<Logger, 'info'>): 
   const specialIds = allStandaloneSpecials.map((c) => c.id);
   const existingDa = allComps.find((c) => c.code === 'DA');
   const existingHra = allComps.find((c) => c.code === 'HRA');
-  const savedTplRow = await prisma.payrollSetting.findUnique({ where: { key: 'salaryTemplate' } });
+  const savedTplRow = await prisma.payrollSetting.findUnique({ where: { companyId_key: { companyId, key: 'salaryTemplate' } } });
   const savedTpl = savedTplRow?.value as SalaryTemplate | undefined;
   const tplHasSpecial = Boolean(savedTpl?.lines?.some((l) => /^SPECIAL(_|$)/i.test(l.code)));
 
@@ -68,7 +71,7 @@ export async function ensureDaHraSalaryStructure(logger: Pick<Logger, 'info'>): 
 
   await prisma.$transaction(async (tx) => {
     const daComp = await (async () => {
-      const existing = await tx.salaryComponent.findUnique({ where: { code: 'DA' } });
+      const existing = await tx.salaryComponent.findUnique({ where: { companyId_code: { companyId, code: 'DA' } } });
       if (existing) {
         return tx.salaryComponent.update({
           where: { id: existing.id },
@@ -81,7 +84,7 @@ export async function ensureDaHraSalaryStructure(logger: Pick<Logger, 'info'>): 
     })();
 
     const hraComp = await (async () => {
-      const existing = await tx.salaryComponent.findUnique({ where: { code: 'HRA' } });
+      const existing = await tx.salaryComponent.findUnique({ where: { companyId_code: { companyId, code: 'HRA' } } });
       if (existing) {
         return tx.salaryComponent.update({
           where: { id: existing.id },
@@ -106,7 +109,7 @@ export async function ensureDaHraSalaryStructure(logger: Pick<Logger, 'info'>): 
       if (!nextLines.some((l) => l.code === 'HRA')) toInsert.push({ code: 'HRA', method: 'RATE', value: 30 });
       nextLines.splice(insertAt, 0, ...toInsert);
       await tx.payrollSetting.update({
-        where: { key: 'salaryTemplate' },
+        where: { companyId_key: { companyId, key: 'salaryTemplate' } },
         data: { value: { ...savedTpl, lines: nextLines } as unknown as Prisma.InputJsonValue },
       });
     }
@@ -162,39 +165,90 @@ export async function ensureDaHraSalaryStructure(logger: Pick<Logger, 'info'>): 
   );
 }
 
+async function ensureBootstrapAdminForCompany(
+  companyId: string,
+  companyName: string,
+  emailRaw: string | undefined,
+  password: string,
+  name: string,
+  forceReset: boolean,
+  logger: Logger,
+) {
+  const email = emailRaw?.trim();
+  if (!email) return;
+  if (!passwordSchema.safeParse(password).success) {
+    logger.error({ companyId, companyName }, 'Bootstrap admin password is missing or too weak — Administrator not created');
+    return;
+  }
+  const existing = await rawPrisma.user.findFirst({
+    where: { companyId, email: { equals: email, mode: 'insensitive' } },
+    include: { role: true },
+  });
+  if (!existing) {
+    await createUser(email, name, 'ADMIN', password, false, false, companyId);
+    logger.info({ companyId, companyName, email }, 'Company Administrator created');
+  } else if (forceReset) {
+    await rawPrisma.user.update({
+      where: { id: existing.id },
+      data: {
+        passwordHash: await hashPassword(password),
+        failedLoginCount: 0,
+        lockedUntil: null,
+        mustChangePassword: false,
+      },
+    });
+    logger.warn({ companyId, companyName, email }, 'Administrator password reset via force-reset flag');
+  }
+}
+
 export function prepareDatabase(logger: Logger): Promise<void> {
   if (!preparation) {
     preparation = (async () => {
-      await ensureRoles();
-      await ensureDefaultChecklist();
-      await ensureDaHraSalaryStructure(logger);
+      const companies = await ensureCompanies(logger);
+      for (const c of companies) {
+        await ensureRoles(c.id);
+        await runWithTenant(c.id, async () => {
+          await ensureDefaultChecklist();
+          await ensureDaHraSalaryStructure(logger);
+        });
+      }
 
-      const email = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim();
-      if (email) {
-        const password = process.env.BOOTSTRAP_ADMIN_PASSWORD ?? '';
-        if (!passwordSchema.safeParse(password).success) {
-          logger.error('BOOTSTRAP_ADMIN_PASSWORD is missing or too weak — first Administrator not created');
-        } else {
-          const existing = await prisma.user.findFirst({
-            where: { email: { equals: email, mode: 'insensitive' } },
-            include: { role: true },
-          });
-          if (!existing) {
-            await createUser(email, process.env.BOOTSTRAP_ADMIN_NAME?.trim() || 'Administrator', 'ADMIN', password, false);
-            logger.info({ email }, 'First Administrator created');
-          } else if (process.env.BOOTSTRAP_ADMIN_FORCE_RESET === 'true') {
-            await prisma.user.update({
-              where: { id: existing.id },
-              data: {
-                passwordHash: await hashPassword(password),
-                failedLoginCount: 0,
-                lockedUntil: null,
-                mustChangePassword: false,
-              },
-            });
-            logger.warn({ email }, 'Administrator password reset because BOOTSTRAP_ADMIN_FORCE_RESET=true');
-          }
-        }
+      const c1 = companies.find((c) => c.slot === 1);
+      const c2 = companies.find((c) => c.slot === 2);
+      const c3 = companies.find((c) => c.slot === 3);
+
+      if (c1) {
+        await ensureBootstrapAdminForCompany(
+          c1.id,
+          c1.name,
+          process.env.BOOTSTRAP_ADMIN_EMAIL,
+          process.env.BOOTSTRAP_ADMIN_PASSWORD ?? '',
+          process.env.BOOTSTRAP_ADMIN_NAME?.trim() || 'Administrator',
+          process.env.BOOTSTRAP_ADMIN_FORCE_RESET === 'true',
+          logger,
+        );
+      }
+      if (c2) {
+        await ensureBootstrapAdminForCompany(
+          c2.id,
+          c2.name,
+          process.env.COMPANY_2_ADMIN_EMAIL,
+          process.env.COMPANY_2_ADMIN_PASSWORD ?? '',
+          process.env.COMPANY_2_ADMIN_NAME?.trim() || 'Company 2 Administrator',
+          process.env.COMPANY_2_ADMIN_FORCE_RESET === 'true',
+          logger,
+        );
+      }
+      if (c3) {
+        await ensureBootstrapAdminForCompany(
+          c3.id,
+          c3.name,
+          process.env.COMPANY_3_ADMIN_EMAIL,
+          process.env.COMPANY_3_ADMIN_PASSWORD ?? '',
+          process.env.COMPANY_3_ADMIN_NAME?.trim() || 'Company 3 Administrator',
+          process.env.COMPANY_3_ADMIN_FORCE_RESET === 'true',
+          logger,
+        );
       }
       prepared = true;
     })().catch((err) => {
@@ -213,7 +267,7 @@ export async function cleanupExpiredAuthRecords(logger: Pick<Logger, 'info' | 'e
   if (cleanupRunning) return;
   cleanupRunning = true;
   try {
-    const counts = await prisma.$transaction(async (tx) => {
+    const counts = await rawPrisma.$transaction(async (tx) => {
       const [{ locked }] = await tx.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_xact_lock(${CLEANUP_LOCK_ID}) AS locked`;
       if (!locked) return null;
       const now = new Date();

@@ -8,6 +8,7 @@ import { AppError, dec, idParam, isoDate, listQuery, money, notFound, skipTake, 
 import { prisma, Prisma } from '../db';
 import { audit } from '../audit';
 import { notifyLeaveDecision } from '../notify';
+import { currentCompanyId } from '../tenant';
 
 const VIEW = ['leave.view', 'leave.manage', 'leave.approve'];
 const daysValue = z.string().trim().regex(/^\d{1,3}(\.5|\.0)?$/, 'Use whole or half days, for example 1 or 1.5.');
@@ -154,7 +155,7 @@ export function registerLeaveRoutes(r: ApiRegistry) {
     status: 201,
     body: typeBody,
     handler: async ({ body, user, ip }) => {
-      if (await prisma.leaveType.findUnique({ where: { code: body.code } })) throw new AppError('CONFLICT', `Leave type ${body.code} already exists.`, { fields: [{ path: 'code', message: 'Already used.' }] });
+      if (await prisma.leaveType.findUnique({ where: { companyId_code: { companyId: currentCompanyId(), code: body.code } } })) throw new AppError('CONFLICT', `Leave type ${body.code} already exists.`, { fields: [{ path: 'code', message: 'Already used.' }] });
       const t = await prisma.leaveType.create({ data: { ...body, annualDays: body.annualDays ? new Prisma.Decimal(body.annualDays) : null } });
       await audit.write({ actorId: user.id, action: 'leave.type_created', entity: 'leave_type', entityId: t.id, after: { code: t.code, name: t.name, paid: t.paid, annualDays: body.annualDays ?? null }, ip });
       return { ...t, annualDays: t.annualDays?.toString() ?? null };

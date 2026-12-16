@@ -68,7 +68,7 @@ export default function FnfPage() {
       <PageHeader
         title="Full & Final settlement"
         description="Compute prorated final salary, paid leave encashment, statutory gratuity, and automatic recovery of outstanding salary advances — then download a branded F&F Settlement PDF."
-        breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Full & Final settlement' }]}
+        breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Full & Final settlement' }]}
       />
       <Workspace />
     </RequirePermission>

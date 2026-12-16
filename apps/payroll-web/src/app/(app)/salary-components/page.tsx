@@ -49,7 +49,7 @@ function ComponentsList() {
       <PageHeader
         title="Salary components"
         description="Earnings and deductions that make up salary structures. Special Allowance is classified into 1. DA (20%) and 2. HRA (30%)."
-        breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Salary components' }]}
+        breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Salary components' }]}
         actions={
           can('salary.manage') && (
             <Button icon={<Plus className="h-4 w-4" />} onClick={() => setEditing('new')}>

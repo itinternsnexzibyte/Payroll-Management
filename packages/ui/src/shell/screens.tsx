@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { ShieldCheck, UserRound } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, ShieldCheck, UserRound } from 'lucide-react';
 import { cn } from '../lib/format';
 import { ApiError, isServerUnavailable, post, waitForServer } from '../lib/api';
 import { Alert, Button, Field, Input } from '../components/primitives';
@@ -55,13 +55,47 @@ export function PortalSwitch({ value, onChange, label, adminDisabled }: { value:
   );
 }
 
-/** Sign-in screen with lockout / expiry messaging, and optional Employee / Administrator sign-in choice. */
-export function LoginScreen({ appName, tagline, company, logo, brandLogo, features, hideEmployeePortal = false }: { appName: string; tagline: string; company: string; logo: ReactNode; brandLogo?: BrandLogo; features: string[]; hideEmployeePortal?: boolean }) {
+export interface PoweredByBrand {
+  label: string;
+  lightLogo: string;
+  darkLogo: string;
+  alt: string;
+}
+
+/** Sign-in screen with dynamic company branding, password visibility toggle, and NexziByte powered-by footer. */
+export function LoginScreen({
+  appName,
+  tagline,
+  company,
+  companySlug,
+  logo,
+  brandLogo,
+  poweredBy,
+  backHref,
+  backLabel = 'Back to Company Selection',
+  defaultRedirect = '/dashboard',
+  features,
+  hideEmployeePortal = false,
+}: {
+  appName: string;
+  tagline: string;
+  company: string;
+  companySlug?: string;
+  logo: ReactNode;
+  brandLogo?: BrandLogo;
+  poweredBy?: PoweredByBrand;
+  backHref?: string;
+  backLabel?: string;
+  defaultRedirect?: string;
+  features: string[];
+  hideEmployeePortal?: boolean;
+}) {
   const router = useRouter();
   const params = useSearchParams();
   const qc = useQueryClient();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -81,7 +115,8 @@ export function LoginScreen({ appName, tagline, company, logo, brandLogo, featur
     const next = new URLSearchParams(params.toString());
     if (p === 'ADMIN') next.set('as', 'admin');
     else next.delete('as');
-    router.replace(`/login${next.toString() ? `?${next}` : ''}`, { scroll: false });
+    const base = companySlug ? `/company/${encodeURIComponent(companySlug)}/login` : '/login';
+    router.replace(`${base}${next.toString() ? `?${next}` : ''}`, { scroll: false });
   };
 
   const submit = async (e: FormEvent) => {
@@ -93,7 +128,12 @@ export function LoginScreen({ appName, tagline, company, logo, brandLogo, featur
     setFormError(null);
     if (Object.keys(fe).length) return;
     setBusy(true);
-    const payload = hideEmployeePortal ? { email: email.trim(), password } : { email: email.trim(), password, portal };
+    const payload = {
+      email: email.trim(),
+      password,
+      ...(hideEmployeePortal ? {} : { portal }),
+      ...(companySlug ? { companySlug } : {}),
+    };
     const signIn = () => post<{ user: { mustChangePassword: boolean } }>('/auth/login', payload);
     try {
       let res;
@@ -110,7 +150,8 @@ export function LoginScreen({ appName, tagline, company, logo, brandLogo, featur
       }
       qc.clear();
       const next = params.get('next');
-      const destination = res.user.mustChangePassword ? '/change-password' : next && next.startsWith('/') && !next.startsWith('//') ? next : '/';
+      const safeNext = next && next.startsWith('/') && !next.startsWith('//') && next !== '/' && !next.startsWith('/company/') && !next.startsWith('/login') ? next : null;
+      const destination = res.user.mustChangePassword ? '/change-password' : safeNext ?? defaultRedirect;
       window.location.assign(destination);
     } catch (err) {
       setFormError(err instanceof ApiError ? err.message : 'Sign-in failed. Please try again.');
@@ -121,17 +162,30 @@ export function LoginScreen({ appName, tagline, company, logo, brandLogo, featur
     }
   };
 
+  const signupQuery = new URLSearchParams();
+  if ((hideEmployeePortal || portal === 'ADMIN') && signupCfg.data?.adminSignup !== 'off') signupQuery.set('as', 'admin');
+  if (companySlug) signupQuery.set('company', companySlug);
+  const signupHref = `/signup${signupQuery.toString() ? `?${signupQuery.toString()}` : ''}`;
+
   return (
     <div className="grid min-h-screen lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
       <div className="relative hidden flex-col justify-between overflow-hidden bg-navy p-12 text-white lg:flex">
         <BrandPanelArt />
-        <div className="relative z-10 flex items-center gap-3">
+        <div className="relative z-10 flex items-center gap-3.5">
           {brandLogo ? (
-            <img src={brandLogo.light} alt={brandLogo.alt} width={756} height={210} className="h-14 w-auto" />
+            <div className="flex items-center gap-3.5">
+              <div className="flex h-14 max-w-[240px] items-center rounded-xl bg-white/95 px-3.5 py-2 shadow-sm">
+                <img src={brandLogo.light} alt={brandLogo.alt} className="max-h-10 w-auto max-w-[200px] object-contain" />
+              </div>
+              <span className="max-w-[220px] text-xs font-semibold uppercase leading-snug tracking-[0.14em] text-accent">{company}</span>
+            </div>
           ) : (
             <>
               {logo}
-              <span className="text-xs uppercase tracking-[0.18em] text-accent">{company}</span>
+              <div className="leading-tight">
+                <span className="block text-sm font-semibold tracking-wide text-white">{company}</span>
+                <span className="block text-[11px] uppercase tracking-[0.16em] text-accent">Payroll Portal</span>
+              </div>
             </>
           )}
         </div>
@@ -147,44 +201,90 @@ export function LoginScreen({ appName, tagline, company, logo, brandLogo, featur
             ))}
           </ul>
         </div>
-                      </div>
-      <div className="relative flex items-center justify-center overflow-hidden bg-surface px-6 py-12">
-        <AmbientBackground className="!absolute" />
-        <form onSubmit={submit} className="fx-enter relative z-10 w-full max-w-sm space-y-5 rounded-2xl border border-white bg-white/80 p-8 shadow-[0_30px_60px_-30px_rgb(30_64_175/0.35)] backdrop-blur-xl" noValidate>
-          <div>
-            {brandLogo ? (
-              <img src={brandLogo.dark} alt={brandLogo.alt} width={756} height={210} className="mb-5 h-11 w-auto lg:hidden" />
-            ) : (
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent-ink lg:hidden">{company}</p>
-            )}
-            <h2 className="mt-1 text-[28px] font-semibold tracking-[-0.02em] text-ink">Sign in</h2>
-            <p className="mt-1 text-sm text-muted">
-              {hideEmployeePortal ? `to ${appName}` : `${portal === 'ADMIN' ? 'as an Administrator' : 'as an Employee'} to ${appName}`}
-            </p>
-          </div>
-          {!hideEmployeePortal && <PortalSwitch value={portal} onChange={choosePortal} label="Sign in as" />}
-          {expired && <Alert tone="warning">Your session expired. Please sign in again.</Alert>}
-          {waking && <Alert tone="info" title="Starting the server…">It was asleep after a quiet period. This usually takes under a minute — you will be signed in automatically.</Alert>}
-          {formError && <Alert tone="danger">{formError}</Alert>}
-          <Field label="Email" htmlFor="email" error={errors.email} required>
-            <Input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} invalid={!!errors.email} autoFocus />
-          </Field>
-          <Field label="Password" htmlFor="password" error={errors.password} required>
-            <Input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} invalid={!!errors.password} />
-          </Field>
-          <Button type="submit" className="w-full" loading={busy}>
-            {hideEmployeePortal ? 'Sign in' : portal === 'ADMIN' ? 'Sign in as Administrator' : 'Sign in as Employee'}
-          </Button>
-          <p className="text-center text-xs text-muted">Forgotten your password? Ask an administrator to reset it.</p>
-          {signupCfg.data?.enabled && (!hideEmployeePortal || signupCfg.data.adminSignup !== 'off') && (
-            <p className="border-t border-line pt-4 text-center text-sm text-muted">
-              New here?{' '}
-              <Link href={(hideEmployeePortal || portal === 'ADMIN') && signupCfg.data.adminSignup !== 'off' ? '/signup?as=admin' : '/signup'} className="font-medium text-cobalt hover:underline">
-                {(hideEmployeePortal || portal === 'ADMIN') && signupCfg.data.adminSignup !== 'off' ? 'Request an Administrator account' : 'Create an account'}
-              </Link>
-            </p>
+        <div className="relative z-10">
+          {poweredBy && (
+            <div className="flex items-center gap-3 border-t border-white/15 pt-5 text-xs text-white/75">
+              <span>{poweredBy.label}</span>
+              <img src={poweredBy.lightLogo} alt={poweredBy.alt} width={756} height={210} className="h-6 w-auto object-contain opacity-90" />
+            </div>
           )}
-        </form>
+        </div>
+      </div>
+      <div className="relative flex flex-col items-center justify-between overflow-hidden bg-surface px-6 py-10">
+        <AmbientBackground className="!absolute" />
+        <div className="relative z-10 flex w-full max-w-sm flex-1 flex-col justify-center">
+          <form onSubmit={submit} className="fx-enter w-full space-y-5 rounded-2xl border border-white bg-white/85 p-8 shadow-[0_30px_60px_-30px_rgb(30_64_175/0.35)] backdrop-blur-xl" noValidate>
+            {backHref && (
+              <Link href={backHref} className="inline-flex items-center gap-1.5 text-xs font-medium text-cobalt transition-colors hover:text-primary hover:underline">
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+                {backLabel}
+              </Link>
+            )}
+            <div>
+              <div className="mb-4 flex items-center gap-3 lg:hidden">
+                {brandLogo ? (
+                  <img src={brandLogo.dark} alt={brandLogo.alt} className="h-10 w-auto max-w-[180px] object-contain" />
+                ) : (
+                  <>
+                    {logo}
+                    <span className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">{company}</span>
+                  </>
+                )}
+              </div>
+              <p className="hidden text-xs font-semibold uppercase tracking-[0.14em] text-accent-ink lg:block">{company}</p>
+              <h2 className="mt-1 text-[28px] font-semibold tracking-[-0.02em] text-ink">Sign in</h2>
+              <p className="mt-1 text-sm text-muted">
+                {hideEmployeePortal ? `to ${appName}` : `${portal === 'ADMIN' ? 'as an Administrator' : 'as an Employee'} to ${appName}`}
+              </p>
+            </div>
+            {!hideEmployeePortal && <PortalSwitch value={portal} onChange={choosePortal} label="Sign in as" />}
+            {expired && <Alert tone="warning">Your session expired. Please sign in again.</Alert>}
+            {waking && <Alert tone="info" title="Starting the server…">It was asleep after a quiet period. This usually takes under a minute — you will be signed in automatically.</Alert>}
+            {formError && <Alert tone="danger">{formError}</Alert>}
+            <Field label="Email" htmlFor="email" error={errors.email} required>
+              <Input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} invalid={!!errors.email} autoFocus />
+            </Field>
+            <Field label="Password" htmlFor="password" error={errors.password} required>
+              <div className="relative">
+                <Input
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  className="pr-10"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  invalid={!!errors.password}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((s) => !s)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted hover:text-ink"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
+                </button>
+              </div>
+            </Field>
+            <Button type="submit" className="w-full" loading={busy}>
+              {hideEmployeePortal ? 'Sign in' : portal === 'ADMIN' ? 'Sign in as Administrator' : 'Sign in as Employee'}
+            </Button>
+            <p className="text-center text-xs text-muted">Forgotten your password? Ask your company administrator to reset it.</p>
+            {signupCfg.data?.enabled && (!hideEmployeePortal || signupCfg.data.adminSignup !== 'off') && (
+              <p className="border-t border-line pt-4 text-center text-sm text-muted">
+                New here?{' '}
+                <Link href={signupHref} className="font-medium text-cobalt hover:underline">
+                  {(hideEmployeePortal || portal === 'ADMIN') && signupCfg.data.adminSignup !== 'off' ? 'Request an Administrator account' : 'Create an account'}
+                </Link>
+              </p>
+            )}
+          </form>
+        </div>
+        {poweredBy && (
+          <footer className="relative z-10 mt-8 flex flex-wrap items-center justify-center gap-2.5 text-xs text-muted">
+            <span className="font-medium">{poweredBy.label}</span>
+            <img src={poweredBy.darkLogo} alt={poweredBy.alt} width={756} height={210} className="h-6 w-auto object-contain" />
+          </footer>
+        )}
       </div>
     </div>
   );
@@ -213,7 +313,7 @@ export function ChangePasswordScreen() {
       await post('/auth/change-password', { currentPassword: form.currentPassword, newPassword: form.newPassword });
       toast.success('Password changed. Other sessions were signed out.');
       await refresh();
-      router.replace('/');
+      router.replace('/dashboard');
     } catch (err) {
       if (err instanceof ApiError && err.fields.length) setErrors(err.fieldMap());
       else toast.error(err instanceof ApiError ? err.message : 'Could not change the password.');
@@ -247,7 +347,7 @@ export function ChangePasswordScreen() {
                 Sign out
               </Button>
             ) : (
-              <Link href="/" className="inline-flex h-10 items-center px-2 text-sm text-cobalt hover:underline">
+              <Link href="/dashboard" className="inline-flex h-10 items-center px-2 text-sm text-cobalt hover:underline">
                 Cancel
               </Link>
             )}

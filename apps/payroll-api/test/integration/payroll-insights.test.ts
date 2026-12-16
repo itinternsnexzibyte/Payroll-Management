@@ -11,6 +11,7 @@ import { ensureDaHraSalaryStructure } from '../../src/database-bootstrap';
 import { setBankKeyForTests } from '../../src/bank/crypto';
 import { payslipData } from '../../src/output/routes';
 import { login, ORIGIN, resetDb } from '../helpers';
+import { currentCompanyId } from '../../src/tenant';
 
 let admin: Agent;
 const emp: Record<string, string> = {};
@@ -81,9 +82,9 @@ describe('automatic salary structures', () => {
     expect(std.status).toBe(200);
     expect(std.body.problems).toEqual([]);
     expect(std.body.template.lines.map((l: { code: string }) => l.code)).toEqual(['BASIC', 'DA', 'HRA', 'CONVEYANCE', 'PT']);
-    expect((await prisma.salaryComponent.findUnique({ where: { code: 'SPECIAL' } }))?.active).toBe(false);
-    expect((await prisma.salaryComponent.findUnique({ where: { code: 'DA' } }))?.active).toBe(true);
-    expect((await prisma.salaryComponent.findUnique({ where: { code: 'HRA' } }))?.active).toBe(true);
+    expect((await prisma.salaryComponent.findUnique({ where: { companyId_code: { companyId: currentCompanyId(), code: 'SPECIAL' } } }))?.active).toBe(false);
+    expect((await prisma.salaryComponent.findUnique({ where: { companyId_code: { companyId: currentCompanyId(), code: 'DA' } } }))?.active).toBe(true);
+    expect((await prisma.salaryComponent.findUnique({ where: { companyId_code: { companyId: currentCompanyId(), code: 'HRA' } } }))?.active).toBe(true);
   });
 });
 
@@ -125,7 +126,7 @@ describe('PF / ESI wage band, ECR consistency and automatic payroll', () => {
     expect(res.body.settings.pf).toMatchObject({ employeeRatePercent: 12, employerRatePercent: 13, wageCeiling: 15000, epsRatePercent: 8.33, edliRatePercent: 0.5, adminRatePercent: 0.5 });
     expect(res.body.settings.esi.eligibilityLimit).toBe(21000);
     expect(res.body.problems).toEqual({ PF: [], ESI: [], TDS: [] });
-    expect(await prisma.salaryComponent.findUnique({ where: { code: 'PF' } })).toMatchObject({ basis: 'FORMULA', formulaRef: 'STATUTORY_PF' });
+    expect(await prisma.salaryComponent.findUnique({ where: { companyId_code: { companyId: currentCompanyId(), code: 'PF' } } })).toMatchObject({ basis: 'FORMULA', formulaRef: 'STATUTORY_PF' });
     expect(await prisma.salaryComponent.findFirst({ where: { formulaRef: 'STATUTORY_ESI' } })).not.toBeNull();
   });
 
@@ -443,8 +444,8 @@ describe('all 7 statutory & payroll PDF document generations', () => {
     expectValidPdf(stmtPdf);
 
     // 12. Startup bootstrap upgrades legacy SPECIAL + activates next-day Version 2 without tripping trg_salary_values_immutable
-    const specialComp = await prisma.salaryComponent.findUniqueOrThrow({ where: { code: 'SPECIAL' } });
-    const basicComp = await prisma.salaryComponent.findUniqueOrThrow({ where: { code: 'BASIC' } });
+    const specialComp = await prisma.salaryComponent.findUniqueOrThrow({ where: { companyId_code: { companyId: currentCompanyId(), code: 'SPECIAL' } } });
+    const basicComp = await prisma.salaryComponent.findUniqueOrThrow({ where: { companyId_code: { companyId: currentCompanyId(), code: 'BASIC' } } });
     await prisma.salaryComponent.update({ where: { id: specialComp.id }, data: { active: true } });
     const bootEmp = await post(admin, '/employees', { employeeCode: 'BOOT-1', fullName: 'Bootstrap Test', joiningDate: '2026-01-01' });
     expect(bootEmp.status).toBe(201);

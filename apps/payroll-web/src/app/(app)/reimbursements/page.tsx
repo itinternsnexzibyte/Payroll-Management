@@ -118,7 +118,7 @@ export default function ReimbursementsPage() {
       <PageHeader
         title="Expense reimbursements"
         description="Track travel, internet, medical, LTA & other tax-free expense claims with receipt uploads, approval workflow, and one-click push to open payroll runs."
-        breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Reimbursements' }]}
+        breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Reimbursements' }]}
         actions={<Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>New claim</Button>}
       />
 

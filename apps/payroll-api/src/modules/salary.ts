@@ -4,6 +4,7 @@ import { prisma, Prisma } from '../db';
 import { audit } from '../audit';
 import { FORMULA_REGISTRY } from '../payroll/formulas';
 import { buildStatutoryFormulas, DEFAULT_STATUTORY, STATUTORY_REFS } from '../statutory/rules';
+import { currentCompanyId } from '../tenant';
 
 const STATUTORY_FORMULAS = buildStatutoryFormulas(DEFAULT_STATUTORY);
 const isStatutory = (ref: string | null) => !!ref && (Object.values(STATUTORY_REFS) as string[]).includes(ref);
@@ -53,7 +54,7 @@ async function validateComponent(c: z.infer<typeof componentBase>, code: string)
   if (c.basis === 'INPUT') {
     if (!c.inputKey) fields.push({ path: 'inputKey', message: 'Choose the monthly input that supplies the amount.' });
     else {
-      const def = await prisma.payrollInputDefinition.findUnique({ where: { key: c.inputKey } });
+      const def = await prisma.payrollInputDefinition.findUnique({ where: { companyId_key: { companyId: currentCompanyId(), key: c.inputKey } } });
       if (!def) fields.push({ path: 'inputKey', message: 'Unknown monthly input.' });
       else if (def.dataType !== 'NUMBER') fields.push({ path: 'inputKey', message: 'The monthly input must be numeric.' });
     }
@@ -196,7 +197,7 @@ export function registerSalaryRoutes(r: ApiRegistry) {
     status: 201,
     body: componentBase.extend({ code: z.string().trim().regex(/^[A-Z][A-Z0-9_]{1,39}$/, 'Use upper-case letters, digits and underscores (e.g. BASIC).') }),
     handler: async ({ body, user, ip }) => {
-      if (await prisma.salaryComponent.findUnique({ where: { code: body.code } })) throw new AppError('CONFLICT', `Component code ${body.code} already exists.`, { fields: [{ path: 'code', message: 'Already used.' }] });
+      if (await prisma.salaryComponent.findUnique({ where: { companyId_code: { companyId: currentCompanyId(), code: body.code } } })) throw new AppError('CONFLICT', `Component code ${body.code} already exists.`, { fields: [{ path: 'code', message: 'Already used.' }] });
       await validateComponent(body, body.code);
       const created = await prisma.salaryComponent.create({ data: { ...normaliseComponent(body), code: body.code, createdById: user.id, updatedById: user.id } });
       await audit.write({ actorId: user.id, action: 'salary_component.created', entity: 'salary_component', entityId: created.id, after: created, ip });

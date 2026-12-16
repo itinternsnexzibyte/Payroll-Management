@@ -7,6 +7,7 @@ import { prisma } from '../db';
 import type { PayrollSettings } from '../settings';
 import { calculateRun, employedDaysInMonth, isEligible, selectSalaryVersion, type ComponentDef, type EmployeeCalcInput, type EmployeeResult, type InputDef } from '../payroll/engine';
 import { calcSettingsFor, formulasFor, loadInputDefs } from '../payroll/service';
+import { currentCompanyId } from '../tenant';
 
 export interface SimEmployee extends EmployeeCalcInput {
   employeeName: string;
@@ -45,7 +46,7 @@ export async function livePopulation(year: number, month: number, settings: Payr
     prisma.salaryComponent.findMany({ where: { active: true }, orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }] }),
     loadInputDefs(),
     prisma.employee.findMany({ include: { department: true, salaryVersions: { include: { values: { include: { component: true } } } } }, orderBy: { employeeCode: 'asc' } }),
-    prisma.payrollRun.findUnique({ where: { year_month: { year, month } }, include: { inputs: true } }),
+    prisma.payrollRun.findUnique({ where: { companyId_year_month: { companyId: currentCompanyId(), year, month } }, include: { inputs: true } }),
   ]);
   const components = comps.map(toComponentDef);
   const active = new Set(components.map((c) => c.code));

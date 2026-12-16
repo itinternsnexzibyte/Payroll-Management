@@ -7,6 +7,7 @@ import type { AuditWriter } from './audit';
 
 export interface AuthUser {
   id: string;
+  companyId?: string;
   email: string;
   name: string;
   roleCode: string;
@@ -27,6 +28,8 @@ declare global {
 
 export interface AuthUserRecord {
   id: string;
+  companyId?: string;
+  companyActive?: boolean;
   email: string;
   name: string;
   passwordHash: string;
@@ -44,21 +47,31 @@ export interface AuthUserRecord {
 export interface SessionRecord {
   id: string;
   userId: string;
+  companyId?: string;
   createdAt: Date;
   lastSeenAt: Date;
   expiresAt: Date;
   revokedAt: Date | null;
 }
 
+export interface AuthCompanyRecord {
+  id: string;
+  slug: string;
+  name: string;
+  active: boolean;
+}
+
 /** Persistence adapter implemented by each application against its own database. */
 export interface AuthStore {
-  findUserByEmail(email: string): Promise<AuthUserRecord | null>;
+  /** Optional tenant resolver for multi-company sign-in. */
+  resolveCompany?(companySlug?: string): Promise<AuthCompanyRecord | null>;
+  findUserByEmail(email: string, companyId?: string): Promise<AuthUserRecord | null>;
   findUserById(id: string): Promise<AuthUserRecord | null>;
   setLoginFailure(userId: string, failedLoginCount: number, lockedUntil: Date | null): Promise<void>;
   /** Optional atomic increment + lockout under a row lock so concurrent failed logins cannot bypass lockout. */
   recordLoginFailureAtomically?(userId: string, maxFailedAttempts: number, lockoutMinutes: number, now: Date): Promise<{ failedAttempts: number; lockedUntil: Date | null }>;
   recordLoginSuccess(userId: string): Promise<void>;
-  createSession(data: { userId: string; tokenHash: string; expiresAt: Date; ip: string | null; userAgent: string | null }): Promise<{ id: string }>;
+  createSession(data: { userId: string; companyId?: string; tokenHash: string; expiresAt: Date; ip: string | null; userAgent: string | null }): Promise<{ id: string }>;
   findSessionByTokenHash(tokenHash: string): Promise<SessionRecord | null>;
   touchSession(id: string, at: Date): Promise<void>;
   revokeSession(id: string): Promise<void>;
@@ -107,6 +120,7 @@ export class AuthService {
   toAuthUser(u: AuthUserRecord, sessionId: string): AuthUser {
     return {
       id: u.id,
+      ...(u.companyId ? { companyId: u.companyId } : {}),
       email: u.email,
       name: u.name,
       roleCode: u.roleCode,
@@ -121,13 +135,22 @@ export class AuthService {
   /**
    * @param portal optional sign-in page the user chose: 'ADMIN' accepts only Administrator accounts,
    *   'USER' only non-Administrator accounts. Checked after the password, before any session exists.
+   * @param companySlug optional company slug for multi-company sign-in.
    */
-  async login(req: Request, res: Response, email: string, password: string, portal?: 'ADMIN' | 'USER'): Promise<AuthUser> {
+  async login(req: Request, res: Response, email: string, password: string, portal?: 'ADMIN' | 'USER', companySlug?: string): Promise<AuthUser> {
     const ip = req.ip ?? null;
-    const user = await this.store.findUserByEmail(email.trim().toLowerCase());
-    if (!user) {
+    let resolvedCompany: AuthCompanyRecord | null = null;
+    if (this.store.resolveCompany) {
+      resolvedCompany = await this.store.resolveCompany(companySlug);
+      if (!resolvedCompany || !resolvedCompany.active) {
+        await verifyPassword(password, await getDummyHash());
+        throw new AppError('NOT_FOUND', 'The selected company does not exist or is inactive.');
+      }
+    }
+    const user = await this.store.findUserByEmail(email.trim().toLowerCase(), resolvedCompany?.id);
+    if (!user || (resolvedCompany && user.companyId && user.companyId !== resolvedCompany.id)) {
       await verifyPassword(password, await getDummyHash());
-      await this.audit.write({ actorId: null, action: 'auth.login_failed', entity: 'user', entityId: null, ip, metadata: { reason: 'unknown_user' } });
+      await this.audit.write({ actorId: null, action: 'auth.login_failed', entity: 'user', entityId: null, ip, metadata: { reason: 'unknown_user', ...(resolvedCompany ? { companyId: resolvedCompany.id } : {}) } });
       throw new AppError('INVALID_CREDENTIALS', 'The email or password is incorrect.');
     }
     const now = new Date();
@@ -157,7 +180,7 @@ export class AuthService {
       await this.audit.write({ actorId: user.id, action: 'auth.login_blocked', entity: 'user', entityId: user.id, ip, metadata: { reason: 'pending_approval' } });
       throw new AppError('ACCOUNT_PENDING', 'Your account is awaiting approval by an administrator. You can sign in once it has been approved.');
     }
-    if (user.status !== 'ACTIVE' || !user.roleEnabled) {
+    if (user.status !== 'ACTIVE' || !user.roleEnabled || user.companyActive === false) {
       await this.audit.write({ actorId: user.id, action: 'auth.login_blocked', entity: 'user', entityId: user.id, ip, metadata: { reason: user.status !== 'ACTIVE' ? 'disabled' : 'role_disabled' } });
       throw new AppError('ACCOUNT_DISABLED', 'This account is disabled. Contact an administrator.');
     }
@@ -175,7 +198,8 @@ export class AuthService {
     await this.store.recordLoginSuccess(user.id);
     const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(now.getTime() + this.config.absoluteTimeoutHours * 3_600_000);
-    const session = await this.store.createSession({ userId: user.id, tokenHash: hashToken(token), expiresAt, ip, userAgent: req.get('user-agent')?.slice(0, 255) ?? null });
+    const companyId = resolvedCompany?.id ?? user.companyId;
+    const session = await this.store.createSession({ userId: user.id, ...(companyId ? { companyId } : {}), tokenHash: hashToken(token), expiresAt, ip, userAgent: req.get('user-agent')?.slice(0, 255) ?? null });
     res.cookie(this.config.cookieName, token, this.cookieOptions(this.config.absoluteTimeoutHours * 3_600_000));
     await this.audit.write({ actorId: user.id, action: 'auth.login', entity: 'user', entityId: user.id, ip });
     return this.toAuthUser(user, session.id);
@@ -224,7 +248,13 @@ export class AuthService {
         throw new AppError('SESSION_EXPIRED', 'Your session has expired. Please sign in again.');
       }
       const user = await this.store.findUserById(session.userId);
-      if (!user || user.status !== 'ACTIVE' || !user.roleEnabled) {
+      if (
+        !user ||
+        user.status !== 'ACTIVE' ||
+        !user.roleEnabled ||
+        user.companyActive === false ||
+        (session.companyId && user.companyId && session.companyId !== user.companyId)
+      ) {
         await this.store.revokeSession(session.id);
         throw new AppError('UNAUTHENTICATED', 'Please sign in to continue.');
       }

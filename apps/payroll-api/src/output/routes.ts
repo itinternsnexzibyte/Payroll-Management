@@ -14,6 +14,7 @@ import {
   type AuthUser,
 } from '@nexzi/server-core';
 import { prisma, Prisma } from '../db';
+import { currentCompanyId } from '../tenant';
 import { audit } from '../audit';
 import { config } from '../config';
 import { MONTHS, periodLabel } from '../payroll/service';
@@ -290,7 +291,7 @@ export function registerOutputRoutes(r: ApiRegistry) {
         }
         if (!pdf) {
           pdf = await renderPdf(renderPayslipHtml(await payslipData(run.id, [params.employeeId])), { footerText: `Payslip ${periodLabel(run.year, run.month)} · ${member.employeeCode}` });
-          const saved = await storage.save(pdf, 'pdf', 'payslips');
+          const saved = await storage.save(pdf, 'pdf', `company/${currentCompanyId()}/payslips`);
           try {
             await prisma.$transaction(async (tx) => {
               await tx.$queryRaw`SELECT id FROM payroll_runs WHERE id = ${run.id}::uuid FOR UPDATE`;
@@ -346,7 +347,7 @@ export function registerOutputRoutes(r: ApiRegistry) {
           continue;
         }
         const pdf = await renderPdf(renderPayslipHtml(await payslipData(run.id, [m.employeeId])), { footerText: `Payslip ${periodLabel(run.year, run.month)} · ${m.employeeCode}` });
-        const saved = await storage.save(pdf, 'pdf', 'payslips');
+        const saved = await storage.save(pdf, 'pdf', `company/${currentCompanyId()}/payslips`);
         try {
           await prisma.$transaction(async (tx) => {
             await tx.$queryRaw`SELECT id FROM payroll_runs WHERE id = ${run.id}::uuid FOR UPDATE`;

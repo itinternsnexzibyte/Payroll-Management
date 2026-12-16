@@ -43,7 +43,7 @@ export default function DashboardPage() {
 
   return (
     <>
-      <WelcomeHero name={user?.name.split(' ')[0] ?? ''} period={d?.currentPeriod.label} status={d?.currentPeriod.status ?? null} pending={d ? d.awaitingReview + d.awaitingApproval : 0} />
+      <WelcomeHero name={user?.name.split(' ')[0] ?? ''} companyName={user?.company?.name ?? null} period={d?.currentPeriod.label} status={d?.currentPeriod.status ?? null} pending={d ? d.awaitingReview + d.awaitingApproval : 0} />
       {q.isLoading && <Spinner />}
       {q.error && <ErrorState message={errorMessage(q.error)} onRetry={() => q.refetch()} />}
       {d && (
@@ -174,7 +174,7 @@ const greeting = () => {
 };
 
 /** Brand-coloured welcome banner with the month's status at a glance. */
-function WelcomeHero({ name, period, status, pending }: { name: string; period?: string; status: string | null; pending: number }) {
+function WelcomeHero({ name, companyName, period, status, pending }: { name: string; companyName?: string | null; period?: string; status: string | null; pending: number }) {
   return (
     <section className="fx-enter relative mb-6 overflow-hidden rounded-[var(--radius-card)] bg-gradient-to-br from-navy via-primary to-cobalt px-6 py-6 text-white shadow-[0_24px_48px_-28px_rgb(13_27_69/0.8)] sm:px-8">
       <div className="fx-blob fx-blob--b pointer-events-none !absolute !-right-24 !-top-40 !h-80 !w-80 !opacity-40" aria-hidden />
@@ -187,7 +187,7 @@ function WelcomeHero({ name, period, status, pending }: { name: string; period?:
           <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
             {greeting()}, {name}
           </h1>
-          <p className="mt-1 text-sm text-haze">Payroll status and pending work, from live data.</p>
+          <p className="mt-1 text-sm text-haze">{companyName ? `${companyName} — ` : ""}Payroll status and pending work, from live data.</p>
         </div>
         {period && (
           <div className="flex flex-wrap gap-2">

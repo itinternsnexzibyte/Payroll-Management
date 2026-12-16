@@ -23,7 +23,7 @@ export default function AlertsPage() {
       <PageHeader
         title="Payroll alerts"
         description="Rule-based checks that compare each payroll with earlier finalised months and explain what looks unusual. Alerts never change payroll; reviewing them records who checked what."
-        breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Payroll alerts' }]}
+        breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Payroll alerts' }]}
       />
       <AlertsWorkspace />
     </RequirePermission>

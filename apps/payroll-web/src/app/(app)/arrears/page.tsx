@@ -110,7 +110,7 @@ export default function ArrearsPage() {
       <PageHeader
         title="Arrears & backdated revision calculator"
         description="Compare already-finalised payroll months against an employee's latest revised salary structure, compute prorated gross arrears and PF/ESI deltas, export PDF/XLSX, and push to an open run."
-        breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Arrears calculator' }]}
+        breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Arrears calculator' }]}
       />
       <div className="space-y-6">
         <Card title="Calculate Backdated Arrears">

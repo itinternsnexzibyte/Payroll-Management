@@ -7,6 +7,7 @@ import { getSettings, settingsSchema } from '../settings';
 import { periodLabel } from '../payroll/service';
 import { bankKeyConfigured, decryptAccount, encryptAccount, maskAccount } from './crypto';
 import { buildBankFile, type BankRow } from './file';
+import { currentCompanyId } from '../tenant';
 
 export const bankBody = z.object({
   accountHolder: z.string().trim().min(1).max(100),
@@ -156,7 +157,7 @@ export function registerBankRoutes(r: ApiRegistry) {
     body: settingsSchema.shape.bankExport,
     handler: async ({ body, user, ip }) => {
       const before = (await getSettings()).bankExport;
-      await prisma.payrollSetting.upsert({ where: { key: 'bankExport' }, create: { key: 'bankExport', value: body, updatedById: user.id }, update: { value: body, updatedById: user.id } });
+      await prisma.payrollSetting.upsert({ where: { companyId_key: { companyId: currentCompanyId(), key: 'bankExport' } }, create: { key: 'bankExport', value: body, updatedById: user.id }, update: { value: body, updatedById: user.id } });
       await audit.write({ actorId: user.id, action: 'bank_layout.updated', entity: 'payroll_settings', entityId: null, before, after: body, ip });
       return body;
     },

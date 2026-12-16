@@ -4,6 +4,7 @@ import { prisma } from '../db';
 import { audit } from '../audit';
 import { getSettings, settingsSchema } from '../settings';
 import { periodLabel, saveInputs, type InputEntry } from '../payroll/service';
+import { currentCompanyId } from '../tenant';
 
 const canSeeAmounts = (u: AuthUser) => u.permissions.has('payroll.view_amounts');
 const monthKey = (d: Date) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
@@ -41,7 +42,7 @@ async function monthlyAttendance(year: number, month: number, lateAfter: string)
 
 /** Writes the month's attendance register totals into its payroll run through the column mapping. */
 export async function applyAttendanceToPayroll(body: { year: number; month: number; lateAfter: string }, user: AuthUser, ip: string | null) {
-  const run = await prisma.payrollRun.findUnique({ where: { year_month: { year: body.year, month: body.month } } });
+  const run = await prisma.payrollRun.findUnique({ where: { companyId_year_month: { companyId: currentCompanyId(), year: body.year, month: body.month } } });
   if (!run) throw notFound('Payroll run');
   const map = (await getSettings()).attendancePayrollMap;
   if (!map.length) throw new AppError('INVALID_STATE', 'Map the attendance totals to payroll input columns on the Attendance to payroll page first.');
@@ -203,7 +204,7 @@ export function registerAnalyticsRoutes(r: ApiRegistry) {
     permission: 'attendance.view',
     query: periodQuery,
     handler: async ({ query }) => {
-      const run = await prisma.payrollRun.findUnique({ where: { year_month: { year: query.year, month: query.month } } });
+      const run = await prisma.payrollRun.findUnique({ where: { companyId_year_month: { companyId: currentCompanyId(), year: query.year, month: query.month } } });
       const totals = await monthlyAttendance(query.year, query.month, query.lateAfter);
       const members = run
         ? await prisma.payrollRunEmployee.findMany({ where: { payrollRunId: run.id }, select: { employeeId: true, employeeCode: true, employeeName: true }, orderBy: { employeeCode: 'asc' } })
@@ -245,7 +246,7 @@ export function registerAnalyticsRoutes(r: ApiRegistry) {
       if (fields.length) throw new AppError('VALIDATION_ERROR', fields.map((f) => f.message).join(' '), { fields });
       const before = (await getSettings()).attendancePayrollMap;
       await prisma.payrollSetting.upsert({
-        where: { key: 'attendancePayrollMap' },
+        where: { companyId_key: { companyId: currentCompanyId(), key: 'attendancePayrollMap' } },
         create: { key: 'attendancePayrollMap', value: body.fieldMap, updatedById: user.id },
         update: { value: body.fieldMap, updatedById: user.id },
       });

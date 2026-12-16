@@ -26,7 +26,7 @@ export default function BackupPage() {
       <PageHeader
         title="Database backup"
         description="Download a compressed JSON snapshot (.json.gz) of all payroll records, employees, salary structures, statutory filings, challans, reimbursements, and settings with SHA-256 verification."
-        breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Database backup' }]}
+        breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Database backup' }]}
       />
       <Card title="One-Click Encrypted-Ready Snapshot Export" className="max-w-2xl">
         <Alert tone="info" className="mb-4">

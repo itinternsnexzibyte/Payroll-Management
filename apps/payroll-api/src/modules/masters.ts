@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AppError, DECIMAL_RE, diff, idParam, notFound, type ApiRegistry } from '@nexzi/server-core';
-import { prisma } from '../db';
+import { prisma, rawPrisma } from '../db';
+import { currentCompanyId } from '../tenant';
 import { audit } from '../audit';
 import { config } from '../config';
 import { getSettings, settingsSchema } from '../settings';
@@ -146,16 +147,34 @@ export function registerMasterRoutes(r: ApiRegistry) {
           throw new AppError('VALIDATION_ERROR', 'Each module input mapping must target a distinct monthly input column.');
         }
       }
+      const companyId = currentCompanyId();
       const before = await getSettings();
       const after = await prisma.$transaction(async (tx) => {
         for (const [key, value] of Object.entries(body)) {
-          await tx.payrollSetting.upsert({ where: { key }, create: { key, value: value as object, updatedById: user.id }, update: { value: value as object, updatedById: user.id } });
+          await tx.payrollSetting.upsert({
+            where: { companyId_key: { companyId, key } },
+            create: { key, value: value as object, updatedById: user.id },
+            update: { value: value as object, updatedById: user.id },
+          });
         }
         const next = await getSettings(tx);
         await audit.tx(tx, { actorId: user.id, action: 'settings.updated', entity: 'payroll_settings', entityId: null, ...diff(before, next), ip });
         return next;
       });
-      return { ...after, rulesApproved: config.PAYROLL_RULES_APPROVED, viewerRoleEnabled: config.VIEWER_ROLE_ENABLED, payslipCompanyName: config.PAYSLIP_COMPANY_NAME };
+      // Sync company branding fields to the tenant's Company profile (landing selector, login logo, sidebar).
+      if (body.branding) {
+        const b = body.branding;
+        await rawPrisma.company.update({
+          where: { id: companyId },
+          data: {
+            ...(b.companyName ? { name: b.companyName } : {}),
+            ...(b.logoDataUrl !== undefined ? { logoDataUrl: b.logoDataUrl } : {}),
+            ...(b.primaryColor ? { primaryColor: b.primaryColor } : {}),
+            ...(b.accentColor ? { accentColor: b.accentColor } : {}),
+          },
+        });
+      }
+      return { ...after, rulesApproved: config.PAYROLL_RULES_APPROVED, viewerRoleEnabled: config.VIEWER_ROLE_ENABLED, payslipCompanyName: after.branding.companyName ?? config.PAYSLIP_COMPANY_NAME };
     },
   });
 }

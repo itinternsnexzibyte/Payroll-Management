@@ -4,6 +4,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { AppError, idParam, notFound, type ApiRegistry } from '@nexzi/server-core';
 import { prisma } from '../db';
+import { currentCompanyId } from '../tenant';
 import { audit } from '../audit';
 import { decryptClientFile, encryptClientFile } from './crypto';
 
@@ -39,9 +40,22 @@ function safeName(value: string) {
   return path.basename(value).replace(/[^\w.-]/g, '_').slice(-180) || 'client-document';
 }
 
-function storedPath(name: string) {
+function storedPath(name: string, companyId = currentCompanyId()) {
+  if (!/^[0-9a-f-]{36}\.enc$/.test(name)) throw new AppError('INVALID_STATE', 'Stored client document reference is invalid.');
+  return path.join(storageRoot, 'company', companyId, name);
+}
+
+function legacyStoredPath(name: string) {
   if (!/^[0-9a-f-]{36}\.enc$/.test(name)) throw new AppError('INVALID_STATE', 'Stored client document reference is invalid.');
   return path.join(storageRoot, name);
+}
+
+async function readStoredClientFile(name: string, companyId = currentCompanyId()): Promise<Buffer> {
+  try {
+    return await readFile(storedPath(name, companyId));
+  } catch {
+    return readFile(legacyStoredPath(name));
+  }
 }
 
 function actualFileType(buffer: Buffer, extension: string) {
@@ -223,8 +237,9 @@ export function registerClientRoutes(r: ApiRegistry) {
         throw new AppError('UNSUPPORTED_FILE', 'Client photos must be PNG, JPEG or WebP images.');
       }
       const storedName = `${randomUUID()}.enc`;
-      await mkdir(storageRoot, { recursive: true });
-      await writeFile(storedPath(storedName), encryptClientFile(file.buffer), { flag: 'wx', mode: 0o600 });
+      const filePath = storedPath(storedName);
+      await mkdir(path.dirname(filePath), { recursive: true });
+      await writeFile(filePath, encryptClientFile(file.buffer), { flag: 'wx', mode: 0o600 });
       let document;
       try {
         document = await prisma.clientDocument.create({
@@ -262,7 +277,7 @@ export function registerClientRoutes(r: ApiRegistry) {
       }
       let contents: Buffer;
       try {
-        contents = decryptClientFile(await readFile(storedPath(document.storedName)));
+        contents = decryptClientFile(await readStoredClientFile(document.storedName));
       } catch (error) {
         if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') throw notFound('Stored client document');
         throw error;

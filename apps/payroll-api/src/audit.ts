@@ -1,8 +1,10 @@
 import { redact, type AuditEntry, type AuditWriter } from '@nexzi/server-core';
-import { prisma, type Tx } from './db';
+import { rawPrisma, type Tx } from './db';
+import { DEFAULT_COMPANY_ID, getTenantContext } from './tenant';
 
-function toRow(e: AuditEntry, actorEmail?: string | null) {
+function toRow(e: AuditEntry, companyId: string, actorEmail?: string | null) {
   return {
+    companyId,
     actorId: e.actorId,
     actorEmail: actorEmail ?? null,
     action: e.action,
@@ -15,14 +17,25 @@ function toRow(e: AuditEntry, actorEmail?: string | null) {
   };
 }
 
-/** Writes audit rows; pass a transaction client to make the audit entry atomic with the change. */
+function resolveAuditCompanyId(e: AuditEntry, actorCompanyId?: string | null): string {
+  const ctx = getTenantContext();
+  if (ctx && !ctx.unscoped && ctx.companyId) return ctx.companyId;
+  if (actorCompanyId) return actorCompanyId;
+  const metaCid = e.metadata && typeof e.metadata === 'object' ? (e.metadata as Record<string, unknown>).companyId : undefined;
+  if (typeof metaCid === 'string' && metaCid) return metaCid;
+  return DEFAULT_COMPANY_ID;
+}
+
+/** Writes company-scoped audit rows; pass a transaction client to make the audit entry atomic with the change. */
 export const audit: AuditWriter & { tx(tx: Tx, entry: AuditEntry): Promise<void> } = {
   async write(entry) {
-    const actor = entry.actorId ? await prisma.user.findUnique({ where: { id: entry.actorId }, select: { email: true } }) : null;
-    await prisma.auditLog.create({ data: toRow(entry, actor?.email) });
+    const actor = entry.actorId ? await rawPrisma.user.findUnique({ where: { id: entry.actorId }, select: { email: true, companyId: true } }) : null;
+    const companyId = resolveAuditCompanyId(entry, actor?.companyId);
+    await rawPrisma.auditLog.create({ data: toRow(entry, companyId, actor?.email) });
   },
   async tx(tx, entry) {
-    const actor = entry.actorId ? await tx.user.findUnique({ where: { id: entry.actorId }, select: { email: true } }) : null;
-    await tx.auditLog.create({ data: toRow(entry, actor?.email) });
+    const actor = entry.actorId ? await rawPrisma.user.findUnique({ where: { id: entry.actorId }, select: { email: true, companyId: true } }) : null;
+    const companyId = resolveAuditCompanyId(entry, actor?.companyId);
+    await tx.auditLog.create({ data: toRow(entry, companyId, actor?.email) });
   },
 };

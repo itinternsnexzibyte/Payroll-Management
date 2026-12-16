@@ -43,7 +43,7 @@ export default function CompliancePage() {
       <PageHeader
         title="Statutory compliance"
         description="India statutory compliance due-date tracker, state-wise Professional Tax returns, Form 24Q & Challan 281 TDS reconciliation, Gratuity liability, and LWF register."
-        breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Statutory compliance' }]}
+        breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Statutory compliance' }]}
       />
       <Tabs
         value={tab}

@@ -256,7 +256,7 @@ export default function PaysheetPage() {
         title="Paysheet"
         description="Unified monthly Paysheet summary, statutory Pay Sheet PDF, individual payslips, EPFO ECR, ESIC statements, Tally JV, month-over-month variance, and password-protected payslip email delivery."
         breadcrumbs={[
-          { label: 'Dashboard', href: '/' },
+          { label: 'Dashboard', href: '/dashboard' },
           { label: 'Paysheet' },
         ]}
         actions={

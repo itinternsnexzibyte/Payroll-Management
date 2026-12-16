@@ -21,7 +21,7 @@ interface NotificationList {
 export default function NotificationsPage() {
   return (
     <RequirePermission permission="notifications.view">
-      <PageHeader title="Notifications" description="Updates for your linked employee profile. Notifications never include payroll amounts." breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Notifications' }]} />
+      <PageHeader title="Notifications" description="Updates for your linked employee profile. Notifications never include payroll amounts." breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Notifications' }]} />
       <NotificationWorkspace />
     </RequirePermission>
   );

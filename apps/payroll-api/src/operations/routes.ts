@@ -2,9 +2,10 @@ import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { z } from 'zod';
 import { AppError, attachment, idParam, notFound, type ApiRegistry } from '@nexzi/server-core';
-import { prisma } from '../db';
+import { prisma, rawPrisma } from '../db';
 import { audit } from '../audit';
 import { PT_STATES } from '../compliance/routes';
+import { currentCompanyId } from '../tenant';
 
 const branchBody = z.object({
   code: z.string().trim().regex(/^[A-Z0-9_-]{2,24}$/, 'Use upper-case letters, numbers, hyphens or underscores (e.g. HYD-HQ).'),
@@ -64,7 +65,8 @@ export function registerOperationsRoutes(r: ApiRegistry) {
     status: 201,
     body: branchBody,
     handler: async ({ body, user, ip }) => {
-      const exists = await prisma.branch.findUnique({ where: { code: body.code } });
+      const companyId = currentCompanyId();
+      const exists = await prisma.branch.findUnique({ where: { companyId_code: { companyId, code: body.code } } });
       if (exists) throw new AppError('CONFLICT', `Branch code ${body.code} already exists.`, { fields: [{ path: 'code', message: 'Already used.' }] });
       const created = await prisma.$transaction(async (tx) => {
         const row = await tx.branch.create({
@@ -156,7 +158,7 @@ export function registerOperationsRoutes(r: ApiRegistry) {
         prisma.payrollInputDefinition.findMany(),
         prisma.employee.findMany(),
         prisma.salaryVersion.findMany(),
-        prisma.salaryValue.findMany(),
+        prisma.salaryValue.findMany({ where: { salaryVersion: { companyId: currentCompanyId() } } }),
         prisma.payrollRun.findMany(),
         prisma.payrollRunEmployee.findMany(),
         prisma.payrollInput.findMany(),
@@ -174,9 +176,11 @@ export function registerOperationsRoutes(r: ApiRegistry) {
       ]);
 
       const exportedAt = new Date().toISOString();
+      const company = await rawPrisma.company.findUnique({ where: { id: currentCompanyId() }, select: { id: true, slug: true, code: true, name: true } });
       const snapshot = {
         format: 'nexzibyte-payroll-backup-v1',
         exportedAt,
+        company,
         exportedBy: { id: user.id, email: user.email, name: user.name },
         counts: {
           roles: roles.length,
@@ -235,7 +239,7 @@ export function registerOperationsRoutes(r: ApiRegistry) {
       });
 
       res.setHeader('Content-Type', 'application/gzip');
-      res.setHeader('Content-Disposition', attachment(`payroll-backup-${stamp}.json.gz`));
+      res.setHeader('Content-Disposition', attachment(`payroll-backup-${company?.slug ?? 'company'}-${stamp}.json.gz`));
       res.setHeader('X-Backup-Sha256', sha256);
       res.setHeader('Cache-Control', 'no-store');
       res.send(gz);

@@ -6,6 +6,7 @@ import { getSettings, type PayrollSettings } from '../settings';
 import { calculateRun, employedDaysInMonth, isEligible, selectSalaryVersion, validateInputValue, type CalcSettings, type ComponentDef, type EmployeeCalcInput, type InputDef } from './engine';
 import { FORMULA_REGISTRY, type FormulaRegistry } from './formulas';
 import { buildStatutoryFormulas } from '../statutory/rules';
+import { currentCompanyId } from '../tenant';
 
 export type RunStatus = 'DRAFT' | 'CALCULATED' | 'UNDER_REVIEW' | 'APPROVED' | 'FINALISED';
 export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -45,7 +46,7 @@ async function addEvent(tx: Tx, runId: string, action: string, from: string | nu
 }
 
 export async function createRun(user: AuthUser, year: number, month: number, employeeIds: string[] | undefined, ip: string | null) {
-  const existing = await prisma.payrollRun.findUnique({ where: { year_month: { year, month } } });
+  const existing = await prisma.payrollRun.findUnique({ where: { companyId_year_month: { companyId: currentCompanyId(), year, month } } });
   if (existing) {
     throw new AppError('CONFLICT', `A payroll run for ${periodLabel(year, month)} already exists.`, { existingRunId: existing.id });
   }

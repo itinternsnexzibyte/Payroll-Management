@@ -13,6 +13,7 @@ import { calculate, createRun, periodLabel } from './service';
 import { fillFromModules } from './input-tools';
 import { applyAttendanceToPayroll } from '../analytics/routes';
 import { scanRun } from '../anomalies/service';
+import { currentCompanyId } from '../tenant';
 
 interface Step {
   step: string;
@@ -39,7 +40,7 @@ export function registerAutoPayrollRoutes(r: ApiRegistry) {
       activeAutoRuns.add(periodKey);
       try {
         const steps: Step[] = [];
-        let run = await prisma.payrollRun.findUnique({ where: { year_month: { year: body.year, month: body.month } } });
+        let run = await prisma.payrollRun.findUnique({ where: { companyId_year_month: { companyId: currentCompanyId(), year: body.year, month: body.month } } });
         if (run && !['DRAFT', 'CALCULATED'].includes(run.status)) {
           throw new AppError('INVALID_STATE', `${periodLabel(body.year, body.month)} is already ${run.status.replace('_', ' ').toLowerCase()}; it can no longer be recalculated automatically.`);
         }

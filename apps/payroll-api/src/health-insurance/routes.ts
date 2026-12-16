@@ -15,6 +15,7 @@ import { audit } from '../audit';
 import { getSettings } from '../settings';
 import { notifyEmployees } from '../notifications';
 import { periodLabel } from '../payroll/service';
+import { currentCompanyId } from '../tenant';
 
 const amount = z.string().trim().regex(/^\d{1,13}(\.\d{1,2})?$/, 'Enter an amount, e.g. 1500');
 const ym = (y: number, m: number) => y * 12 + (m - 1);
@@ -430,7 +431,7 @@ export function registerHealthInsuranceRoutes(r: ApiRegistry) {
       const INPUT_KEY = 'HEALTH_INS';
       await prisma.$transaction(async (tx) => {
         await tx.payrollInputDefinition.upsert({
-          where: { key: INPUT_KEY },
+          where: { companyId_key: { companyId: currentCompanyId(), key: INPUT_KEY } },
           create: {
             key: INPUT_KEY,
             label: 'Health Insurance',
@@ -446,7 +447,7 @@ export function registerHealthInsuranceRoutes(r: ApiRegistry) {
           update: { active: true, updatedById: user.id },
         });
         await tx.salaryComponent.upsert({
-          where: { code: INPUT_KEY },
+          where: { companyId_code: { companyId: currentCompanyId(), code: INPUT_KEY } },
           create: {
             code: INPUT_KEY,
             name: 'Health Insurance',
@@ -465,7 +466,7 @@ export function registerHealthInsuranceRoutes(r: ApiRegistry) {
         const current = await getSettings(tx);
         const nextMappings = { ...current.inputMappings, healthInsurance: INPUT_KEY };
         await tx.payrollSetting.upsert({
-          where: { key: 'inputMappings' },
+          where: { companyId_key: { companyId: currentCompanyId(), key: 'inputMappings' } },
           create: { key: 'inputMappings', value: nextMappings, updatedById: user.id },
           update: { value: nextMappings, updatedById: user.id },
         });

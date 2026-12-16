@@ -26,6 +26,8 @@ export interface BaseAppOptions {
   register: (registry: ApiRegistry) => void;
   /** Extra data returned by GET /auth/me. */
   meExtras?: (userId: string) => Promise<Record<string, unknown>>;
+  /** Optional wrapper around every authenticated route handler (e.g. tenant AsyncLocalStorage scope). */
+  wrapAuthenticated?: (req: express.Request, fn: () => Promise<unknown>) => Promise<unknown>;
   loginRateLimit?: { windowMs: number; max: number };
 }
 
@@ -127,7 +129,7 @@ export function createBaseApp(opts: BaseAppOptions): Express {
 
   app.use(originCheck(opts.allowedOrigins, opts.keyAuthPrefixes));
 
-  const registry = new ApiRegistry({ authenticate: opts.auth.authenticate });
+  const registry = new ApiRegistry({ authenticate: opts.auth.authenticate, wrapAuthenticated: opts.wrapAuthenticated });
   const loginLimiter = rateLimit({
     windowMs: opts.loginRateLimit?.windowMs ?? 15 * 60_000,
     limit: opts.loginRateLimit?.max ?? 20,
@@ -165,10 +167,25 @@ export function createBaseApp(opts: BaseAppOptions): Express {
     tag: 'Auth',
     summary: 'Sign in with email and password (sets an httpOnly session cookie)',
     auth: false,
-    body: z.object({ email: z.string().trim().email('Enter a valid email address.').max(200), password: z.string().min(1, 'Enter your password.').max(200), portal: z.enum(['ADMIN', 'USER']).optional() }),
+    body: z.object({
+      email: z.string().trim().email('Enter a valid email address.').max(200),
+      password: z.string().min(1, 'Enter your password.').max(200),
+      portal: z.enum(['ADMIN', 'USER']).optional(),
+      companySlug: z.string().trim().min(1).max(60).optional(),
+    }),
     handler: async ({ req, res, body }) => {
-      const user = await opts.auth.login(req, res, body.email, body.password, body.portal);
-      return { user: { id: user.id, email: user.email, name: user.name, role: user.roleCode, roleName: user.roleName, mustChangePassword: user.mustChangePassword } };
+      const user = await opts.auth.login(req, res, body.email, body.password, body.portal, body.companySlug);
+      return {
+        user: {
+          id: user.id,
+          ...(user.companyId ? { companyId: user.companyId } : {}),
+          email: user.email,
+          name: user.name,
+          role: user.roleCode,
+          roleName: user.roleName,
+          mustChangePassword: user.mustChangePassword,
+        },
+      };
     },
   });
   registry.add({
@@ -190,6 +207,7 @@ export function createBaseApp(opts: BaseAppOptions): Express {
     allowPendingPasswordChange: true,
     handler: async ({ user }) => ({
       id: user.id,
+      ...(user.companyId ? { companyId: user.companyId } : {}),
       email: user.email,
       name: user.name,
       role: user.roleCode,

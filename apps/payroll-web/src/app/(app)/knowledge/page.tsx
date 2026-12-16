@@ -48,7 +48,7 @@ export default function KnowledgePage() {
       <PageHeader
         title="Knowledge centre"
         description="How payroll is run here: procedures, what each salary component is for, business rules and how to fix validation errors. Versioned, owned and review-dated so a new operator can take over."
-        breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Knowledge centre' }]}
+        breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Knowledge centre' }]}
         actions={
           canManage && (
             <Button icon={<Plus className="h-4 w-4" />} onClick={() => setDraft({})}>

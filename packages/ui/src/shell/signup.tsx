@@ -48,6 +48,7 @@ function Stepper({ step }: { step: Step }) {
 export function SignupScreen({ appName, tagline, company, logo, brandLogo, features, hideEmployeePortal = false }: { appName: string; tagline: string; company: string; logo: ReactNode; brandLogo?: BrandLogo; features: string[]; hideEmployeePortal?: boolean }) {
   const router = useRouter();
   const params = useSearchParams();
+  const companySlug = params.get('company')?.trim() || undefined;
   const cfg = useSignupConfig();
   const [accountType, setAccountType] = useState<Portal>(hideEmployeePortal || params.get('as') === 'admin' ? 'ADMIN' : 'USER');
   const adminAllowed = cfg.data?.adminSignup !== 'off';
@@ -102,7 +103,10 @@ export function SignupScreen({ appName, tagline, company, logo, brandLogo, featu
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setErrors({ email: 'Enter a valid email address.' });
     setBusy(true);
     try {
-      const r = await post<{ message: string; resendAfterSeconds: number }>('/auth/signup/start', { email: email.trim() });
+      const r = await post<{ message: string; resendAfterSeconds: number }>('/auth/signup/start', {
+        email: email.trim(),
+        ...(companySlug ? { companySlug } : {}),
+      });
       setCooldown(r.resendAfterSeconds);
       setInfo(r.message);
       setStep('code');
@@ -121,7 +125,11 @@ export function SignupScreen({ appName, tagline, company, logo, brandLogo, featu
     if (!/^\d{6}$/.test(code)) return setErrors({ code: 'Enter the 6-digit code.' });
     setBusy(true);
     try {
-      const r = await post<{ signupToken: string }>('/auth/signup/verify', { email: email.trim(), code });
+      const r = await post<{ signupToken: string }>('/auth/signup/verify', {
+        email: email.trim(),
+        code,
+        ...(companySlug ? { companySlug } : {}),
+      });
       setToken(r.signupToken);
       setInfo(null);
       setStep('password');

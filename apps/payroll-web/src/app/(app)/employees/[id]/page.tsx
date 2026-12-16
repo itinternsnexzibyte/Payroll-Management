@@ -68,7 +68,7 @@ function EmployeeProfile() {
         title={e.fullName}
         badge={<StatusBadge status={e.status} />}
         description={`${e.employeeCode} · ${e.department?.name ?? 'No department'} · ${e.designation?.name ?? 'No designation'}`}
-        breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Employees', href: '/employees' }, { label: e.employeeCode }]}
+        breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Employees', href: '/employees' }, { label: e.employeeCode }]}
         actions={
           can('employees.manage') &&
           (e.status === 'ACTIVE' ? (

@@ -5,7 +5,7 @@ import { SearchPalette } from '@/components/search-palette';
 import { AppShell, BrandMark, Spinner, type NavItem } from '@nexzi/ui';
 
 const NAV: NavItem[] = [
-  { label: 'Dashboard', href: '/', icon: LayoutDashboard, permission: 'payroll.view' },
+  { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard, permission: 'payroll.view' },
   { label: 'Payroll runs', href: '/payroll', icon: CalendarCheck2, permission: 'payroll.view', section: 'Payroll' },
   { label: 'Payroll alerts', href: '/alerts', icon: ShieldAlert, permission: 'payroll.view_amounts', section: 'Payroll' },
   { label: 'Calculation explainer', href: '/explainer', icon: Microscope, permission: 'payroll.view_amounts', section: 'Payroll' },

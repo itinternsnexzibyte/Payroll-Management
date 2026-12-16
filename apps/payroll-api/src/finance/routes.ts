@@ -21,6 +21,7 @@ import {
   type ApiRegistry,
 } from '@nexzi/server-core';
 import { prisma, Prisma } from '../db';
+import { currentCompanyId } from '../tenant';
 import { audit } from '../audit';
 import { config } from '../config';
 import { mailer } from '../mail';
@@ -625,7 +626,7 @@ ${ledgerXml}
       if (run.status !== 'DRAFT' && run.status !== 'CALCULATED') throw new AppError('INVALID_STATE', 'Arrears can only be pushed to an open (DRAFT or CALCULATED) payroll run.');
       const key = body.inputKey || settings.inputMappings.arrears;
       if (!key) throw new AppError('VALIDATION_ERROR', 'Map an Arrears input column in Payroll Settings or pass an inputKey.');
-      const def = await prisma.payrollInputDefinition.findUnique({ where: { key } });
+      const def = await prisma.payrollInputDefinition.findUnique({ where: { companyId_key: { companyId: currentCompanyId(), key } } });
       if (!def) throw new AppError('VALIDATION_ERROR', `Input column "${key}" does not exist.`);
 
       await prisma.$transaction(async (tx) => {
@@ -732,7 +733,7 @@ ${ledgerXml}
       if (!existing) throw notFound('Reimbursement claim');
       const ext = file.originalName.toLowerCase().split('.').pop() || 'pdf';
       if (!['pdf', 'png', 'jpg', 'jpeg'].includes(ext)) throw new AppError('UNSUPPORTED_FILE', 'Only PDF, PNG, or JPEG receipts are allowed.');
-      const saved = await storage.save(file.buffer, ext, 'reimbursements');
+      const saved = await storage.save(file.buffer, ext, `company/${currentCompanyId()}/reimbursements`);
       const updated = await prisma.reimbursementClaim.update({
         where: { id: params.id },
         data: { receiptFileKey: saved.key, receiptFileName: file.originalName.slice(0, 180) },

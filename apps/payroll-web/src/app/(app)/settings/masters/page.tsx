@@ -16,7 +16,7 @@ const INDIAN_STATES = [
 export default function MastersPage() {
   return (
     <RequirePermission permission={['settings.manage', 'employees.manage']}>
-      <PageHeader title="Departments, designations & branches" description="Lists used on employee records, multi-entity statutory filtering, and import validation. Entries in use are deactivated rather than deleted." breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Departments & branches' }]} />
+      <PageHeader title="Departments, designations & branches" description="Lists used on employee records, multi-entity statutory filtering, and import validation. Entries in use are deactivated rather than deleted." breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Departments & branches' }]} />
       <div className="space-y-6">
         <div className="grid gap-6 xl:grid-cols-2">
           <MasterCard kind="departments" title="Departments" />

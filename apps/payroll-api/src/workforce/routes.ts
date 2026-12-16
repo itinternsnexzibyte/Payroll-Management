@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AppError, idParam, isoDate, notFound, toIsoDate, type ApiRegistry } from '@nexzi/server-core';
 import { prisma, Prisma } from '../db';
+import { currentCompanyId } from '../tenant';
 import { audit } from '../audit';
 import { notifyEmployees } from '../notifications';
 
@@ -235,9 +236,9 @@ export function registerWorkforceRoutes(r: ApiRegistry) {
     handler: async ({ params, body, user, ip }) => {
       const submission = await prisma.workSubmission.findUnique({
         where: { id: params.id },
-        include: { assignment: { select: { id: true, employeeId: true } } },
+        include: { assignment: { select: { id: true, employeeId: true, companyId: true } } },
       });
-      if (!submission) throw notFound('Submission');
+      if (!submission || submission.assignment.companyId !== currentCompanyId()) throw notFound('Submission');
       const reviewerEmployeeId = await prisma.user.findUnique({ where: { id: user.id }, select: { employeeId: true } });
       if (reviewerEmployeeId?.employeeId === submission.assignment.employeeId) {
         throw new AppError('FORBIDDEN', 'You cannot review your own work submission.');

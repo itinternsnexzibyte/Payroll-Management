@@ -152,7 +152,7 @@ function RunWorkspace() {
           </>
         }
         description={`${run.employeeCount} employees${run.calculatedAt ? ` · calculated ${formatDateTime(run.calculatedAt)}` : ''}${run.finalisedAt ? ` · finalised ${formatDateTime(run.finalisedAt)}` : ''}`}
-        breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Payroll runs', href: '/payroll' }, { label: run.period }]}
+        breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Payroll runs', href: '/payroll' }, { label: run.period }]}
         actions={
           <>
             {run.status !== 'DRAFT' && run.canSeeAmounts && can('reports.view') && (

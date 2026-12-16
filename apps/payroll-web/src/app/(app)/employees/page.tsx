@@ -58,7 +58,7 @@ function EmployeeList() {
       <PageHeader
         title="Employees"
         description="Employee master. Records are deactivated, never deleted, so payroll history stays intact."
-        breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Employees' }]}
+        breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Employees' }]}
         actions={
           <>
             <Button variant="secondary" icon={<Download className="h-4 w-4" />} onClick={() => exportFile('xlsx')}>

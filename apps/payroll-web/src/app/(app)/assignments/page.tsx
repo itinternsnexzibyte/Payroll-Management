@@ -61,7 +61,7 @@ export default function AssignmentsPage() {
       <PageHeader
         title="Work assignments"
         description="Assign and review employee work, or submit work assigned to your linked employee account. Payroll calculations are not affected."
-        breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Work assignments' }]}
+        breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Work assignments' }]}
       />
       <AssignmentWorkspace />
     </RequirePermission>

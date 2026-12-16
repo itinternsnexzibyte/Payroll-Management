@@ -11,6 +11,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import request from 'supertest';
+import { currentCompanyId } from '../src/tenant';
 
 const envFile = resolve(__dirname, '../.env');
 if (existsSync(envFile)) process.loadEnvFile(envFile);
@@ -110,7 +111,7 @@ async function main() {
   await ensureRoles();
   await ensureDefaultChecklist();
 
-  const existingRuchira = await prisma.employee.findUnique({ where: { employeeCode: 'EMP-001' } });
+  const existingRuchira = await prisma.employee.findUnique({ where: { companyId_employeeCode: { companyId: currentCompanyId(), employeeCode: 'EMP-001' } } });
   if (existingRuchira && !shouldReset) {
     console.log('EMP-001 (Ruchira) already exists. Pass --reset to re-run from a clean database.');
     return;
@@ -128,7 +129,7 @@ async function main() {
   const deptNames = ['Engineering', 'Sales', 'Operations', 'Finance'];
   const depts: Record<string, string> = {};
   for (const name of deptNames) {
-    const existing = await prisma.department.findUnique({ where: { name } });
+    const existing = await prisma.department.findUnique({ where: { companyId_name: { companyId: currentCompanyId(), name } } });
     const row = existing ?? (await prisma.department.create({ data: { name } }));
     depts[name] = row.id;
   }
@@ -136,7 +137,7 @@ async function main() {
   const desigNames = ['Team Lead', 'Software Engineer', 'Sales Executive', 'Operations Associate', 'Accounts Executive'];
   const desigs: Record<string, string> = {};
   for (const name of desigNames) {
-    const existing = await prisma.designation.findUnique({ where: { name } });
+    const existing = await prisma.designation.findUnique({ where: { companyId_name: { companyId: currentCompanyId(), name } } });
     const row = existing ?? (await prisma.designation.create({ data: { name } }));
     desigs[name] = row.id;
   }
@@ -153,7 +154,7 @@ async function main() {
     sortOrder: number;
   }) => {
     return prisma.salaryComponent.upsert({
-      where: { code: data.code },
+      where: { companyId_code: { companyId: currentCompanyId(), code: data.code } },
       create: data,
       update: { name: data.name, active: true },
     });
@@ -168,7 +169,7 @@ async function main() {
 
   // Monthly input column for LOP
   await prisma.payrollInputDefinition.upsert({
-    where: { key: 'LOP_DAYS' },
+    where: { companyId_key: { companyId: currentCompanyId(), key: 'LOP_DAYS' } },
     create: { key: 'LOP_DAYS', label: 'Loss of Pay (days)', dataType: 'NUMBER', mandatory: false, minValue: new Prisma.Decimal(0), maxValue: new Prisma.Decimal(31), sortOrder: 10, active: true },
     update: { active: true },
   });
@@ -223,7 +224,7 @@ async function main() {
     { code: 'SL', name: 'Sick Leave', paid: true, annualDays: '10', sortOrder: 2 },
     { code: 'LOP', name: 'Loss of Pay', paid: false, annualDays: null, sortOrder: 3 },
   ]) {
-    const existing = await prisma.leaveType.findUnique({ where: { code: lt.code } });
+    const existing = await prisma.leaveType.findUnique({ where: { companyId_code: { companyId: currentCompanyId(), code: lt.code } } });
     if (existing) leaveTypes[lt.code] = existing.id;
     else {
       const created = await apiPost(admin, '/leave/types', lt);

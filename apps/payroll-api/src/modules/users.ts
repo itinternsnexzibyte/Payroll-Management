@@ -4,6 +4,7 @@ import { prisma, Prisma } from '../db';
 import { audit } from '../audit';
 import { PERMISSIONS, type Permission } from '../permissions';
 import { config } from '../config';
+import { currentCompanyId } from '../tenant';
 
 const userSelect = {
   id: true,
@@ -20,7 +21,8 @@ const userSelect = {
 } satisfies Prisma.UserSelect;
 
 async function assertNotRemovingLastAdmin(tx: Prisma.TransactionClient, userId: string, nextRoleId: string | undefined, nextStatus: string | undefined) {
-  await tx.$queryRaw`SELECT u.id FROM users u JOIN roles r ON r.id = u."roleId" WHERE r.code = 'ADMIN' AND u.status = 'ACTIVE' FOR UPDATE`;
+  const companyId = currentCompanyId();
+  await tx.$queryRaw`SELECT u.id FROM users u JOIN roles r ON r.id = u."roleId" WHERE u."companyId" = ${companyId}::uuid AND r.code = 'ADMIN' AND u.status = 'ACTIVE' FOR UPDATE`;
   const user = await tx.user.findUnique({ where: { id: userId }, include: { role: true } });
   if (!user || user.role.code !== 'ADMIN' || user.status !== 'ACTIVE') return;
   const leavingAdmin = (nextRoleId && nextRoleId !== user.roleId) || nextStatus === 'DISABLED';

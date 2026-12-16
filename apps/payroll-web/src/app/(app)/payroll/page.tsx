@@ -57,7 +57,7 @@ function RunsList() {
       <PageHeader
         title="Payroll runs"
         description="One run per month: Draft → Calculated → Under review → Approved → Finalised. Finalised runs are locked snapshots."
-        breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Payroll runs' }]}
+        breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Payroll runs' }]}
         actions={
           can('payroll.input') && (
             <div className="flex gap-2">

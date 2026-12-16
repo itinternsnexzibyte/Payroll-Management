@@ -57,7 +57,7 @@ export default function ReconciliationPage() {
       <PageHeader
         title="Reconciliation"
         description="Compare two payroll months employee by employee and component by component. Explain each difference as expected, or flag it as a discrepancy until it is resolved."
-        breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Reconciliation' }]}
+        breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Reconciliation' }]}
       />
       <Workspace />
     </RequirePermission>

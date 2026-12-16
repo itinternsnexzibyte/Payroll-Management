@@ -59,7 +59,7 @@ export default function HrLettersPage() {
       <PageHeader
         title="One-click HR letters"
         description="Generate official company-letterhead Offer, Increment, Salary Certificate, and Experience & Relieving letters with live CTC/salary tables, authorised signature, and company seal."
-        breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'HR letters' }]}
+        breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'HR letters' }]}
       />
       <Card title="Generate Branded HR Letter (PDF)" className="max-w-3xl">
         <div className="grid gap-4 sm:grid-cols-2">

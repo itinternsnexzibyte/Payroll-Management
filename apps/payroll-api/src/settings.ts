@@ -195,7 +195,11 @@ export const DEFAULT_SETTINGS: PayrollSettings = {
 };
 
 /** Validates each persisted setting key independently so one malformed row never wipes all other settings. */
-export function parseSettingsRows(rows: { key: string; value: unknown }[], onInvalid?: (key: string, message: string) => void): PayrollSettings {
+export function parseSettingsRows(
+  rows: { key: string; value: unknown }[],
+  onInvalid?: (key: string, message: string) => void,
+  companyFallback?: { name: string; logoDataUrl?: string | null; primaryColor?: string; accentColor?: string },
+): PayrollSettings {
   const out: Record<string, unknown> = { ...DEFAULT_SETTINGS };
   const shape = settingsSchema.shape as Record<string, z.ZodTypeAny>;
   for (const r of rows) {
@@ -209,19 +213,46 @@ export function parseSettingsRows(rows: { key: string; value: unknown }[], onInv
     }
   }
   const settings = out as PayrollSettings;
-  // Replace legacy placeholder company name with the client company name from the payslips.
-  if (!settings.branding.companyName || /^nexzibyte\s+solutions/i.test(settings.branding.companyName.trim())) {
+  const hasStoredBranding = rows.some((r) => r.key === 'branding');
+  if (companyFallback && !hasStoredBranding) {
     settings.branding = {
       ...settings.branding,
-      companyName: 'ALCADE ENGINEERS PRIVATE LIMITED',
+      companyName: companyFallback.name,
+      address: companyFallback.name === 'ALCADE ENGINEERS PRIVATE LIMITED' ? settings.branding.address : null,
+      logoDataUrl: companyFallback.logoDataUrl && companyFallback.logoDataUrl.startsWith('data:image/') ? companyFallback.logoDataUrl : null,
+      primaryColor: companyFallback.primaryColor ?? settings.branding.primaryColor,
+      accentColor: companyFallback.accentColor ?? settings.branding.accentColor,
+    };
+  } else if (!settings.branding.companyName || /^nexzibyte\s+solutions/i.test(settings.branding.companyName.trim())) {
+    settings.branding = {
+      ...settings.branding,
+      companyName: companyFallback?.name || 'ALCADE ENGINEERS PRIVATE LIMITED',
     };
   }
   return settings;
 }
 
 export async function getSettings(db: Tx | typeof prisma = prisma): Promise<PayrollSettings> {
-  const rows = await db.payrollSetting.findMany();
-  return parseSettingsRows(rows, (key, message) => {
-    console.warn(`[settings] Invalid stored setting "${key}", using default for that key only: ${message}`);
-  });
+  const [rows, company] = await Promise.all([
+    db.payrollSetting.findMany(),
+    (async () => {
+      const { currentCompanyId } = await import('./tenant');
+      const { rawPrisma } = await import('./db');
+      try {
+        return await rawPrisma.company.findUnique({
+          where: { id: currentCompanyId() },
+          select: { name: true, logoDataUrl: true, primaryColor: true, accentColor: true },
+        });
+      } catch {
+        return null;
+      }
+    })(),
+  ]);
+  return parseSettingsRows(
+    rows,
+    (key, message) => {
+      console.warn(`[settings] Invalid stored setting "${key}", using default for that key only: ${message}`);
+    },
+    company ?? undefined,
+  );
 }

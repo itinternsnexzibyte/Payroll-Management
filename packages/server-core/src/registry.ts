@@ -67,6 +67,8 @@ interface RouteDoc {
 
 export interface RegistryOptions {
   authenticate: RequestHandler;
+  /** Optional wrapper around every authenticated route handler (e.g. AsyncLocalStorage tenant scope). */
+  wrapAuthenticated?: (req: Request, fn: () => Promise<unknown>) => Promise<unknown>;
 }
 
 export function clientIp(req: Request): string | null {
@@ -159,16 +161,20 @@ export class ApiRegistry {
         const body = spec.body ? spec.body.parse(req.body ?? {}) : undefined;
         const file = req.file ? { originalName: req.file.originalname, mimeType: req.file.mimetype, size: req.file.size, buffer: req.file.buffer } : undefined;
         if (spec.upload && !file) throw new AppError('VALIDATION_ERROR', 'Please choose a file to upload.');
-        const result = await spec.handler({
-          req,
-          res,
-          params: params as Infer<P>,
-          query: query as Infer<Q>,
-          body: body as Infer<B>,
-          user: req.user as AuthUser,
-          file,
-          ip: clientIp(req),
-        });
+        const invoke = () =>
+          Promise.resolve(
+            spec.handler({
+              req,
+              res,
+              params: params as Infer<P>,
+              query: query as Infer<Q>,
+              body: body as Infer<B>,
+              user: req.user as AuthUser,
+              file,
+              ip: clientIp(req),
+            }),
+          );
+        const result = requiresAuth && this.options.wrapAuthenticated ? await this.options.wrapAuthenticated(req, invoke) : await invoke();
         if (res.headersSent) return;
         if (result === undefined) res.status(204).end();
         else res.status(spec.status ?? 200).json(result);

@@ -10,6 +10,7 @@ import { prisma, Prisma } from '../db';
 import { audit } from '../audit';
 import { getSettings, type SalaryTemplate } from '../settings';
 import { createSalaryVersion } from './salary';
+import { currentCompanyId } from '../tenant';
 
 type ComponentRow = Prisma.SalaryComponentGetPayload<object>;
 
@@ -252,7 +253,7 @@ export function registerSalaryTemplateRoutes(r: ApiRegistry) {
     handler: async ({ user, ip }) => {
       const result = await prisma.$transaction(async (tx) => {
         const ensureFixed = async (code: string, name: string, type: 'EARNING' | 'DEDUCTION', sortOrder: number) => {
-          const existing = await tx.salaryComponent.findUnique({ where: { code } });
+          const existing = await tx.salaryComponent.findUnique({ where: { companyId_code: { companyId: currentCompanyId(), code } } });
           if (existing) {
             if (!existing.active) {
               return tx.salaryComponent.update({ where: { id: existing.id }, data: { active: true, updatedById: user.id } });
@@ -265,7 +266,7 @@ export function registerSalaryTemplateRoutes(r: ApiRegistry) {
         };
 
         const ensurePercentageOfBasic = async (code: string, name: string, defaultPct: number, sortOrder: number) => {
-          const existing = await tx.salaryComponent.findUnique({ where: { code } });
+          const existing = await tx.salaryComponent.findUnique({ where: { companyId_code: { companyId: currentCompanyId(), code } } });
           if (existing) {
             return tx.salaryComponent.update({
               where: { id: existing.id },
@@ -338,7 +339,7 @@ export function registerSalaryTemplateRoutes(r: ApiRegistry) {
         };
 
         await tx.payrollSetting.upsert({
-          where: { key: 'salaryTemplate' },
+          where: { companyId_key: { companyId: currentCompanyId(), key: 'salaryTemplate' } },
           create: { key: 'salaryTemplate', value: nextTemplate as unknown as Prisma.InputJsonValue, updatedById: user.id },
           update: { value: nextTemplate as unknown as Prisma.InputJsonValue, updatedById: user.id },
         });

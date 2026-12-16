@@ -110,7 +110,7 @@ function ClientWorkspace() {
       <PageHeader
         title="Clients"
         description="Manage client details and availability. Identity and agreement files are encrypted at rest and access is separately permissioned."
-        breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Clients' }]}
+        breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Clients' }]}
         actions={can('clients.manage') && <Button icon={<Plus className="h-4 w-4" />} onClick={() => setCreating(true)}>Add client</Button>}
       />
       <Card padded={false}>

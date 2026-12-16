@@ -89,7 +89,7 @@ export default function AttendanceRecordsPage() {
       <PageHeader
         title="Daily attendance"
         description="Review and maintain daily employee attendance. These records do not change payroll inputs automatically; use Attendance to payroll to apply a month's totals."
-        breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Daily attendance' }]}
+        breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Daily attendance' }]}
       />
       <AttendanceRegister />
       {can('attendance.manage') && <AttendanceAccessRequests />}

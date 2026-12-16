@@ -6,8 +6,22 @@ import { ApiError, get, post, setUnauthenticatedHandler } from '../lib/api';
 import { ToastProvider } from '../components/feedback';
 import { InteractionEffects } from '../components/effects';
 
+export interface CompanySummary {
+  id: string;
+  slug: string;
+  code: string;
+  slot: number;
+  name: string;
+  shortDescription: string | null;
+  logoDataUrl: string | null;
+  primaryColor: string;
+  accentColor: string;
+}
+
 export interface Me {
   id: string;
+  companyId?: string;
+  company?: CompanySummary | null;
   email: string;
   name: string;
   role: string;
@@ -48,28 +62,33 @@ export function Providers({ children }: { children: ReactNode }) {
   );
 }
 
-const PUBLIC_PATHS = ['/login', '/signup'];
+function isPublicPath(pathname: string): boolean {
+  if (pathname === '/' || pathname === '/login' || pathname === '/signup') return true;
+  return /^\/company\/[^/]+\/login$/.test(pathname);
+}
 
 /** Loads the signed-in user and enforces sign-in / forced password change on every protected page. */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const qc = useQueryClient();
-  const isPublic = PUBLIC_PATHS.includes(pathname);
+  const isPublic = isPublicPath(pathname);
   const me = useQuery({ queryKey: ['me'], queryFn: () => get<Me>('/auth/me'), enabled: !isPublic, retry: false, staleTime: 60_000 });
 
   useEffect(() => {
     setUnauthenticatedHandler((code) => {
       qc.clear();
-      const next = encodeURIComponent(window.location.pathname + window.location.search);
-      router.replace(`/login?next=${next}${code === 'SESSION_EXPIRED' ? '&expired=1' : ''}`);
+      const currentPath = window.location.pathname;
+      if (isPublicPath(currentPath)) return;
+      const next = encodeURIComponent(currentPath + window.location.search);
+      router.replace(`/?next=${next}${code === 'SESSION_EXPIRED' ? '&expired=1' : ''}`);
     });
   }, [qc, router]);
 
   useEffect(() => {
     if (isPublic) return;
     if (me.error instanceof ApiError && me.error.status === 401) {
-      router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+      router.replace(`/?next=${encodeURIComponent(pathname)}`);
     } else if (me.data?.mustChangePassword && pathname !== '/change-password') {
       router.replace('/change-password');
     }
@@ -87,12 +106,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await post('/auth/logout');
         } finally {
           qc.clear();
-          router.replace('/login');
+          window.location.assign('/');
         }
       },
       refresh: () => me.refetch(),
     };
-  }, [me, qc, router]);
+  }, [me, qc]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

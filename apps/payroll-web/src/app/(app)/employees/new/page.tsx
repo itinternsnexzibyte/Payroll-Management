@@ -7,7 +7,7 @@ export default function NewEmployeePage() {
   const router = useRouter();
   return (
     <RequirePermission permission="employees.manage">
-      <PageHeader title="Add employee" breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Employees', href: '/employees' }, { label: 'Add employee' }]} />
+      <PageHeader title="Add employee" breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Employees', href: '/employees' }, { label: 'Add employee' }]} />
       <Card className="max-w-3xl">
         <EmployeeForm onSaved={(e) => router.push(`/employees/${e.id}?tab=salary`)} onCancel={() => router.push('/employees')} />
       </Card>

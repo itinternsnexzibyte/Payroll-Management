@@ -4,6 +4,7 @@ import { prisma, type Prisma } from '../db';
 import { periodLabel } from '../payroll/service';
 import { RULE_LABELS, type AnomalyRule } from './rules';
 import { OUTCOME_LABELS, REVIEW_OUTCOMES, reopenAnomaly, reviewAnomaly, scanRun, type ReviewOutcome } from './service';
+import { currentCompanyId } from '../tenant';
 
 /** Alert messages quote amounts, so viewing them needs the amounts permission too. */
 function assertAmounts(user: AuthUser) {
@@ -79,7 +80,7 @@ export function registerAnomalyRoutes(r: ApiRegistry) {
       if (!run) throw notFound('Payroll run');
       const rows = await prisma.payrollAnomaly.findMany({ where: { payrollRunId: run.id, ...filterWhere(query) }, include: runSelect });
       rows.sort((a, b) => severityRank[a.severity] - severityRank[b.severity] || (a.employeeCode ?? '').localeCompare(b.employeeCode ?? '') || a.rule.localeCompare(b.rule));
-      const settings = await prisma.payrollSetting.findUnique({ where: { key: 'anomalyRules' } });
+      const settings = await prisma.payrollSetting.findUnique({ where: { companyId_key: { companyId: currentCompanyId(), key: 'anomalyRules' } } });
       return {
         items: rows.map(serialize),
         counts: await countsFor({ payrollRunId: run.id }),

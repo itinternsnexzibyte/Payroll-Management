@@ -135,7 +135,7 @@ function ImportWizard() {
       <PageHeader
         title="Import employees"
         description="Upload a CSV or XLSX file, check the column mapping and row-level validation, then import the valid rows. Invalid rows can be downloaded, corrected and re-imported."
-        breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Employees', href: '/employees' }, { label: 'Import' }]}
+        breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Employees', href: '/employees' }, { label: 'Import' }]}
         actions={
           <>
             <Button variant="secondary" icon={<Download className="h-4 w-4" />} onClick={() => download('/employees/import/template?format=xlsx', 'employee-import-template.xlsx').catch((e) => toast.error(errorMessage(e)))}>

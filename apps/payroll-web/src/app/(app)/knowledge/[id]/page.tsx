@@ -39,7 +39,7 @@ export default function ArticlePage() {
     <>
       <PageHeader
         title={a.title}
-        breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Knowledge centre', href: '/knowledge' }, { label: a.title }]}
+        breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Knowledge centre', href: '/knowledge' }, { label: a.title }]}
         badge={
           <span className="flex flex-wrap gap-2">
             <Badge tone="brand">{CATEGORY_LABELS[a.category]}</Badge>

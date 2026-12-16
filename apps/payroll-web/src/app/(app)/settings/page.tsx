@@ -35,7 +35,7 @@ export default function SettingsPage() {
   const [tab, setTab] = useState<'rules' | 'structure' | 'branding' | 'inputs' | 'alerts' | 'modules'>('rules');
   return (
     <RequirePermission permission="settings.manage">
-      <PageHeader title="Payroll settings" description="Business rules applied to every payroll calculation. Every change is audit-logged." breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Payroll settings' }]} />
+      <PageHeader title="Payroll settings" description="Business rules applied to every payroll calculation. Every change is audit-logged." breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Payroll settings' }]} />
       <Tabs
         value={tab}
         onChange={setTab}

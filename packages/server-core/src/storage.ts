@@ -21,7 +21,11 @@ export class FileStorage {
 
   async save(buffer: Buffer, extension: string, folder: string): Promise<{ key: string; sha256: string; size: number }> {
     const now = new Date();
-    const safeFolder = folder.replace(/[^a-z0-9-]/gi, '');
+    const safeSegments = folder
+      .split('/')
+      .map((s) => s.replace(/[^a-z0-9_-]/gi, ''))
+      .filter(Boolean);
+    const safeFolder = safeSegments.length ? safeSegments.join('/') : 'files';
     const key = [safeFolder, String(now.getUTCFullYear()), String(now.getUTCMonth() + 1).padStart(2, '0'), `${randomUUID()}.${extension.replace(/[^a-z0-9]/gi, '')}`].join('/');
     const full = this.pathFor(key);
     await mkdir(dirname(full), { recursive: true });

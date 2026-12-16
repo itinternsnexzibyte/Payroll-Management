@@ -7,6 +7,7 @@ import { calculate, periodLabel } from '../payroll/service';
 import { sendReport } from '../output/report-export';
 import type { ReportData } from '../output/templates';
 import { STATUTORY_REFS, statutoryProblems, statutorySchema, type StatutoryKind, type StatutorySettings } from './rules';
+import { currentCompanyId } from '../tenant';
 
 /** Default component created for each statutory deduction (the payroll team may rename it). */
 const COMPONENTS: Record<StatutoryKind, { code: string; name: string; sortOrder: number }> = {
@@ -44,7 +45,7 @@ export function registerStatutoryRoutes(r: ApiRegistry) {
       const fields = (Object.keys(problems) as StatutoryKind[]).flatMap((k) => problems[k].map((message) => ({ path: k.toLowerCase(), message: `${k}: ${message}` })));
       if (fields.length) throw new AppError('VALIDATION_ERROR', fields.map((f) => f.message).join(' '), { fields });
       const before = (await getSettings()).statutory;
-      await prisma.payrollSetting.upsert({ where: { key: 'statutory' }, create: { key: 'statutory', value: body, updatedById: user.id }, update: { value: body, updatedById: user.id } });
+      await prisma.payrollSetting.upsert({ where: { companyId_key: { companyId: currentCompanyId(), key: 'statutory' } }, create: { key: 'statutory', value: body, updatedById: user.id }, update: { value: body, updatedById: user.id } });
       await audit.write({ actorId: user.id, action: 'statutory.updated', entity: 'payroll_settings', entityId: null, ...diff(before as never, body as never), ip });
       return statutoryState();
     },
@@ -106,7 +107,7 @@ export function registerStatutoryRoutes(r: ApiRegistry) {
         wageBand: { enabled: true, threshold: body.threshold },
       };
       await prisma.$transaction(async (tx) => {
-        await tx.payrollSetting.upsert({ where: { key: 'statutory' }, create: { key: 'statutory', value: next, updatedById: user.id }, update: { value: next, updatedById: user.id } });
+        await tx.payrollSetting.upsert({ where: { companyId_key: { companyId: currentCompanyId(), key: 'statutory' } }, create: { key: 'statutory', value: next, updatedById: user.id }, update: { value: next, updatedById: user.id } });
         for (const kind of ['PF', 'ESI'] as const) {
           const ref = STATUTORY_REFS[kind];
           if (await tx.salaryComponent.findFirst({ where: { formulaRef: ref } })) continue;
@@ -118,7 +119,7 @@ export function registerStatutoryRoutes(r: ApiRegistry) {
             continue;
           }
           const def = COMPONENTS[kind];
-          const code = (await tx.salaryComponent.findUnique({ where: { code: def.code } })) ? `${def.code}_STAT` : def.code;
+          const code = (await tx.salaryComponent.findUnique({ where: { companyId_code: { companyId: currentCompanyId(), code: def.code } } })) ? `${def.code}_STAT` : def.code;
           const created = await tx.salaryComponent.create({
             data: { code, name: def.name, type: 'DEDUCTION', basis: 'FORMULA', formulaRef: ref, sortOrder: def.sortOrder, description: `Statutory ${kind} — calculated from Statutory settings.`, createdById: user.id, updatedById: user.id },
           });
@@ -141,7 +142,7 @@ export function registerStatutoryRoutes(r: ApiRegistry) {
       const ref = STATUTORY_REFS[body.kind];
       if (await prisma.salaryComponent.findFirst({ where: { formulaRef: ref } })) throw new AppError('CONFLICT', `A component for ${body.kind} already exists.`);
       const def = COMPONENTS[body.kind];
-      if (await prisma.salaryComponent.findUnique({ where: { code: def.code } })) throw new AppError('CONFLICT', `Component code ${def.code} is already used by another component.`);
+      if (await prisma.salaryComponent.findUnique({ where: { companyId_code: { companyId: currentCompanyId(), code: def.code } } })) throw new AppError('CONFLICT', `Component code ${def.code} is already used by another component.`);
       const created = await prisma.salaryComponent.create({
         data: { code: def.code, name: def.name, type: 'DEDUCTION', basis: 'FORMULA', formulaRef: ref, sortOrder: def.sortOrder, description: `Statutory ${body.kind} — calculated from Statutory settings.`, createdById: user.id, updatedById: user.id },
       });

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { AppError, idParam, isoDate, notFound, toIsoDate, type ApiRegistry, type AuthUser } from '@nexzi/server-core';
 import { prisma } from '../db';
+import { currentCompanyId } from '../tenant';
 import { audit } from '../audit';
 
 const maxDocumentBytes = 5 * 1024 * 1024;
@@ -51,9 +52,22 @@ function safeOriginalName(value: string) {
   return name || 'employee-document';
 }
 
-function storedFilePath(storedName: string) {
+function storedFilePath(storedName: string, companyId = currentCompanyId()) {
+  if (!/^[0-9a-f-]{36}\.(pdf|png|jpg|webp)$/.test(storedName)) throw new AppError('INVALID_STATE', 'Stored document reference is invalid.');
+  return path.join(storageRoot, 'company', companyId, storedName);
+}
+
+function legacyStoredFilePath(storedName: string) {
   if (!/^[0-9a-f-]{36}\.(pdf|png|jpg|webp)$/.test(storedName)) throw new AppError('INVALID_STATE', 'Stored document reference is invalid.');
   return path.join(storageRoot, storedName);
+}
+
+async function readStoredEmployeeFile(storedName: string, companyId = currentCompanyId()): Promise<Buffer> {
+  try {
+    return await readFile(storedFilePath(storedName, companyId));
+  } catch {
+    return readFile(legacyStoredFilePath(storedName));
+  }
 }
 
 function serializeDocument(document: {
@@ -209,8 +223,9 @@ export function registerEmployeeWorkforceDetailsRoutes(r: ApiRegistry) {
         throw new AppError('UNSUPPORTED_FILE', 'Profile photos must be PNG, JPEG or WebP images.');
       }
       const storedName = `${randomUUID()}.${actualType.extension}`;
-      await mkdir(storageRoot, { recursive: true });
-      await writeFile(storedFilePath(storedName), file.buffer, { flag: 'wx', mode: 0o600 });
+      const filePath = storedFilePath(storedName);
+      await mkdir(path.dirname(filePath), { recursive: true });
+      await writeFile(filePath, file.buffer, { flag: 'wx', mode: 0o600 });
       let document;
       try {
         document = await prisma.employeeDocument.create({
@@ -246,7 +261,7 @@ export function registerEmployeeWorkforceDetailsRoutes(r: ApiRegistry) {
       if (!(await canAccessEmployee(user, document.employeeId))) throw new AppError('FORBIDDEN', 'You can only access your own documents.');
       let contents: Buffer;
       try {
-        contents = await readFile(storedFilePath(document.storedName));
+        contents = await readStoredEmployeeFile(document.storedName);
       } catch (error) {
         if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') throw notFound('Stored document');
         throw error;
@@ -295,7 +310,7 @@ export function registerEmployeeWorkforceDetailsRoutes(r: ApiRegistry) {
       if (!(await canAccessEmployee(user, document.employeeId))) throw new AppError('FORBIDDEN', 'You can only access your own documents.');
       let contents: Buffer;
       try {
-        contents = await readFile(storedFilePath(document.storedName));
+        contents = await readStoredEmployeeFile(document.storedName);
       } catch (error) {
         if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') throw notFound('Stored profile photo');
         throw error;

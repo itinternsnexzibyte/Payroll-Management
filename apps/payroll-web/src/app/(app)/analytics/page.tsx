@@ -31,7 +31,7 @@ export default function AnalyticsPage() {
   const d = q.data;
   return (
     <RequirePermission permission="reports.view">
-      <PageHeader title="Analytics" description="Workforce, payroll cost and attendance trends from live data." breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Analytics' }]} />
+      <PageHeader title="Analytics" description="Workforce, payroll cost and attendance trends from live data." breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Analytics' }]} />
       {q.isLoading && <Spinner />}
       {q.error && <ErrorState message={errorMessage(q.error)} onRetry={() => q.refetch()} />}
       {d && (

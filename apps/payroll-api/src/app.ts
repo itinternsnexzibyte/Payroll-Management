@@ -41,7 +41,10 @@ import { registerComplianceRoutes } from './compliance/routes';
 import { registerFinanceRoutes } from './finance/routes';
 import { registerLetterRoutes } from './letters/routes';
 import { registerOperationsRoutes } from './operations/routes';
+import { registerCompanyRoutes } from './companies/routes';
 import { isDatabasePrepared } from './database-bootstrap';
+import { rawPrisma } from './db';
+import { DEFAULT_COMPANY_ID, runWithTenant } from './tenant';
 
 export const logger = createLogger('payroll-api', config.LOG_LEVEL);
 
@@ -86,7 +89,9 @@ export function createApp() {
       await prisma.$queryRaw`SELECT 1`;
     },
     loginRateLimit: config.NODE_ENV === 'test' ? { windowMs: 60_000, max: 1000 } : undefined,
+    wrapAuthenticated: (req, fn) => runWithTenant(req.user!.companyId ?? DEFAULT_COMPANY_ID, fn),
     register: (r) => {
+      registerCompanyRoutes(r);
       registerSignupRoutes(r, signup, signupConfig, mailer);
       registerUserRoutes(r);
       registerMasterRoutes(r);
@@ -125,11 +130,22 @@ export function createApp() {
       registerExplainerRoutes(r);
       registerPolicyLabRoutes(r);
     },
-    meExtras: async (userId) => ({
-      app: 'payroll',
-      rulesApproved: config.PAYROLL_RULES_APPROVED,
-      // Self-service menu items are shown only to accounts linked to an employee record.
-      employeeLinked: Boolean((await prisma.user.findUnique({ where: { id: userId }, select: { employeeId: true } }))?.employeeId),
-    }),
+    meExtras: async (userId) => {
+      const u = await rawPrisma.user.findUnique({
+        where: { id: userId },
+        select: {
+          employeeId: true,
+          company: {
+            select: { id: true, slug: true, code: true, slot: true, name: true, shortDescription: true, logoDataUrl: true, primaryColor: true, accentColor: true },
+          },
+        },
+      });
+      return {
+        app: 'payroll',
+        rulesApproved: config.PAYROLL_RULES_APPROVED,
+        employeeLinked: Boolean(u?.employeeId),
+        company: u?.company ?? null,
+      };
+    },
   });
 }

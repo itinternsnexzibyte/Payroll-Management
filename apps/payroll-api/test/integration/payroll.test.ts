@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Agent } from 'supertest';
 import { prisma } from '../../src/db';
+import { currentCompanyId } from '../../src/tenant';
 import { login, ORIGIN, resetDb, seedMasters } from '../helpers';
 
 let admin: Agent;
@@ -189,11 +190,11 @@ describe('monthly payroll lifecycle', () => {
     expect(det.body.resultCounts.ERROR).toBe(2);
     const submit = await post(admin, `/payroll-runs/${runId}/submit-review`, { acknowledgeWarnings: true });
     expect(submit.status).toBe(409);
-    await prisma.payrollInputDefinition.update({ where: { key: 'REQUIRED_X' }, data: { active: false } });
+    await prisma.payrollInputDefinition.update({ where: { companyId_key: { companyId: currentCompanyId(), key: 'REQUIRED_X' } }, data: { active: false } });
   });
 
   it('hides amounts from users without the amounts permission', async () => {
-    const role = await prisma.role.findUniqueOrThrow({ where: { code: 'PAYROLL_USER' } });
+    const role = await prisma.role.findUniqueOrThrow({ where: { companyId_code: { companyId: currentCompanyId(), code: 'PAYROLL_USER' } } });
     await prisma.rolePermission.delete({ where: { roleId_permissionCode: { roleId: role.id, permissionCode: 'payroll.view_amounts' } } });
     const det = await user.get(`/payroll-runs/${runId}`);
     expect(det.body.totalNet).toBeNull();

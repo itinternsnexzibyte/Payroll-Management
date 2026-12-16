@@ -43,7 +43,7 @@ export default function LeavePage() {
       <PageHeader
         title="Leave"
         description="Leave requests, approvals and yearly balances. Approved unpaid leave can fill the mapped payroll input; how unpaid days affect pay follows the client's approved formula."
-        breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Leave' }]}
+        breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Leave' }]}
       />
       <Tabs<Tab>
         value={tab}

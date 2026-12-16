@@ -80,7 +80,7 @@ export default function BankPage() {
       <PageHeader
         title="Bank salary payments"
         description="Employee salary accounts and the bank file for finalised payroll. Account numbers are stored encrypted and shown with only their last four digits."
-        breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Bank salary payments' }]}
+        breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Bank salary payments' }]}
       />
       <Tabs
         value={tab}

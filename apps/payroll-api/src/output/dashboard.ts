@@ -2,6 +2,7 @@ import type { ApiRegistry, AuthUser } from '@nexzi/server-core';
 import { prisma } from '../db';
 import { config } from '../config';
 import { periodLabel } from '../payroll/service';
+import { currentCompanyId } from '../tenant';
 
 const canSeeAmounts = (u: AuthUser) => u.permissions.has('payroll.view_amounts');
 
@@ -20,7 +21,7 @@ export function registerDashboardRoutes(r: ApiRegistry) {
         prisma.payrollRun.count({ where: { status: 'UNDER_REVIEW' } }),
         prisma.payrollRun.count({ where: { status: 'APPROVED' } }),
         prisma.payrollRun.findMany({ where: { status: 'FINALISED' }, orderBy: [{ year: 'desc' }, { month: 'desc' }], take: 5 }),
-        prisma.payrollRun.findUnique({ where: { year_month: { year: now.getUTCFullYear(), month: now.getUTCMonth() + 1 } } }),
+        prisma.payrollRun.findUnique({ where: { companyId_year_month: { companyId: currentCompanyId(), year: now.getUTCFullYear(), month: now.getUTCMonth() + 1 } } }),
         user.permissions.has('payroll.view') ? prisma.payrollRunEvent.findMany({ orderBy: { occurredAt: 'desc' }, take: 8, include: { payrollRun: { select: { year: true, month: true } } } }) : Promise.resolve([]),
         prisma.payrollRun.findMany({ where: { status: 'FINALISED' }, orderBy: [{ year: 'desc' }, { month: 'desc' }], take: 6 }),
         user.permissions.has('leave.approve') || user.permissions.has('leave.view') ? prisma.leaveRequest.count({ where: { status: 'REQUESTED' } }) : Promise.resolve(0),

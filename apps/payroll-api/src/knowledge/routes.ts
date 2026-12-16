@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { AppError, idParam, isoDate, notFound, toIsoDate, type ApiRegistry, type AuthUser } from '@nexzi/server-core';
 import { prisma, type Prisma } from '../db';
 import { audit } from '../audit';
+import { currentCompanyId } from '../tenant';
 
 const CATEGORIES = ['PROCEDURE', 'COMPONENT', 'BUSINESS_RULE', 'VALIDATION_ERROR', 'ONBOARDING'] as const;
 const MANAGE = 'knowledge.manage';
@@ -79,7 +80,7 @@ async function resolveOwner(ownerId: string | null | undefined) {
 }
 
 async function validateLinks(b: { category: string; componentCode?: string | null; errorCode?: string | null }) {
-  if (b.componentCode && !(await prisma.salaryComponent.findUnique({ where: { code: b.componentCode } }))) {
+  if (b.componentCode && !(await prisma.salaryComponent.findUnique({ where: { companyId_code: { companyId: currentCompanyId(), code: b.componentCode } } }))) {
     throw new AppError('VALIDATION_ERROR', 'Unknown salary component.', { fields: [{ path: 'componentCode', message: 'No component with this code.' }] });
   }
   if (b.category === 'COMPONENT' && !b.componentCode) throw new AppError('VALIDATION_ERROR', 'Choose the salary component this article documents.', { fields: [{ path: 'componentCode', message: 'Required for component notes.' }] });
@@ -158,7 +159,7 @@ export function registerKnowledgeRoutes(r: ApiRegistry) {
       await validateLinks(body);
       const owner = await resolveOwner(body.ownerId === undefined ? user.id : body.ownerId);
       let slug = slugify(body.title);
-      if (await prisma.knowledgeArticle.findUnique({ where: { slug } })) slug = `${slug}-${Date.now().toString(36)}`;
+      if (await prisma.knowledgeArticle.findUnique({ where: { companyId_slug: { companyId: currentCompanyId(), slug } } })) slug = `${slug}-${Date.now().toString(36)}`;
       return prisma.$transaction(async (tx) => {
         const a = await tx.knowledgeArticle.create({
           data: {

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AppError, idParam, isoDate, notFound, toIsoDate, type ApiRegistry } from '@nexzi/server-core';
-import { prisma, Prisma } from '../db';
+import { prisma, Prisma, rawPrisma } from '../db';
+import { runWithTenant } from '../tenant';
 import { audit } from '../audit';
 import { notifyEmployees } from '../notifications';
 import { notifyAttendance } from '../notify';
@@ -627,12 +628,16 @@ export async function runAttendanceWatchdogSafely(logger: { error: (obj: object,
   if (watchdogRunning) return;
   watchdogRunning = true;
   try {
-    const acquired = await prisma.$transaction(async (tx) => {
+    const acquired = await rawPrisma.$transaction(async (tx) => {
       const [{ locked }] = await tx.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_xact_lock(${WATCHDOG_LOCK_ID}) AS locked`;
       return locked;
     });
     if (!acquired) return;
-    const forced = await runAttendanceWatchdog();
+    const companies = await rawPrisma.company.findMany({ where: { active: true }, select: { id: true } });
+    let forced = 0;
+    for (const c of companies) {
+      forced += await runWithTenant(c.id, () => runAttendanceWatchdog());
+    }
     if (forced) logger.error({ forced }, 'Attendance sessions automatically checked out after heartbeat timeout');
   } catch (error) {
     logger.error({ err: error instanceof Error ? error.message : String(error) }, 'Attendance session watchdog failed');

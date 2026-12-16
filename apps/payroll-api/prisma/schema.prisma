@@ -14,6 +14,77 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// ---------------------------------------------------------------- Multi-Company Tenants
+
+model Company {
+  id               String   @id @default(uuid()) @db.Uuid
+  slug             String   @unique @db.VarChar(60)
+  code             String   @unique @db.VarChar(30)
+  /// Fixed slot 1..3 so exactly three independent companies are configured without duplicates.
+  slot             Int      @unique
+  name             String   @db.VarChar(160)
+  shortDescription String?  @db.VarChar(240)
+  /// Company logo data URL or static asset path shown on the selector, login top-left, and sidebar.
+  logoDataUrl      String?
+  primaryColor     String   @default("#16324F") @db.VarChar(7)
+  accentColor      String   @default("#0CB884") @db.VarChar(7)
+  active           Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  roles                        Role[]
+  users                        User[]
+  sessions                     Session[]
+  emailVerifications           EmailVerification[]
+  auditLogs                    AuditLog[]
+  departments                  Department[]
+  designations                 Designation[]
+  payrollSettings              PayrollSetting[]
+  employees                    Employee[]
+  attendanceRecords            AttendanceRecord[]
+  attendanceWorkSessions       AttendanceWorkSession[]
+  attendanceAccessRequests     AttendanceAccessRequest[]
+  workAssignments              WorkAssignment[]
+  calendarEvents               CalendarEvent[]
+  employeeNotifications        EmployeeNotification[]
+  salaryComponents             SalaryComponent[]
+  salaryVersions               SalaryVersion[]
+  payrollInputDefinitions      PayrollInputDefinition[]
+  payrollRuns                  PayrollRun[]
+  payrollRunEmployees          PayrollRunEmployee[]
+  payrollInputs                PayrollInput[]
+  payrollLines                 PayrollLine[]
+  payrollRunEvents             PayrollRunEvent[]
+  payslips                     Payslip[]
+  importJobs                   ImportJob[]
+  payrollAnomalies             PayrollAnomaly[]
+  reconciliationNotes          ReconciliationNote[]
+  knowledgeArticles            KnowledgeArticle[]
+  checklistItems               ChecklistItem[]
+  leaveTypes                   LeaveType[]
+  leaveEntitlements            LeaveEntitlement[]
+  leaveRequests                LeaveRequest[]
+  loans                        Loan[]
+  bonusEntries                 BonusEntry[]
+  employeeBankAccounts         EmployeeBankAccount[]
+  bankExports                  BankExport[]
+  employeeWorkforceProfiles    EmployeeWorkforceProfile[]
+  employeeRatings              EmployeeRating[]
+  employeeDocuments            EmployeeDocument[]
+  clientRecords                ClientRecord[]
+  clientDocuments              ClientDocument[]
+  payrollScenarios             PayrollScenario[]
+  epfoEcrReturns               EpfoEcrReturn[]
+  healthInsuranceApplications  HealthInsuranceApplication[]
+  salaryAdvanceRequests        SalaryAdvanceRequest[]
+  branches                     Branch[]
+  tdsChallans                  TdsChallan[]
+  complianceFilings            ComplianceFiling[]
+  reimbursementClaims          ReimbursementClaim[]
+  payslipDispatches            PayslipDispatch[]
+
+  @@map("companies")
+}
+
 // ---------------------------------------------------------------- Identity & access
 
 enum UserStatus {
@@ -25,7 +96,9 @@ enum UserStatus {
 
 model Role {
   id          String           @id @default(uuid()) @db.Uuid
-  code        String           @unique
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  code        String
   name        String
   description String?
   /// Disabled roles cannot sign in (e.g. VIEWER until the client confirms it).
@@ -36,6 +109,8 @@ model Role {
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
 
+  @@unique([companyId, code])
+  @@index([companyId])
   @@map("roles")
 }
 
@@ -50,7 +125,9 @@ model RolePermission {
 
 model User {
   id                 String     @id @default(uuid()) @db.Uuid
-  email              String     @unique
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  email              String
   name               String
   passwordHash       String
   roleId             String     @db.Uuid
@@ -71,11 +148,15 @@ model User {
   attendanceEnabled  Boolean    @default(true)
 
   @@index([roleId])
+  @@unique([companyId, email])
+  @@index([companyId])
   @@map("users")
 }
 
 model Session {
   id         String    @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   userId     String    @db.Uuid
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   tokenHash  String    @unique
@@ -87,12 +168,15 @@ model Session {
   userAgent  String?
 
   @@index([userId])
+  @@index([companyId])
   @@map("sessions")
 }
 
 /// Email verification codes for self-service sign-up (code and token stored hashed).
 model EmailVerification {
   id             String    @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   email          String
   codeHash       String
   expiresAt      DateTime
@@ -105,12 +189,15 @@ model EmailVerification {
   createdAt      DateTime  @default(now())
 
   @@index([email, createdAt])
+  @@index([companyId])
   @@map("email_verifications")
 }
 
 /// Append-only (UPDATE/DELETE blocked by trigger).
 model AuditLog {
   id         BigInt   @id @default(autoincrement())
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   occurredAt DateTime @default(now())
   actorId    String?  @db.Uuid
   actorEmail String?
@@ -126,6 +213,7 @@ model AuditLog {
   @@index([entity, entityId])
   @@index([actorId])
   @@index([action])
+  @@index([companyId])
   @@map("audit_logs")
 }
 
@@ -133,7 +221,9 @@ model AuditLog {
 
 model Department {
   id          String     @id @default(uuid()) @db.Uuid
-  name        String     @unique
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  name        String
   active      Boolean    @default(true)
   employees   Employee[]
   createdAt   DateTime   @default(now())
@@ -141,12 +231,16 @@ model Department {
   createdById String?    @db.Uuid
   updatedById String?    @db.Uuid
 
+  @@unique([companyId, name])
+  @@index([companyId])
   @@map("departments")
 }
 
 model Designation {
   id          String     @id @default(uuid()) @db.Uuid
-  name        String     @unique
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  name        String
   active      Boolean    @default(true)
   employees   Employee[]
   createdAt   DateTime   @default(now())
@@ -154,16 +248,23 @@ model Designation {
   createdById String?    @db.Uuid
   updatedById String?    @db.Uuid
 
+  @@unique([companyId, name])
+  @@index([companyId])
   @@map("designations")
 }
 
 /// Key/value business settings (rounding, approval policy, ...). Changes are audit-logged.
 model PayrollSetting {
-  key         String   @id
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  key         String
   value       Json
   updatedAt   DateTime @updatedAt
   updatedById String?  @db.Uuid
 
+  @@unique([companyId, key])
+  @@index([companyId])
   @@map("payroll_settings")
 }
 
@@ -177,8 +278,10 @@ enum EmployeeStatus {
 
 model Employee {
   id             String               @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   /// Business identifier (format to be confirmed with the client)
-  employeeCode   String               @unique
+  employeeCode   String
   fullName       String
   departmentId   String?              @db.Uuid
   department     Department?          @relation(fields: [departmentId], references: [id])
@@ -237,6 +340,8 @@ model Employee {
   @@index([departmentId])
   @@index([branchId])
   @@index([managerId])
+  @@unique([companyId, employeeCode])
+  @@index([companyId])
   @@map("employees")
 }
 
@@ -248,6 +353,8 @@ enum AttendanceRecordStatus {
 
 model AttendanceRecord {
   id             String                 @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   employeeId     String                 @db.Uuid
   employee       Employee               @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   attendanceDate DateTime               @db.Date
@@ -263,11 +370,14 @@ model AttendanceRecord {
 
   @@unique([employeeId, attendanceDate])
   @@index([attendanceDate])
+  @@index([companyId])
   @@map("employee_attendance_records")
 }
 
 model AttendanceWorkSession {
   id                  String                 @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   attendanceRecordId  String                 @db.Uuid
   attendanceRecord    AttendanceRecord       @relation(fields: [attendanceRecordId], references: [id], onDelete: Cascade)
   employeeId          String                 @db.Uuid
@@ -284,6 +394,7 @@ model AttendanceWorkSession {
 
   @@index([attendanceRecordId, startedAt])
   @@index([employeeId, endedAt])
+  @@index([companyId])
   @@map("attendance_work_sessions")
 }
 
@@ -321,6 +432,8 @@ enum AttendanceAccessRequestStatus {
 
 model AttendanceAccessRequest {
   id          String                          @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   employeeId  String                          @db.Uuid
   employee    Employee                        @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   sessionId   String?                         @db.Uuid
@@ -333,6 +446,7 @@ model AttendanceAccessRequest {
 
   @@index([employeeId, createdAt])
   @@index([status, createdAt])
+  @@index([companyId])
   @@map("attendance_access_requests")
 }
 
@@ -349,6 +463,8 @@ enum WorkSubmissionStatus {
 
 model WorkAssignment {
   id          String                @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   employeeId  String                @db.Uuid
   employee    Employee              @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   title       String                @db.VarChar(200)
@@ -362,6 +478,7 @@ model WorkAssignment {
 
   @@index([employeeId, status])
   @@index([dueDate])
+  @@index([companyId])
   @@map("work_assignments")
 }
 
@@ -385,6 +502,8 @@ model WorkSubmission {
 
 model CalendarEvent {
   id          String    @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   title       String    @db.VarChar(200)
   description String?
   eventDate   DateTime  @db.Date
@@ -398,11 +517,14 @@ model CalendarEvent {
 
   @@index([eventDate, eventTime])
   @@index([employeeId, eventDate])
+  @@index([companyId])
   @@map("calendar_events")
 }
 
 model EmployeeNotification {
   id        String    @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   employeeId String   @db.Uuid
   employee  Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   title     String    @db.VarChar(200)
@@ -413,6 +535,7 @@ model EmployeeNotification {
   createdAt DateTime  @default(now())
 
   @@index([employeeId, readAt, createdAt])
+  @@index([companyId])
   @@map("employee_notifications")
 }
 
@@ -436,7 +559,9 @@ enum CalculationBasis {
 
 model SalaryComponent {
   id                String           @id @default(uuid()) @db.Uuid
-  code              String           @unique
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  code              String
   name              String
   type              ComponentType
   basis             CalculationBasis
@@ -459,6 +584,8 @@ model SalaryComponent {
   values            SalaryValue[]
   lines             PayrollLine[]
 
+  @@unique([companyId, code])
+  @@index([companyId])
   @@map("salary_components")
 }
 
@@ -466,6 +593,8 @@ model SalaryComponent {
 /// earlier versions are closed (effectiveTo) but never overwritten.
 model SalaryVersion {
   id            String               @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   employeeId    String               @db.Uuid
   employee      Employee             @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   versionNo     Int
@@ -482,6 +611,7 @@ model SalaryVersion {
 
   @@unique([employeeId, versionNo])
   @@index([employeeId, effectiveFrom])
+  @@index([companyId])
   @@map("employee_salary_versions")
 }
 
@@ -507,7 +637,9 @@ enum InputDataType {
 /// Columns of the monthly input grid (the fields filled manually in the Excel today).
 model PayrollInputDefinition {
   id          String        @id @default(uuid()) @db.Uuid
-  key         String        @unique
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  key         String
   label       String
   dataType    InputDataType @default(NUMBER)
   mandatory   Boolean       @default(false)
@@ -521,6 +653,8 @@ model PayrollInputDefinition {
   createdById String?       @db.Uuid
   updatedById String?       @db.Uuid
 
+  @@unique([companyId, key])
+  @@index([companyId])
   @@map("payroll_input_definitions")
 }
 
@@ -534,6 +668,8 @@ enum PayrollStatus {
 
 model PayrollRun {
   id              String                @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   year            Int
   month           Int
   status          PayrollStatus         @default(DRAFT)
@@ -573,14 +709,17 @@ model PayrollRun {
   payslipDispatches PayslipDispatch[]
 
   /// One payroll run per month (business rule pending client confirmation)
-  @@unique([year, month])
+  @@unique([companyId, year, month])
   @@index([status])
+  @@index([companyId])
   @@map("payroll_runs")
 }
 
 /// Employees included in a run, with a snapshot of identity fields and results.
 model PayrollRunEmployee {
   id              String         @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   payrollRunId    String         @db.Uuid
   payrollRun      PayrollRun     @relation(fields: [payrollRunId], references: [id], onDelete: Restrict)
   employeeId      String         @db.Uuid
@@ -602,12 +741,15 @@ model PayrollRunEmployee {
 
   @@unique([payrollRunId, employeeId])
   @@index([employeeId])
+  @@index([companyId])
   @@map("payroll_run_employees")
 }
 
 /// Key/value monthly inputs per employee (designed so attendance import can be added later).
 model PayrollInput {
   id           String     @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   payrollRunId String     @db.Uuid
   payrollRun   PayrollRun @relation(fields: [payrollRunId], references: [id], onDelete: Restrict)
   employeeId   String     @db.Uuid
@@ -618,6 +760,7 @@ model PayrollInput {
   updatedById  String?    @db.Uuid
 
   @@unique([payrollRunId, employeeId, inputKey])
+  @@index([companyId])
   @@map("payroll_inputs")
 }
 
@@ -625,6 +768,8 @@ model PayrollInput {
 /// independent of later master changes.
 model PayrollLine {
   id            String           @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   payrollRunId  String           @db.Uuid
   payrollRun    PayrollRun       @relation(fields: [payrollRunId], references: [id], onDelete: Restrict)
   employeeId    String           @db.Uuid
@@ -642,11 +787,14 @@ model PayrollLine {
 
   @@index([payrollRunId, employeeId])
   @@index([employeeId])
+  @@index([companyId])
   @@map("payroll_lines")
 }
 
 model PayrollRunEvent {
   id           String     @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   payrollRunId String     @db.Uuid
   payrollRun   PayrollRun @relation(fields: [payrollRunId], references: [id], onDelete: Restrict)
   action       String
@@ -658,11 +806,14 @@ model PayrollRunEvent {
   occurredAt   DateTime   @default(now())
 
   @@index([payrollRunId, occurredAt])
+  @@index([companyId])
   @@map("payroll_run_events")
 }
 
 model Payslip {
   id            String     @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   payrollRunId  String     @db.Uuid
   payrollRun    PayrollRun @relation(fields: [payrollRunId], references: [id], onDelete: Restrict)
   employeeId    String     @db.Uuid
@@ -676,11 +827,14 @@ model Payslip {
   generatedById String?    @db.Uuid
 
   @@index([payrollRunId, employeeId])
+  @@index([companyId])
   @@map("payslips")
 }
 
 model ImportJob {
   id          String    @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   type        String
   fileName    String
   /// PREVIEWED | COMPLETED | PARTIAL | FAILED
@@ -697,6 +851,7 @@ model ImportJob {
   completedAt DateTime?
 
   @@index([createdAt])
+  @@index([companyId])
   @@map("import_jobs")
 }
 
@@ -719,6 +874,8 @@ enum AnomalyStatus {
 /// review never change runs, lines or finalised snapshots.
 model PayrollAnomaly {
   id             String                @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   payrollRunId   String                @db.Uuid
   payrollRun     PayrollRun            @relation(fields: [payrollRunId], references: [id], onDelete: Restrict)
   employeeId     String?               @db.Uuid
@@ -749,6 +906,7 @@ model PayrollAnomaly {
   @@unique([payrollRunId, fingerprint])
   @@index([payrollRunId, status])
   @@index([employeeId])
+  @@index([companyId])
   @@map("payroll_anomalies")
 }
 
@@ -782,6 +940,8 @@ enum ReconciliationClass {
 /// per employee and component.
 model ReconciliationNote {
   id             String              @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   baseRunId      String              @db.Uuid
   baseRun        PayrollRun          @relation("ReconBase", fields: [baseRunId], references: [id], onDelete: Restrict)
   compareRunId   String              @db.Uuid
@@ -800,6 +960,7 @@ model ReconciliationNote {
 
   @@unique([baseRunId, compareRunId, employeeId, componentCode])
   @@index([compareRunId])
+  @@index([companyId])
   @@map("reconciliation_notes")
 }
 
@@ -821,7 +982,9 @@ enum KnowledgeStatus {
 /// Current version of a knowledge article. Every save also writes an immutable version row.
 model KnowledgeArticle {
   id              String                    @id @default(uuid()) @db.Uuid
-  slug            String                    @unique
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  slug            String
   category        KnowledgeCategory
   title           String
   body            String
@@ -849,6 +1012,8 @@ model KnowledgeArticle {
   @@index([category])
   @@index([componentCode])
   @@index([errorCode])
+  @@unique([companyId, slug])
+  @@index([companyId])
   @@map("knowledge_articles")
 }
 
@@ -871,6 +1036,8 @@ model KnowledgeArticleVersion {
 /// Template of the monthly payroll checklist.
 model ChecklistItem {
   id          String                @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   label       String
   description String?
   articleId   String?               @db.Uuid
@@ -881,6 +1048,7 @@ model ChecklistItem {
   updatedAt   DateTime              @updatedAt
   runEntries  PayrollRunChecklist[]
 
+  @@index([companyId])
   @@map("payroll_checklist_items")
 }
 
@@ -913,7 +1081,9 @@ enum LeaveStatus {
 /// Leave types and yearly allowance. Unpaid types feed the unpaid-leave payroll input when mapped.
 model LeaveType {
   id           String             @id @default(uuid()) @db.Uuid
-  code         String             @unique
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  code         String
   name         String
   paid         Boolean            @default(true)
   /// Days per calendar year (null = no limit tracked)
@@ -925,12 +1095,16 @@ model LeaveType {
   requests     LeaveRequest[]
   entitlements LeaveEntitlement[]
 
+  @@unique([companyId, code])
+  @@index([companyId])
   @@map("leave_types")
 }
 
 /// Optional per-employee override of the yearly allowance.
 model LeaveEntitlement {
   id          String    @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   employeeId  String    @db.Uuid
   employee    Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   leaveTypeId String    @db.Uuid
@@ -941,12 +1115,15 @@ model LeaveEntitlement {
   updatedById String?   @db.Uuid
 
   @@unique([employeeId, leaveTypeId, year])
+  @@index([companyId])
   @@map("leave_entitlements")
 }
 
 /// A leave request within one calendar month (split longer leave into one request per month).
 model LeaveRequest {
   id              String      @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   employeeId      String      @db.Uuid
   employee        Employee    @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   leaveTypeId     String      @db.Uuid
@@ -968,6 +1145,7 @@ model LeaveRequest {
 
   @@index([employeeId, startDate])
   @@index([status])
+  @@index([companyId])
   @@map("leave_requests")
 }
 
@@ -988,6 +1166,8 @@ enum LoanStatus {
 /// finalised payroll runs, so re-opening a run can never leave a stale repayment behind.
 model Loan {
   id            String     @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   employeeId    String     @db.Uuid
   employee      Employee   @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   kind          LoanKind
@@ -1006,6 +1186,7 @@ model Loan {
   advanceRequest SalaryAdvanceRequest?
 
   @@index([employeeId, status])
+  @@index([companyId])
   @@map("loans")
 }
 
@@ -1025,6 +1206,8 @@ enum BonusStatus {
 /// An approved amount for one employee and payroll month. Amounts are entered, never calculated here.
 model BonusEntry {
   id             String      @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   employeeId     String      @db.Uuid
   employee       Employee    @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   kind           BonusKind
@@ -1044,6 +1227,7 @@ model BonusEntry {
 
   @@index([year, month, status])
   @@index([employeeId])
+  @@index([companyId])
   @@map("bonus_entries")
 }
 
@@ -1051,6 +1235,8 @@ model BonusEntry {
 /// only decrypted into the bank salary file; screens show the last four digits.
 model EmployeeBankAccount {
   id               String   @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   employeeId       String   @unique @db.Uuid
   employee         Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   accountHolder    String
@@ -1063,12 +1249,15 @@ model EmployeeBankAccount {
   updatedAt        DateTime @updatedAt
   updatedById      String?  @db.Uuid
 
+  @@index([companyId])
   @@map("employee_bank_accounts")
 }
 
 /// One generated bank salary file (the file itself is not stored; amounts are not logged).
 model BankExport {
   id            String   @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   payrollRunId  String   @db.Uuid
   format        String
   fileName      String
@@ -1080,11 +1269,14 @@ model BankExport {
   createdAt     DateTime @default(now())
 
   @@index([payrollRunId])
+  @@index([companyId])
   @@map("bank_exports")
 }
 
 model EmployeeWorkforceProfile {
   employeeId      String   @id @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   employee        Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   teamsId         String?  @db.VarChar(150)
   college         String?  @db.VarChar(200)
@@ -1094,11 +1286,14 @@ model EmployeeWorkforceProfile {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
+  @@index([companyId])
   @@map("employee_workforce_profiles")
 }
 
 model EmployeeRating {
   id          String   @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   employeeId  String   @db.Uuid
   employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   rating      Int
@@ -1111,6 +1306,7 @@ model EmployeeRating {
 
   @@unique([employeeId, ratingDate])
   @@index([ratingDate])
+  @@index([companyId])
   @@map("employee_ratings")
 }
 
@@ -1122,6 +1318,8 @@ enum EmployeeDocumentCategory {
 
 model EmployeeDocument {
   id           String                  @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   employeeId   String                  @db.Uuid
   employee     Employee                @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   category     EmployeeDocumentCategory
@@ -1133,6 +1331,7 @@ model EmployeeDocument {
   createdAt    DateTime                @default(now())
 
   @@index([employeeId, category, createdAt])
+  @@index([companyId])
   @@map("employee_documents")
 }
 
@@ -1149,6 +1348,8 @@ enum ClientDocumentCategory {
 
 model ClientRecord {
   id               String             @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   clientName       String             @db.VarChar(200)
   phoneCountryCode String?            @db.VarChar(10)
   phoneNumber      String?            @db.VarChar(30)
@@ -1169,11 +1370,14 @@ model ClientRecord {
 
   @@index([clientName])
   @@index([availability])
+  @@index([companyId])
   @@map("client_records")
 }
 
 model ClientDocument {
   id           String                 @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   clientId     String                 @db.Uuid
   client       ClientRecord           @relation(fields: [clientId], references: [id], onDelete: Cascade)
   category     ClientDocumentCategory
@@ -1185,6 +1389,7 @@ model ClientDocument {
   createdAt    DateTime               @default(now())
 
   @@index([clientId, category, createdAt])
+  @@index([companyId])
   @@map("client_documents")
 }
 
@@ -1193,6 +1398,8 @@ model ClientDocument {
 /// A saved what-if scenario. Simulations run in memory and never change live payroll records.
 model PayrollScenario {
   id            String   @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   name          String   @db.VarChar(120)
   description   String?
   config        Json
@@ -1202,6 +1409,7 @@ model PayrollScenario {
   updatedAt     DateTime @updatedAt
 
   @@index([createdAt])
+  @@index([companyId])
   @@map("payroll_scenarios")
 }
 // ---------------------------------------------------------------- EPFO ECR
@@ -1222,6 +1430,8 @@ enum EpfoEcrStatus {
 /// Stores generated EPFO ECR returns and their submission history.
 model EpfoEcrReturn {
   id               String            @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   payrollRunId     String            @db.Uuid
   payrollRun       PayrollRun        @relation(fields: [payrollRunId], references: [id], onDelete: Restrict)
 
@@ -1248,6 +1458,7 @@ model EpfoEcrReturn {
 
   @@index([payrollRunId, generatedAt])
   @@index([status])
+  @@index([companyId])
   @@map("epfo_ecr_returns")
 }
 
@@ -1271,6 +1482,8 @@ enum HealthInsuranceCoverage {
 /// approved monthly premiums feed the payroll input column mapped to "healthInsurance".
 model HealthInsuranceApplication {
   id               String                  @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   employeeId       String                  @db.Uuid
   employee         Employee                @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   planName         String                  @db.VarChar(120)
@@ -1297,6 +1510,7 @@ model HealthInsuranceApplication {
 
   @@index([employeeId, status])
   @@index([status, createdAt])
+  @@index([companyId])
   @@map("health_insurance_applications")
 }
 
@@ -1313,6 +1527,8 @@ enum AdvanceRequestStatus {
 /// whose monthly repayment schedule feeds the mapped "advanceRecovery" payroll input.
 model SalaryAdvanceRequest {
   id                String               @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   employeeId        String               @db.Uuid
   employee          Employee             @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   amount            Decimal              @db.Decimal(18, 4)
@@ -1335,6 +1551,7 @@ model SalaryAdvanceRequest {
 
   @@index([employeeId, status])
   @@index([status, createdAt])
+  @@index([companyId])
   @@map("salary_advance_requests")
 }
 
@@ -1342,7 +1559,9 @@ model SalaryAdvanceRequest {
 
 model Branch {
   id          String     @id @default(uuid()) @db.Uuid
-  code        String     @unique @db.VarChar(30)
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  code        String @db.VarChar(30)
   name        String     @db.VarChar(160)
   state       String     @default("TELANGANA") @db.VarChar(40)
   address     String?
@@ -1356,6 +1575,8 @@ model Branch {
   createdById String?    @db.Uuid
   updatedById String?    @db.Uuid
 
+  @@unique([companyId, code])
+  @@index([companyId])
   @@map("branches")
 }
 
@@ -1377,6 +1598,8 @@ enum ComplianceStatus {
 
 model TdsChallan {
   id              String   @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   /// Start year of the Indian financial year (e.g. 2026 for FY 2026-27)
   financialYear   Int
   /// 1 (Apr-Jun), 2 (Jul-Sep), 3 (Oct-Dec), 4 (Jan-Mar)
@@ -1395,11 +1618,14 @@ model TdsChallan {
   updatedAt       DateTime @updatedAt
 
   @@index([financialYear, quarter])
+  @@index([companyId])
   @@map("tds_challans")
 }
 
 model ComplianceFiling {
   id              String             @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   year            Int
   month           Int
   category        ComplianceCategory
@@ -1415,8 +1641,9 @@ model ComplianceFiling {
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
 
-  @@unique([year, month, category])
+  @@unique([companyId, year, month, category])
   @@index([status, dueDate])
+  @@index([companyId])
   @@map("compliance_filings")
 }
 
@@ -1439,6 +1666,8 @@ enum ReimbursementStatus {
 
 model ReimbursementClaim {
   id              String                @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   employeeId      String                @db.Uuid
   employee        Employee              @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   category        ReimbursementCategory @default(TRAVEL)
@@ -1460,6 +1689,7 @@ model ReimbursementClaim {
 
   @@index([employeeId, year, month])
   @@index([status, createdAt])
+  @@index([companyId])
   @@map("reimbursement_claims")
 }
 
@@ -1472,6 +1702,8 @@ enum PayslipDispatchStatus {
 
 model PayslipDispatch {
   id             String                @id @default(uuid()) @db.Uuid
+  companyId      String  @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   payrollRunId   String                @db.Uuid
   payrollRun     PayrollRun            @relation(fields: [payrollRunId], references: [id], onDelete: Restrict)
   employeeId     String                @db.Uuid
@@ -1485,5 +1717,6 @@ model PayslipDispatch {
 
   @@index([payrollRunId, sentAt])
   @@index([employeeId])
+  @@index([companyId])
   @@map("payslip_dispatches")
 }

@@ -11,6 +11,7 @@ import { isEligible, selectSalaryVersion } from '../payroll/engine';
 import { periodLabel } from '../payroll/service';
 import { statutoryProblems } from '../statutory/rules';
 import { templateProblems } from '../modules/salary-template';
+import { currentCompanyId } from '../tenant';
 
 type Status = 'PASS' | 'WARN' | 'FAIL' | 'INFO';
 interface Check {
@@ -41,7 +42,7 @@ export async function readiness(year: number, month: number) {
   const [employees, components, run, attendance, leave, bonuses] = await Promise.all([
     prisma.employee.findMany({ include: { salaryVersions: true, bankAccount: true }, orderBy: { employeeCode: 'asc' } }),
     prisma.salaryComponent.findMany(),
-    prisma.payrollRun.findUnique({ where: { year_month: { year, month } }, include: { employees: true, checklist: true, anomalies: { where: { status: 'OPEN' } } } }),
+    prisma.payrollRun.findUnique({ where: { companyId_year_month: { companyId: currentCompanyId(), year, month } }, include: { employees: true, checklist: true, anomalies: { where: { status: 'OPEN' } } } }),
     prisma.attendanceRecord.groupBy({ by: ['employeeId'], where: { attendanceDate: { gte: monthStart, lte: monthEnd } }, _count: { _all: true } }),
     prisma.leaveRequest.findMany({ where: { status: 'REQUESTED', startDate: { lte: monthEnd }, endDate: { gte: monthStart } }, include: { employee: { select: { employeeCode: true, fullName: true } } } }),
     prisma.bonusEntry.findMany({ where: { year, month, status: 'PROPOSED' }, include: { employee: { select: { employeeCode: true, fullName: true } } } }),

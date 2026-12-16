@@ -11,6 +11,7 @@ import {
   type ApiRegistry,
 } from '@nexzi/server-core';
 import { prisma, Prisma } from '../db';
+import { currentCompanyId } from '../tenant';
 import { audit } from '../audit';
 import { config } from '../config';
 import { getSettings } from '../settings';
@@ -436,7 +437,7 @@ export function registerComplianceRoutes(r: ApiRegistry) {
       ];
 
       // Auto-compute live statutory payables from the payroll run for that month
-      const run = await prisma.payrollRun.findUnique({ where: { year_month: { year: query.year, month: query.month } } });
+      const run = await prisma.payrollRun.findUnique({ where: { companyId_year_month: { companyId: currentCompanyId(), year: query.year, month: query.month } } });
       const computedAmounts: Record<string, Dec> = { TDS: new Dec(0), PT: new Dec(0), EPFO: new Dec(0), ESIC: new Dec(0), LWF: new Dec(0) };
       if (run && run.status !== 'DRAFT') {
         const lines = await prisma.payrollLine.findMany({ where: { payrollRunId: run.id, componentType: 'DEDUCTION' } });
@@ -455,7 +456,7 @@ export function registerComplianceRoutes(r: ApiRegistry) {
       for (const ob of obligations) {
         const dueDate = nextMonthDueDate(query.year, query.month, ob.dueDay);
         const row = await prisma.complianceFiling.upsert({
-          where: { year_month_category: { year: query.year, month: query.month, category: ob.category } },
+          where: { companyId_year_month_category: { companyId: currentCompanyId(), year: query.year, month: query.month, category: ob.category } },
           create: {
             year: query.year,
             month: query.month,
@@ -540,7 +541,7 @@ export function registerComplianceRoutes(r: ApiRegistry) {
       if (!existing) throw notFound('Compliance filing');
       const ext = file.originalName.toLowerCase().split('.').pop() || 'pdf';
       if (!['pdf', 'png', 'jpg', 'jpeg'].includes(ext)) throw new AppError('UNSUPPORTED_FILE', 'Only PDF, PNG, or JPEG receipts are accepted.');
-      const saved = await storage.save(file.buffer, ext, 'compliance');
+      const saved = await storage.save(file.buffer, ext, `company/${currentCompanyId()}/compliance`);
       const updated = await prisma.complianceFiling.update({
         where: { id: params.id },
         data: { receiptFileKey: saved.key, receiptFileName: file.originalName.slice(0, 180), updatedById: user.id },

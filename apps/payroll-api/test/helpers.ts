@@ -2,6 +2,7 @@ import request from 'supertest';
 import { createApp } from '../src/app';
 import { prisma, Prisma } from '../src/db';
 import { createUser, ensureRoles } from '../src/bootstrap';
+import { currentCompanyId } from '../src/tenant';
 
 export const ORIGIN = 'http://localhost:3001';
 export const PASSWORD = 'TestPassw0rd-Strong';
@@ -9,7 +10,9 @@ export const PASSWORD = 'TestPassw0rd-Strong';
 export async function resetDb() {
   const tables = await prisma.$queryRaw<{ tablename: string }[]>`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
   await prisma.$executeRawUnsafe(`TRUNCATE TABLE ${tables.map((t) => `"${t.tablename}"`).join(', ')} RESTART IDENTITY CASCADE`);
-  await ensureRoles();
+  const { ensureCompanies } = await import('../src/companies/routes');
+  const companies = await ensureCompanies();
+  for (const c of companies) await ensureRoles(c.id);
   await createUser('admin@test.local', 'Test Admin', 'ADMIN', PASSWORD, false);
   await createUser('user@test.local', 'Test Payroll User', 'PAYROLL_USER', PASSWORD, false);
 }
@@ -26,7 +29,7 @@ export async function login(email: string, password = PASSWORD) {
 /** Creates an enabled test user linked to an employee record without re-enabling the disabled EMPLOYEE role. */
 export async function createLinkedMember(email: string, name: string, employeeId: string, password = PASSWORD) {
   const perms = ['self.service', 'workforce.submit', 'calendar.view', 'notifications.view'];
-  const existingRole = await prisma.role.findUnique({ where: { code: 'LINKED_MEMBER' } });
+  const existingRole = await prisma.role.findUnique({ where: { companyId_code: { companyId: currentCompanyId(), code: 'LINKED_MEMBER' } } });
   if (!existingRole) {
     await prisma.role.create({
       data: {

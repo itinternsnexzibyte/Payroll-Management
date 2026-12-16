@@ -10,6 +10,7 @@ import { envBool } from './env';
 
 export interface EmailVerificationRecord {
   id: string;
+  companyId?: string;
   email: string;
   codeHash: string;
   expiresAt: Date;
@@ -22,15 +23,16 @@ export interface EmailVerificationRecord {
 
 /** Persistence adapter implemented by each application against its own database. */
 export interface SignupStore {
-  userExists(email: string): Promise<boolean>;
-  countRecent(email: string, since: Date): Promise<number>;
-  latest(email: string): Promise<EmailVerificationRecord | null>;
-  create(data: { email: string; codeHash: string; expiresAt: Date; ip: string | null }): Promise<{ id: string }>;
+  resolveCompany?(companySlug?: string): Promise<{ id: string; slug: string; name: string; active: boolean } | null>;
+  userExists(email: string, companyId?: string): Promise<boolean>;
+  countRecent(email: string, since: Date, companyId?: string): Promise<number>;
+  latest(email: string, companyId?: string): Promise<EmailVerificationRecord | null>;
+  create(data: { companyId?: string; email: string; codeHash: string; expiresAt: Date; ip: string | null }): Promise<{ id: string }>;
   incrementAttempts(id: string): Promise<number | void>;
   markVerified(id: string, tokenHash: string, tokenExpiresAt: Date, maxAttempts?: number): Promise<boolean | void>;
   findByToken(tokenHash: string): Promise<EmailVerificationRecord | null>;
   /** Creates the account and consumes the verification atomically; returns the new user id. */
-  completeSignup(data: { verificationId: string; email: string; name: string; passwordHash: string; active: boolean; roleCode: string }): Promise<{ id: string }>;
+  completeSignup(data: { verificationId: string; companyId?: string; email: string; name: string; passwordHash: string; active: boolean; roleCode: string }): Promise<{ id: string }>;
 }
 
 export const signupEnvShape = {
@@ -117,20 +119,25 @@ export class SignupService {
     }
   }
 
-  async start(email: string, ip: string | null) {
+  async start(email: string, ip: string | null, companySlug?: string) {
     this.assertEnabled();
     this.assertDomain(email);
+    const company = this.store.resolveCompany ? await this.store.resolveCompany(companySlug) : null;
+    if (this.store.resolveCompany && (!company || !company.active)) {
+      throw new AppError('NOT_FOUND', 'The selected company does not exist or is inactive.');
+    }
+    const companyId = company?.id;
     const now = Date.now();
-    const latest = await this.store.latest(email);
+    const latest = await this.store.latest(email, companyId);
     if (latest && now - latest.createdAt.getTime() < this.cooldown * 1000) {
       const wait = Math.ceil((this.cooldown * 1000 - (now - latest.createdAt.getTime())) / 1000);
       throw new AppError('RATE_LIMITED', `Please wait ${wait} seconds before requesting another code.`, { retryAfterSeconds: wait });
     }
-    if ((await this.store.countRecent(email, new Date(now - 3_600_000))) >= this.perHour) {
+    if ((await this.store.countRecent(email, new Date(now - 3_600_000), companyId)) >= this.perHour) {
       throw new AppError('RATE_LIMITED', 'Too many codes were requested for this email. Try again in an hour.');
     }
     const { appName } = this.config;
-    if (await this.store.userExists(email)) {
+    if (await this.store.userExists(email, companyId)) {
       // Record the request (for throttling) but send an informational email instead of a code.
       await this.mailer.send({
         to: email,
@@ -138,8 +145,8 @@ export class SignupService {
         text: `Someone (hopefully you) tried to create a ${appName} account with this email address, but an account already exists. Sign in instead, or ask an administrator to reset your password.`,
         html: emailHtml(appName, 'You already have an account', '<p>Someone tried to create an account with this email address, but one already exists. Please sign in, or ask an administrator to reset your password.</p>'),
       });
-      await this.store.create({ email, codeHash: '!', expiresAt: new Date(now), ip });
-      await this.audit.write({ actorId: null, action: 'signup.requested_existing', entity: 'user', entityId: null, ip, metadata: { email } });
+      await this.store.create({ ...(companyId ? { companyId } : {}), email, codeHash: '!', expiresAt: new Date(now), ip });
+      await this.audit.write({ actorId: null, action: 'signup.requested_existing', entity: 'user', entityId: null, ip, metadata: { email, ...(companyId ? { companyId } : {}) } });
       return { message: GENERIC_SENT, resendAfterSeconds: this.cooldown, codeTtlMinutes: this.ttl };
     }
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
@@ -155,14 +162,18 @@ export class SignupService {
         `<p>Use this code to continue creating your account:</p><p style="font-size:32px;letter-spacing:8px;font-weight:bold;color:#7a2b36;margin:16px 0">${code}</p><p>The code expires in ${this.ttl} minutes. Do not share it with anyone.</p>`,
       ),
     });
-    await this.store.create({ email, codeHash, expiresAt: new Date(now + this.ttl * 60_000), ip });
-    await this.audit.write({ actorId: null, action: 'signup.code_sent', entity: 'user', entityId: null, ip, metadata: { email } });
+    await this.store.create({ ...(companyId ? { companyId } : {}), email, codeHash, expiresAt: new Date(now + this.ttl * 60_000), ip });
+    await this.audit.write({ actorId: null, action: 'signup.code_sent', entity: 'user', entityId: null, ip, metadata: { email, ...(companyId ? { companyId } : {}) } });
     return { message: GENERIC_SENT, resendAfterSeconds: this.cooldown, codeTtlMinutes: this.ttl };
   }
 
-  async verify(email: string, code: string, ip: string | null) {
+  async verify(email: string, code: string, ip: string | null, companySlug?: string) {
     this.assertEnabled();
-    const v = await this.store.latest(email);
+    const company = this.store.resolveCompany ? await this.store.resolveCompany(companySlug) : null;
+    if (this.store.resolveCompany && (!company || !company.active)) {
+      throw new AppError('NOT_FOUND', 'The selected company does not exist or is inactive.');
+    }
+    const v = await this.store.latest(email, company?.id);
     const invalid = () => new AppError('VALIDATION_ERROR', 'The code is incorrect or has expired.', { fields: [{ path: 'code', message: 'Incorrect or expired code.' }] });
     if (!v || v.codeHash === '!' || v.consumedAt || v.verifiedAt || v.expiresAt <= new Date()) throw invalid();
     if (v.attempts >= this.maxAttempts) throw new AppError('VALIDATION_ERROR', 'Too many incorrect attempts. Request a new code.', { fields: [{ path: 'code', message: 'Request a new code.' }] });
@@ -194,11 +205,19 @@ export class SignupService {
     if (!v || v.consumedAt || !v.tokenExpiresAt || v.tokenExpiresAt <= new Date()) {
       throw new AppError('VALIDATION_ERROR', 'Your verification has expired. Please start again.', { reason: 'SIGNUP_EXPIRED' });
     }
-    if (await this.store.userExists(v.email)) throw new AppError('CONFLICT', 'An account with this email already exists. Please sign in.');
+    if (await this.store.userExists(v.email, v.companyId)) throw new AppError('CONFLICT', 'An account with this email already exists. Please sign in.');
     // Administrator accounts are never active on sign-up: an existing Administrator must approve them.
     const active = accountType === 'ADMIN' ? false : !this.config.requireApproval;
     const roleCode = accountType === 'ADMIN' ? this.config.roles.admin : this.config.roles.user;
-    const user = await this.store.completeSignup({ verificationId: v.id, email: v.email, name, passwordHash: await hashPassword(password), active, roleCode });
+    const user = await this.store.completeSignup({
+      verificationId: v.id,
+      ...(v.companyId ? { companyId: v.companyId } : {}),
+      email: v.email,
+      name,
+      passwordHash: await hashPassword(password),
+      active,
+      roleCode,
+    });
     await this.audit.write({
       actorId: user.id,
       action: accountType === 'ADMIN' ? 'signup.admin_requested' : 'signup.account_created',
@@ -229,14 +248,15 @@ export function registerSignupRoutes(r: ApiRegistry, service: SignupService, con
       emailConfigured: mailer.mode !== 'dev-mailbox' && mailer.mode !== 'disabled',
     }),
   });
+  const companySlug = z.string().trim().min(1).max(60).optional();
   r.add({
     method: 'post',
     path: '/auth/signup/start',
     tag: 'Auth',
     summary: 'Step 1: send a 6-digit verification code to the email address',
     auth: false,
-    body: z.object({ email }),
-    handler: async ({ body, ip }) => service.start(body.email, ip),
+    body: z.object({ email, companySlug }),
+    handler: async ({ body, ip }) => service.start(body.email, ip, body.companySlug),
   });
   r.add({
     method: 'post',
@@ -244,8 +264,8 @@ export function registerSignupRoutes(r: ApiRegistry, service: SignupService, con
     tag: 'Auth',
     summary: 'Step 2: check the code; returns a short-lived sign-up token',
     auth: false,
-    body: z.object({ email, code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code.') }),
-    handler: async ({ body, ip }) => service.verify(body.email, body.code, ip),
+    body: z.object({ email, code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code.'), companySlug }),
+    handler: async ({ body, ip }) => service.verify(body.email, body.code, ip, body.companySlug),
   });
   r.add({
     method: 'post',

@@ -21,6 +21,7 @@ import { computePfBreakdown } from '../statutory/rules';
 import { sendPdf, sendReport } from '../output/report-export';
 import type { ReportData } from '../output/templates';
 import { renderEpfoEcrHtml, type EpfoEcrDocData } from '../output/statutory-templates';
+import { currentCompanyId } from '../tenant';
 
 const PF_REFERENCE = 'STATUTORY_PF';
 
@@ -403,7 +404,7 @@ export function registerEpfoRoutes(r: ApiRegistry) {
 
       await prisma.$transaction(async (tx) => {
         await tx.payrollSetting.upsert({
-          where: { key: 'statutory' },
+          where: { companyId_key: { companyId: currentCompanyId(), key: 'statutory' } },
           create: { key: 'statutory', value: nextStatutory as unknown as Prisma.InputJsonValue, updatedById: user.id },
           update: { value: nextStatutory as unknown as Prisma.InputJsonValue, updatedById: user.id },
         });
