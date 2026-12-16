@@ -7,15 +7,15 @@ const COOKIES = ['payroll_session', '__Host-payroll_session'];
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
-  // Public entry routes: Company Selection (/), Company Login (/company/:slug/login), legacy /login, /signup.
-  if (pathname === '/' || pathname === '/login' || pathname === '/signup' || /^\/company\/[^/]+\/login$/.test(pathname)) {
+  // Public entry routes: Main Landing (/), Company Selection (/companies), Company Login (/company/:slug/login), legacy /login, /signup.
+  if (pathname === '/' || pathname === '/companies' || pathname === '/login' || pathname === '/signup' || /^\/company\/[^/]+\/login$/.test(pathname)) {
     return NextResponse.next();
   }
 
   const hasSession = COOKIES.some((c) => req.cookies.has(c));
   if (!hasSession) {
     const url = req.nextUrl.clone();
-    url.pathname = '/';
+    url.pathname = '/companies';
     url.search = `?next=${encodeURIComponent(pathname + req.nextUrl.search)}`;
     return NextResponse.redirect(url);
   }

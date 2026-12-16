@@ -22,6 +22,7 @@ import {
 } from '@nexzi/server-core';
 import { prisma, Prisma } from '../db';
 import { currentCompanyId } from '../tenant';
+import { prefixOrgFilename } from '../companies/routes';
 import { audit } from '../audit';
 import { config } from '../config';
 import { mailer } from '../mail';
@@ -225,7 +226,7 @@ ${ledgerXml}
   </BODY>
 </ENVELOPE>\n`;
         res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-        res.setHeader('Content-Disposition', attachment(`${voucherNo}-tally.xml`));
+        res.setHeader('Content-Disposition', attachment(prefixOrgFilename(`${voucherNo}-tally.xml`)));
         res.send(xml);
         return;
       }
@@ -244,7 +245,7 @@ ${ledgerXml}
           rows.map((x) => ({ voucherNo, voucherDate, ...x })),
         );
         res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-        res.setHeader('Content-Disposition', attachment(`${voucherNo}.csv`));
+        res.setHeader('Content-Disposition', attachment(prefixOrgFilename(`${voucherNo}.csv`)));
         res.send(csv);
         return;
       }

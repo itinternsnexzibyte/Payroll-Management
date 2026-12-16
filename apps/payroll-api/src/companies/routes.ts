@@ -3,8 +3,9 @@ import { AppError, notFound, type ApiRegistry } from '@nexzi/server-core';
 import type { Logger } from 'pino';
 import { prisma, Prisma, rawPrisma } from '../db';
 import { audit } from '../audit';
-import { COMPANY_2_ID, COMPANY_3_ID, DEFAULT_COMPANY_ID, requireTenantCompanyId } from '../tenant';
+import { COMPANY_2_ID, COMPANY_3_ID, DEFAULT_COMPANY_ID, currentCompanyId, requireTenantCompanyId } from '../tenant';
 import { config } from '../config';
+import { SR_GROUP_BRAND_LIGHT_URL, SR_GROUP_BRAND_URL, SR_GROUP_LOGO_DATA_URL } from './assets';
 
 export interface PublicCompany {
   id: string;
@@ -14,12 +15,14 @@ export interface PublicCompany {
   name: string;
   shortDescription: string | null;
   logoDataUrl: string | null;
+  /** Optional light-lettering transparent logo for dark navy login panels & dashboard sidebars. */
+  logoLightUrl: string | null;
   primaryColor: string;
   accentColor: string;
   active: boolean;
 }
 
-const publicSelect = {
+const dbSelect = {
   id: true,
   slug: true,
   code: true,
@@ -31,6 +34,58 @@ const publicSelect = {
   accentColor: true,
   active: true,
 } as const;
+
+type DbCompany = Prisma.CompanyGetPayload<{ select: typeof dbSelect }>;
+
+const companyNameCache = new Map<string, string>();
+
+export function setCachedCompanyName(companyId: string, name: string) {
+  companyNameCache.set(companyId, name);
+}
+
+/** Converts an organization name into a clean filename prefix (e.g. "SR_Engineer_Private_Limited"). */
+export function formatOrgFilePrefix(name: string): string {
+  const clean = name
+    .trim()
+    .replace(/[^A-Za-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 60);
+  return clean || 'Company';
+}
+
+/** Prefixes a downloadable filename with the active authenticated organization's name unless already prefixed. */
+export function prefixOrgFilename(filename: string, explicitCompanyName?: string | null): string {
+  const name = explicitCompanyName?.trim() || companyNameCache.get(currentCompanyId()) || '';
+  if (!name) return filename;
+  const prefix = formatOrgFilePrefix(name);
+  if (filename.toLowerCase().startsWith(prefix.toLowerCase() + '_') || filename.toLowerCase().startsWith(prefix.toLowerCase() + '-')) {
+    return filename;
+  }
+  return `${prefix}_${filename}`;
+}
+
+/** Derives the transparent white-text logo URL when a company uses the built-in SR Group transparent logo. */
+export function resolveLogoLightUrl(logoDataUrl: string | null | undefined): string | null {
+  if (!logoDataUrl) return null;
+  if (logoDataUrl === SR_GROUP_BRAND_URL) return SR_GROUP_BRAND_LIGHT_URL;
+  return logoDataUrl;
+}
+
+/** Resolves a data URL suitable for server-side PDF rendering (Chromium). */
+export function resolvePdfLogoDataUrl(logoDataUrl: string | null | undefined): string | null {
+  if (!logoDataUrl) return null;
+  if (logoDataUrl.startsWith('data:image/')) return logoDataUrl;
+  if (logoDataUrl === SR_GROUP_BRAND_URL) return SR_GROUP_LOGO_DATA_URL;
+  return null;
+}
+
+function toPublicCompany(c: DbCompany): PublicCompany {
+  companyNameCache.set(c.id, c.name);
+  return {
+    ...c,
+    logoLightUrl: resolveLogoLightUrl(c.logoDataUrl),
+  };
+}
 
 interface DefaultCompanySlot {
   id: string;
@@ -45,9 +100,9 @@ interface DefaultCompanySlot {
 }
 
 function configuredCompanySlots(): DefaultCompanySlot[] {
-  const c1Name = process.env.COMPANY_1_NAME?.trim() || config.PAYSLIP_COMPANY_NAME || 'ALCADE ENGINEERS PRIVATE LIMITED';
-  const c2Name = process.env.COMPANY_2_NAME?.trim() || 'Company 2';
-  const c3Name = process.env.COMPANY_3_NAME?.trim() || 'Company 3';
+  const c1Name = process.env.COMPANY_1_NAME?.trim() || 'Alcade Engineers Private Limited';
+  const c2Name = process.env.COMPANY_2_NAME?.trim() || 'SR Engineer Private Limited';
+  const c3Name = process.env.COMPANY_3_NAME?.trim() || 'SR Group';
   return [
     {
       id: DEFAULT_COMPANY_ID,
@@ -55,7 +110,7 @@ function configuredCompanySlots(): DefaultCompanySlot[] {
       slug: (process.env.COMPANY_1_SLUG?.trim().toLowerCase() || 'company-1').replace(/[^a-z0-9-]/g, '-'),
       code: 'COMP-1',
       name: c1Name,
-      shortDescription: process.env.COMPANY_1_DESCRIPTION?.trim() || 'Primary Operating Company — Payroll & Statutory Compliance',
+      shortDescription: process.env.COMPANY_1_DESCRIPTION?.trim() || 'Engineering & Contracting — Independent Payroll, EPFO, ESIC & Statutory Compliance',
       logoDataUrl: process.env.COMPANY_1_LOGO_URL?.trim() || null,
       primaryColor: '#16324F',
       accentColor: '#0CB884',
@@ -66,10 +121,10 @@ function configuredCompanySlots(): DefaultCompanySlot[] {
       slug: (process.env.COMPANY_2_SLUG?.trim().toLowerCase() || 'company-2').replace(/[^a-z0-9-]/g, '-'),
       code: 'COMP-2',
       name: c2Name,
-      shortDescription: process.env.COMPANY_2_DESCRIPTION?.trim() || 'Configure company name, logo and payroll settings in Admin Settings',
-      logoDataUrl: process.env.COMPANY_2_LOGO_URL?.trim() || null,
-      primaryColor: '#1E3A5F',
-      accentColor: '#2563EB',
+      shortDescription: process.env.COMPANY_2_DESCRIPTION?.trim() || 'SR Engineering Operations — Dedicated Payroll, Attendance & Statutory Environment',
+      logoDataUrl: process.env.COMPANY_2_LOGO_URL?.trim() || SR_GROUP_BRAND_URL,
+      primaryColor: '#162845',
+      accentColor: '#F36F21',
     },
     {
       id: COMPANY_3_ID,
@@ -77,33 +132,56 @@ function configuredCompanySlots(): DefaultCompanySlot[] {
       slug: (process.env.COMPANY_3_SLUG?.trim().toLowerCase() || 'company-3').replace(/[^a-z0-9-]/g, '-'),
       code: 'COMP-3',
       name: c3Name,
-      shortDescription: process.env.COMPANY_3_DESCRIPTION?.trim() || 'Configure company name, logo and payroll settings in Admin Settings',
-      logoDataUrl: process.env.COMPANY_3_LOGO_URL?.trim() || null,
-      primaryColor: '#1F2937',
-      accentColor: '#059669',
+      shortDescription: process.env.COMPANY_3_DESCRIPTION?.trim() || 'SR Group Corporate & Operations — Independent Payroll, Payslips & Reports',
+      logoDataUrl: process.env.COMPANY_3_LOGO_URL?.trim() || SR_GROUP_BRAND_URL,
+      primaryColor: '#1A2438',
+      accentColor: '#E31E24',
     },
   ];
 }
 
 /**
  * Ensures the 3 configured company slots exist idempotently (never duplicates on deploy).
- * Also syncs Company 1 branding from existing PayrollSetting.branding if present and Company 1
- * has not yet been customized via environment variables.
+ * Upgrades placeholder names/logos ("Company 2", "Company 3") to the official SR Engineer Private Limited
+ * and SR Group identities with their transparent logo automatically.
  */
 export async function ensureCompanies(logger?: Pick<Logger, 'info'>): Promise<PublicCompany[]> {
   const slots = configuredCompanySlots();
   const results: PublicCompany[] = [];
   for (const s of slots) {
-    const existing = await rawPrisma.company.findUnique({ where: { slot: s.slot }, select: publicSelect });
+    const existing = await rawPrisma.company.findUnique({ where: { slot: s.slot }, select: dbSelect });
     if (existing) {
-      // Apply explicit env overrides only when provided in environment
       const envName = process.env[`COMPANY_${s.slot}_NAME`]?.trim();
       const envDesc = process.env[`COMPANY_${s.slot}_DESCRIPTION`]?.trim();
       const envLogo = process.env[`COMPANY_${s.slot}_LOGO_URL`]?.trim();
       const updates: Prisma.CompanyUpdateInput = {};
-      if (envName && envName !== existing.name) updates.name = envName;
-      if (envDesc && envDesc !== existing.shortDescription) updates.shortDescription = envDesc;
-      if (envLogo && envLogo !== existing.logoDataUrl) updates.logoDataUrl = envLogo;
+
+      if (envName && envName !== existing.name) {
+        updates.name = envName;
+      } else if (s.slot === 1 && existing.name === 'ALCADE ENGINEERS PRIVATE LIMITED' && config.PAYSLIP_COMPANY_NAME === 'ALCADE ENGINEERS PRIVATE LIMITED') {
+        updates.name = s.name;
+      } else if (s.slot === 2 && /^company\s*2$/i.test(existing.name.trim())) {
+        updates.name = s.name;
+      } else if (s.slot === 3 && /^company\s*3$/i.test(existing.name.trim())) {
+        updates.name = s.name;
+      }
+
+      if (envDesc && envDesc !== existing.shortDescription) {
+        updates.shortDescription = envDesc;
+      } else if (existing.shortDescription && /configure company name/i.test(existing.shortDescription)) {
+        updates.shortDescription = s.shortDescription;
+      }
+
+      if (envLogo && envLogo !== existing.logoDataUrl) {
+        updates.logoDataUrl = envLogo;
+      } else if (!existing.logoDataUrl && s.logoDataUrl) {
+        updates.logoDataUrl = s.logoDataUrl;
+      }
+
+      if ((s.slot === 2 || s.slot === 3) && (existing.accentColor === '#2563EB' || existing.accentColor === '#059669')) {
+        updates.primaryColor = s.primaryColor;
+        updates.accentColor = s.accentColor;
+      }
 
       // Sync existing Company 1 branding row (logo/name) if Company 1 still has no logo set
       if (s.slot === 1 && !existing.logoDataUrl && !envLogo) {
@@ -113,16 +191,13 @@ export async function ensureCompanies(logger?: Pick<Logger, 'info'>): Promise<Pu
         });
         const b = brandingRow?.value as { companyName?: string | null; logoDataUrl?: string | null } | null;
         if (b?.logoDataUrl) updates.logoDataUrl = b.logoDataUrl;
-        if (b?.companyName && !envName && existing.name === 'ALCADE ENGINEERS PRIVATE LIMITED' && b.companyName !== existing.name) {
-          updates.name = b.companyName;
-        }
       }
 
       if (Object.keys(updates).length > 0) {
-        const updated = await rawPrisma.company.update({ where: { id: existing.id }, data: updates, select: publicSelect });
-        results.push(updated);
+        const updated = await rawPrisma.company.update({ where: { id: existing.id }, data: updates, select: dbSelect });
+        results.push(toPublicCompany(updated));
       } else {
-        results.push(existing);
+        results.push(toPublicCompany(existing));
       }
       continue;
     }
@@ -140,9 +215,9 @@ export async function ensureCompanies(logger?: Pick<Logger, 'info'>): Promise<Pu
         accentColor: s.accentColor,
         active: true,
       },
-      select: publicSelect,
+      select: dbSelect,
     });
-    results.push(created);
+    results.push(toPublicCompany(created));
   }
   logger?.info({ count: results.length }, 'Verified 3 independent company tenants');
   return results;
@@ -151,12 +226,14 @@ export async function ensureCompanies(logger?: Pick<Logger, 'info'>): Promise<Pu
 /** Resolves a company by slug (or returns Company 1 when slug is omitted for legacy API clients/tests). */
 export async function resolveCompanyBySlug(slug?: string): Promise<PublicCompany | null> {
   if (!slug) {
-    return rawPrisma.company.findFirst({ where: { slot: 1, active: true }, select: publicSelect });
+    const row = await rawPrisma.company.findFirst({ where: { slot: 1, active: true }, select: dbSelect });
+    return row ? toPublicCompany(row) : null;
   }
-  return rawPrisma.company.findFirst({
+  const row = await rawPrisma.company.findFirst({
     where: { slug: { equals: slug.trim().toLowerCase(), mode: 'insensitive' }, active: true },
-    select: publicSelect,
+    select: dbSelect,
   });
+  return row ? toPublicCompany(row) : null;
 }
 
 const companyProfileUpdate = z.object({
@@ -185,11 +262,11 @@ export function registerCompanyRoutes(r: ApiRegistry) {
     handler: async () => {
       const items = await rawPrisma.company.findMany({
         where: { active: true },
-        select: publicSelect,
+        select: dbSelect,
         orderBy: { slot: 'asc' },
         take: 3,
       });
-      return { items };
+      return { items: items.map(toPublicCompany) };
     },
   });
 
@@ -214,9 +291,9 @@ export function registerCompanyRoutes(r: ApiRegistry) {
     summary: 'Get the authenticated user company profile',
     handler: async () => {
       const companyId = requireTenantCompanyId();
-      const company = await rawPrisma.company.findUnique({ where: { id: companyId }, select: publicSelect });
+      const company = await rawPrisma.company.findUnique({ where: { id: companyId }, select: dbSelect });
       if (!company) throw notFound('Company');
-      return company;
+      return toPublicCompany(company);
     },
   });
 
@@ -229,7 +306,7 @@ export function registerCompanyRoutes(r: ApiRegistry) {
     body: companyProfileUpdate,
     handler: async ({ body, user, ip }) => {
       const companyId = requireTenantCompanyId();
-      const before = await rawPrisma.company.findUnique({ where: { id: companyId }, select: publicSelect });
+      const before = await rawPrisma.company.findUnique({ where: { id: companyId }, select: dbSelect });
       if (!before) throw notFound('Company');
       const updated = await rawPrisma.company.update({
         where: { id: companyId },
@@ -240,7 +317,7 @@ export function registerCompanyRoutes(r: ApiRegistry) {
           ...(body.primaryColor !== undefined ? { primaryColor: body.primaryColor } : {}),
           ...(body.accentColor !== undefined ? { accentColor: body.accentColor } : {}),
         },
-        select: publicSelect,
+        select: dbSelect,
       });
 
       // Keep PayrollSetting.branding in sync for payslips and statutory documents
@@ -271,7 +348,7 @@ export function registerCompanyRoutes(r: ApiRegistry) {
         after: { name: updated.name, shortDescription: updated.shortDescription, hasLogo: Boolean(updated.logoDataUrl) },
         ip,
       });
-      return updated;
+      return toPublicCompany(updated);
     },
   });
 }

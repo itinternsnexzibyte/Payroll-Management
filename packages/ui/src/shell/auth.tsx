@@ -14,6 +14,7 @@ export interface CompanySummary {
   name: string;
   shortDescription: string | null;
   logoDataUrl: string | null;
+  logoLightUrl?: string | null;
   primaryColor: string;
   accentColor: string;
 }
@@ -63,7 +64,7 @@ export function Providers({ children }: { children: ReactNode }) {
 }
 
 function isPublicPath(pathname: string): boolean {
-  if (pathname === '/' || pathname === '/login' || pathname === '/signup') return true;
+  if (pathname === '/' || pathname === '/companies' || pathname === '/login' || pathname === '/signup') return true;
   return /^\/company\/[^/]+\/login$/.test(pathname);
 }
 
@@ -81,14 +82,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const currentPath = window.location.pathname;
       if (isPublicPath(currentPath)) return;
       const next = encodeURIComponent(currentPath + window.location.search);
-      router.replace(`/?next=${next}${code === 'SESSION_EXPIRED' ? '&expired=1' : ''}`);
+      router.replace(`/companies?next=${next}${code === 'SESSION_EXPIRED' ? '&expired=1' : ''}`);
     });
   }, [qc, router]);
 
   useEffect(() => {
     if (isPublic) return;
     if (me.error instanceof ApiError && me.error.status === 401) {
-      router.replace(`/?next=${encodeURIComponent(pathname)}`);
+      router.replace(`/companies?next=${encodeURIComponent(pathname)}`);
     } else if (me.data?.mustChangePassword && pathname !== '/change-password') {
       router.replace('/change-password');
     }
@@ -106,7 +107,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await post('/auth/logout');
         } finally {
           qc.clear();
-          window.location.assign('/');
+          window.location.assign('/companies');
         }
       },
       refresh: () => me.refetch(),

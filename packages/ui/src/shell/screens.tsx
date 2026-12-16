@@ -150,7 +150,7 @@ export function LoginScreen({
       }
       qc.clear();
       const next = params.get('next');
-      const safeNext = next && next.startsWith('/') && !next.startsWith('//') && next !== '/' && !next.startsWith('/company/') && !next.startsWith('/login') ? next : null;
+      const safeNext = next && next.startsWith('/') && !next.startsWith('//') && next !== '/' && next !== '/companies' && !next.startsWith('/company/') && !next.startsWith('/login') ? next : null;
       const destination = res.user.mustChangePassword ? '/change-password' : safeNext ?? defaultRedirect;
       window.location.assign(destination);
     } catch (err) {
@@ -171,22 +171,20 @@ export function LoginScreen({
     <div className="grid min-h-screen lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
       <div className="relative hidden flex-col justify-between overflow-hidden bg-navy p-12 text-white lg:flex">
         <BrandPanelArt />
-        <div className="relative z-10 flex items-center gap-3.5">
+        <div className="relative z-10 flex flex-col items-start gap-2">
           {brandLogo ? (
-            <div className="flex items-center gap-3.5">
-              <div className="flex h-14 max-w-[240px] items-center rounded-xl bg-white/95 px-3.5 py-2 shadow-sm">
-                <img src={brandLogo.light} alt={brandLogo.alt} className="max-h-10 w-auto max-w-[200px] object-contain" />
-              </div>
-              <span className="max-w-[220px] text-xs font-semibold uppercase leading-snug tracking-[0.14em] text-accent">{company}</span>
-            </div>
-          ) : (
             <>
+              <img src={brandLogo.light} alt={brandLogo.alt} className="h-12 w-auto max-w-[240px] object-contain object-left drop-shadow-[0_2px_10px_rgba(0,0,0,0.25)]" />
+              <span className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">{company}</span>
+            </>
+          ) : (
+            <div className="flex items-center gap-3.5">
               {logo}
               <div className="leading-tight">
                 <span className="block text-sm font-semibold tracking-wide text-white">{company}</span>
                 <span className="block text-[11px] uppercase tracking-[0.16em] text-accent">Payroll Portal</span>
               </div>
-            </>
+            </div>
           )}
         </div>
         <div className="fx-enter relative z-10 max-w-md">

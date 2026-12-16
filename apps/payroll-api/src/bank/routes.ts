@@ -8,6 +8,7 @@ import { periodLabel } from '../payroll/service';
 import { bankKeyConfigured, decryptAccount, encryptAccount, maskAccount } from './crypto';
 import { buildBankFile, type BankRow } from './file';
 import { currentCompanyId } from '../tenant';
+import { prefixOrgFilename } from '../companies/routes';
 
 export const bankBody = z.object({
   accountHolder: z.string().trim().min(1).max(100),
@@ -224,7 +225,7 @@ export function registerBankRoutes(r: ApiRegistry) {
       // No account numbers or amounts in the audit trail.
       await audit.write({ actorId: user.id, action: 'bank_file.generated', entity: 'payroll_run', entityId: plan.run.id, metadata: { format: layout.format, employees: rows.length, skipped: plan.missing.map((m) => m.employeeCode), sha256: sha }, ip });
       res.setHeader('Content-Type', layout.format === 'CSV' ? 'text/csv; charset=utf-8' : XLSX_MIME);
-      res.setHeader('Content-Disposition', attachment(fileName));
+      res.setHeader('Content-Disposition', attachment(prefixOrgFilename(fileName)));
       res.setHeader('Cache-Control', 'no-store');
       res.send(file);
     },

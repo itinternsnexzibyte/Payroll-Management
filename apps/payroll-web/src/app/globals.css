@@ -1,3 +1,57 @@
 @import 'tailwindcss';
 @import '../../../../packages/ui/src/styles/tokens.css';
 @source '../../../../packages/ui/src';
+
+@keyframes nx-float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-10px); }
+}
+
+@keyframes nx-float-delayed {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(8px); }
+}
+
+@keyframes nx-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes nx-pulse-glow {
+  0%, 100% { opacity: 0.45; transform: scale(1); }
+  50% { opacity: 0.78; transform: scale(1.06); }
+}
+
+.nx-float {
+  animation: nx-float 7s ease-in-out infinite;
+}
+
+.nx-float-delayed {
+  animation: nx-float-delayed 9s ease-in-out infinite;
+}
+
+.nx-fade-up {
+  animation: nx-fade-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.nx-fade-up-1 {
+  animation: nx-fade-up 0.7s 0.1s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.nx-fade-up-2 {
+  animation: nx-fade-up 0.7s 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.nx-fade-up-3 {
+  animation: nx-fade-up 0.7s 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.nx-glow {
+  animation: nx-pulse-glow 8s ease-in-out infinite;
+}

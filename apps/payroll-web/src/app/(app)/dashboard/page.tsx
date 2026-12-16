@@ -43,7 +43,14 @@ export default function DashboardPage() {
 
   return (
     <>
-      <WelcomeHero name={user?.name.split(' ')[0] ?? ''} companyName={user?.company?.name ?? null} period={d?.currentPeriod.label} status={d?.currentPeriod.status ?? null} pending={d ? d.awaitingReview + d.awaitingApproval : 0} />
+      <WelcomeHero
+        name={user?.name.split(' ')[0] ?? ''}
+        companyName={user?.company?.name ?? null}
+        companyLogo={user?.company?.logoLightUrl ?? user?.company?.logoDataUrl ?? null}
+        period={d?.currentPeriod.label}
+        status={d?.currentPeriod.status ?? null}
+        pending={d ? d.awaitingReview + d.awaitingApproval : 0}
+      />
       {q.isLoading && <Spinner />}
       {q.error && <ErrorState message={errorMessage(q.error)} onRetry={() => q.refetch()} />}
       {d && (
@@ -174,13 +181,16 @@ const greeting = () => {
 };
 
 /** Brand-coloured welcome banner with the month's status at a glance. */
-function WelcomeHero({ name, companyName, period, status, pending }: { name: string; companyName?: string | null; period?: string; status: string | null; pending: number }) {
+function WelcomeHero({ name, companyName, companyLogo, period, status, pending }: { name: string; companyName?: string | null; companyLogo?: string | null; period?: string; status: string | null; pending: number }) {
   return (
     <section className="fx-enter relative mb-6 overflow-hidden rounded-[var(--radius-card)] bg-gradient-to-br from-navy via-primary to-cobalt px-6 py-6 text-white shadow-[0_24px_48px_-28px_rgb(13_27_69/0.8)] sm:px-8">
       <div className="fx-blob fx-blob--b pointer-events-none !absolute !-right-24 !-top-40 !h-80 !w-80 !opacity-40" aria-hidden />
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(500px_200px_at_85%_120%,rgb(12_184_132/0.35),transparent)]" aria-hidden />
       <div className="relative flex flex-wrap items-end justify-between gap-4">
         <div>
+          {companyLogo && (
+            <img src={companyLogo} alt={companyName ?? 'Company logo'} className="mb-3 h-9 w-auto max-w-[200px] object-contain object-left drop-shadow-sm" />
+          )}
           <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-accent">
             <Sparkles className="h-3.5 w-3.5" aria-hidden /> {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}
           </p>

@@ -22,6 +22,7 @@ import { sendPdf, sendReport } from '../output/report-export';
 import type { ReportData } from '../output/templates';
 import { renderEpfoEcrHtml, type EpfoEcrDocData } from '../output/statutory-templates';
 import { currentCompanyId } from '../tenant';
+import { prefixOrgFilename } from '../companies/routes';
 
 const PF_REFERENCE = 'STATUTORY_PF';
 
@@ -449,7 +450,7 @@ export function registerEpfoRoutes(r: ApiRegistry) {
       if (query.format === 'txt') {
         const text = buildEpfoEcrText(preview);
         res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-        res.setHeader('Content-Disposition', attachment(`epfo-ecr-portal-${period}.txt`));
+        res.setHeader('Content-Disposition', attachment(prefixOrgFilename(`epfo-ecr-portal-${period}.txt`)));
         res.setHeader('Cache-Control', 'no-store');
         res.send(text);
         return;

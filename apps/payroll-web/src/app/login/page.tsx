@@ -7,7 +7,7 @@ import { Spinner } from '@nexzi/ui';
 export default function LegacyLoginRedirect() {
   const router = useRouter();
   useEffect(() => {
-    router.replace('/');
+    router.replace('/companies');
   }, [router]);
   return <Spinner label="Redirecting to company selection…" className="min-h-screen" />;
 }

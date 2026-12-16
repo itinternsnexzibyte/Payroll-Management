@@ -8,6 +8,7 @@
  */
 import { AppError, XLSX_MIME, attachment, buildXlsx, dec, idParam, money, notFound, parseSpreadsheet, type ApiRegistry, type AuthUser } from '@nexzi/server-core';
 import { prisma } from '../db';
+import { prefixOrgFilename } from '../companies/routes';
 import { audit } from '../audit';
 import { getSettings } from '../settings';
 import { periodLabel, saveInputs, type InputEntry } from './service';
@@ -100,7 +101,7 @@ export function registerInputToolRoutes(r: ApiRegistry) {
         },
       ]);
       res.setHeader('Content-Type', XLSX_MIME);
-      res.setHeader('Content-Disposition', attachment(`inputs-${run.year}-${String(run.month).padStart(2, '0')}.xlsx`));
+      res.setHeader('Content-Disposition', attachment(prefixOrgFilename(`inputs-${run.year}-${String(run.month).padStart(2, '0')}.xlsx`)));
       res.send(buf);
     },
   });

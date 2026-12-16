@@ -44,11 +44,15 @@ describe('Three-Company Multi-Tenant Isolation', () => {
     const list = await request(app).get('/companies');
     expect(list.status).toBe(200);
     expect(list.body.items).toHaveLength(3);
-    expect(list.body.items.map((c: { slot: number; slug: string }) => [c.slot, c.slug])).toEqual([
-      [1, 'company-1'],
-      [2, 'company-2'],
-      [3, 'company-3'],
+    expect(list.body.items.map((c: { slot: number; slug: string; name: string }) => [c.slot, c.slug, c.name])).toEqual([
+      [1, 'company-1', 'Alcade Engineers Private Limited'],
+      [2, 'company-2', 'SR Engineer Private Limited'],
+      [3, 'company-3', 'SR Group'],
     ]);
+    expect(list.body.items[1].logoDataUrl).toBe('/brand/sr-group-logo.png');
+    expect(list.body.items[1].logoLightUrl).toBe('/brand/sr-group-logo-light.png');
+    expect(list.body.items[2].logoDataUrl).toBe('/brand/sr-group-logo.png');
+    expect(list.body.items[2].logoLightUrl).toBe('/brand/sr-group-logo-light.png');
 
     for (const slug of ['company-1', 'company-2', 'company-3']) {
       const single = await request(app).get(`/companies/${slug}`);
@@ -215,11 +219,21 @@ describe('Three-Company Multi-Tenant Isolation', () => {
     const runs3 = await c3Admin.get('/payroll-runs');
     expect(runs3.body.items).toHaveLength(0);
 
-    // Generate payslips for Company 1 and Company 2 and verify tenant-scoped storage keys
+    // Generate payslips for Company 1 and Company 2 and verify tenant-scoped storage keys & org-prefixed filenames
     const pdf1 = await c1Admin.get(`/payroll-runs/${c1RunId}/employees/${c1EmpId}/payslip`).buffer(true);
     expect(pdf1.status).toBe(200);
+    expect(pdf1.headers['content-disposition']).toContain('Alcade_Engineers_Private_Limited_payslip-EMP-101-2026-10.pdf');
     const pdf2 = await c2Admin.get(`/payroll-runs/${c2RunId}/employees/${c2EmpId}/payslip`).buffer(true);
     expect(pdf2.status).toBe(200);
+    expect(pdf2.headers['content-disposition']).toContain('Beta_Manufacturing_Ltd_payslip-EMP-101-2026-10.pdf');
+
+    // Verify organization branding & transparent PDF logo resolution for SR Group (Company 3)
+    await runWithTenant(COMPANY_3_ID, async () => {
+      const { getSettings } = await import('../../src/settings');
+      const s3 = await getSettings();
+      expect(s3.branding.companyName).toBe('SR Group');
+      expect(s3.branding.logoDataUrl).toMatch(/^data:image\/png;base64,/);
+    });
 
     const slip1 = await rawPrisma.payslip.findFirstOrThrow({ where: { payrollRunId: c1RunId, employeeId: c1EmpId } });
     const slip2 = await rawPrisma.payslip.findFirstOrThrow({ where: { payrollRunId: c2RunId, employeeId: c2EmpId } });

@@ -13,6 +13,7 @@ import {
   type ApiRegistry,
 } from '@nexzi/server-core';
 import { prisma, Prisma } from '../db';
+import { prefixOrgFilename } from '../companies/routes';
 import { audit } from '../audit';
 import { config } from '../config';
 import { getSettings } from '../settings';
@@ -257,7 +258,7 @@ export function registerEsicRoutes(r: ApiRegistry) {
         ]);
         await audit.write({ actorId: user.id, action: 'report.exported', entity: 'payroll_run', entityId: params.id, metadata: { report: 'esic-portal', format: 'xlsx' }, ip });
         res.setHeader('Content-Type', XLSX_MIME);
-        res.setHeader('Content-Disposition', attachment(`esic-portal-upload-${period}.xlsx`));
+        res.setHeader('Content-Disposition', attachment(prefixOrgFilename(`esic-portal-upload-${period}.xlsx`)));
         res.setHeader('Cache-Control', 'no-store');
         res.send(buf);
         return;

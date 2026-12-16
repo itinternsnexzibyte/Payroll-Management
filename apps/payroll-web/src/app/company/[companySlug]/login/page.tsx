@@ -55,7 +55,7 @@ function CompanyLoginContent() {
               The selected company link is invalid or inactive. Please choose your organization from the company selection screen.
             </p>
             <div className="mt-6">
-              <Link href="/">
+              <Link href="/companies">
                 <Button className="w-full" icon={<ArrowLeft className="h-4 w-4" />}>
                   Back to Company Selection
                 </Button>
@@ -73,7 +73,7 @@ function CompanyLoginContent() {
 
   const company = q.data;
   const companyLogo = company.logoDataUrl
-    ? { light: company.logoDataUrl, dark: company.logoDataUrl, alt: company.name }
+    ? { light: company.logoLightUrl ?? company.logoDataUrl, dark: company.logoDataUrl, alt: company.name }
     : undefined;
 
   return (
@@ -90,7 +90,7 @@ function CompanyLoginContent() {
         darkLogo: '/brand/nexzibyte-logo.png',
         alt: 'Nexzibyte Solutions Pvt Ltd',
       }}
-      backHref="/"
+      backHref="/companies"
       backLabel="Back to Company Selection"
       defaultRedirect="/dashboard"
       features={[

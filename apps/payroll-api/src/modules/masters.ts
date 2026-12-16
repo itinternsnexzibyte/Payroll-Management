@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { AppError, DECIMAL_RE, diff, idParam, notFound, type ApiRegistry } from '@nexzi/server-core';
 import { prisma, rawPrisma } from '../db';
 import { currentCompanyId } from '../tenant';
+import { setCachedCompanyName } from '../companies/routes';
 import { audit } from '../audit';
 import { config } from '../config';
 import { getSettings, settingsSchema } from '../settings';
@@ -126,12 +127,15 @@ export function registerMasterRoutes(r: ApiRegistry) {
     tag: 'Settings',
     summary: 'Payroll business settings and configuration status',
     permission: ['payroll.view', 'settings.manage'],
-    handler: async () => ({
-      ...(await getSettings()),
-      rulesApproved: config.PAYROLL_RULES_APPROVED,
-      viewerRoleEnabled: config.VIEWER_ROLE_ENABLED,
-      payslipCompanyName: config.PAYSLIP_COMPANY_NAME,
-    }),
+    handler: async () => {
+      const s = await getSettings();
+      return {
+        ...s,
+        rulesApproved: config.PAYROLL_RULES_APPROVED,
+        viewerRoleEnabled: config.VIEWER_ROLE_ENABLED,
+        payslipCompanyName: s.branding.companyName ?? config.PAYSLIP_COMPANY_NAME,
+      };
+    },
   });
   r.add({
     method: 'put',
@@ -164,6 +168,7 @@ export function registerMasterRoutes(r: ApiRegistry) {
       // Sync company branding fields to the tenant's Company profile (landing selector, login logo, sidebar).
       if (body.branding) {
         const b = body.branding;
+        if (b.companyName) setCachedCompanyName(companyId, b.companyName);
         await rawPrisma.company.update({
           where: { id: companyId },
           data: {

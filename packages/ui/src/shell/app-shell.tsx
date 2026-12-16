@@ -187,19 +187,16 @@ export function AppShell({ brand, nav, children, banner, notifications = true }:
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 
   const activeCompanyName = user.company?.name ?? brand.company;
-  const activeCompanyLogo = user.company?.logoDataUrl ?? null;
+  const activeCompanyLogo = user.company?.logoLightUrl ?? user.company?.logoDataUrl ?? null;
 
   const sidebar = (
     <nav aria-label="Main navigation" className="flex h-full flex-col">
-      <div className={cn('flex h-16 items-center gap-3 border-b border-white/10 px-4', collapsed && 'justify-center px-2')}>
+      <div className={cn('flex min-h-16 items-center gap-3 border-b border-white/10 px-4 py-2.5', collapsed && 'justify-center px-2')}>
         {activeCompanyLogo && !collapsed ? (
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/95 p-1">
-              <img src={activeCompanyLogo} alt={activeCompanyName} className="max-h-7 w-auto max-w-7 object-contain" />
-            </div>
-            <span className="min-w-0 leading-tight">
-              <span className="block truncate text-[13px] font-semibold text-white" title={activeCompanyName}>{activeCompanyName}</span>
-              <span className="block text-[10px] uppercase tracking-[0.12em] text-accent/90">{brand.appName}</span>
+          <div className="flex min-w-0 flex-col items-start gap-1">
+            <img src={activeCompanyLogo} alt={activeCompanyName} className="h-8 w-auto max-w-[180px] object-contain object-left" />
+            <span className="block w-full truncate text-[11px] font-medium tracking-wide text-accent/95" title={activeCompanyName}>
+              {activeCompanyName}
             </span>
           </div>
         ) : (

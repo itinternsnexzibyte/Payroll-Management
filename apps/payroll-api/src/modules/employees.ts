@@ -18,6 +18,7 @@ import {
   type SheetColumn,
 } from '@nexzi/server-core';
 import { prisma, Prisma } from '../db';
+import { prefixOrgFilename } from '../companies/routes';
 import { audit } from '../audit';
 import { assertValidManager } from '../organization/routes';
 import { EMPLOYEE_CODE_RE, IMPORT_FIELDS, suggestMapping, validateImportRows, type ColumnMapping } from './employee-import';
@@ -179,11 +180,11 @@ export function registerEmployeeRoutes(r: ApiRegistry) {
       const stamp = new Date().toISOString().slice(0, 10);
       if (query.format === 'csv') {
         res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-        res.setHeader('Content-Disposition', attachment(`employees-${stamp}.csv`));
+        res.setHeader('Content-Disposition', attachment(prefixOrgFilename(`employees-${stamp}.csv`)));
         res.send(buildCsv(EXPORT_COLUMNS, rows));
       } else {
         res.setHeader('Content-Type', XLSX_MIME);
-        res.setHeader('Content-Disposition', attachment(`employees-${stamp}.xlsx`));
+        res.setHeader('Content-Disposition', attachment(prefixOrgFilename(`employees-${stamp}.xlsx`)));
         res.send(await buildXlsx([{ name: 'Employees', columns: EXPORT_COLUMNS, rows }]));
       }
     },

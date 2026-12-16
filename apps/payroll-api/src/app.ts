@@ -41,7 +41,7 @@ import { registerComplianceRoutes } from './compliance/routes';
 import { registerFinanceRoutes } from './finance/routes';
 import { registerLetterRoutes } from './letters/routes';
 import { registerOperationsRoutes } from './operations/routes';
-import { registerCompanyRoutes } from './companies/routes';
+import { registerCompanyRoutes, resolveLogoLightUrl } from './companies/routes';
 import { isDatabasePrepared } from './database-bootstrap';
 import { rawPrisma } from './db';
 import { DEFAULT_COMPANY_ID, runWithTenant } from './tenant';
@@ -144,7 +144,7 @@ export function createApp() {
         app: 'payroll',
         rulesApproved: config.PAYROLL_RULES_APPROVED,
         employeeLinked: Boolean(u?.employeeId),
-        company: u?.company ?? null,
+        company: u?.company ? { ...u.company, logoLightUrl: resolveLogoLightUrl(u.company.logoDataUrl) } : null,
       };
     },
   });

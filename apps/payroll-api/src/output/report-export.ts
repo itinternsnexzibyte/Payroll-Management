@@ -1,10 +1,12 @@
 import { XLSX_MIME, attachment, buildXlsx, renderPdf, type SheetColumn } from '@nexzi/server-core';
 import type { Response } from 'express';
+import { prefixOrgFilename } from '../companies/routes';
 import { renderReportHtml, type ReportData } from './templates';
 
 export function sendPdf(res: Response, pdf: Buffer, filename: string, inline: boolean) {
+  const orgFile = prefixOrgFilename(filename);
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', inline ? `inline; filename="${filename.replace(/[^\w.\-]+/g, '_')}"` : attachment(filename));
+  res.setHeader('Content-Disposition', inline ? `inline; filename="${orgFile.replace(/[^\w.\-]+/g, '_')}"` : attachment(orgFile));
   res.send(pdf);
 }
 
@@ -40,6 +42,6 @@ export async function sendReport(res: Response, format: 'json' | 'pdf' | 'xlsx',
   const totalsRow = report.totals ? toCell(report.totals) : undefined;
   const buf = await buildXlsx([{ name: report.title.slice(0, 31), title: [report.title, report.subtitle, ...report.banners], columns: cols, rows, totalsRow }]);
   res.setHeader('Content-Type', XLSX_MIME);
-  res.setHeader('Content-Disposition', attachment(`${filename}.xlsx`));
+  res.setHeader('Content-Disposition', attachment(prefixOrgFilename(`${filename}.xlsx`)));
   res.send(buf);
 }

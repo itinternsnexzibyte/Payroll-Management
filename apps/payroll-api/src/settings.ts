@@ -198,7 +198,7 @@ export const DEFAULT_SETTINGS: PayrollSettings = {
 export function parseSettingsRows(
   rows: { key: string; value: unknown }[],
   onInvalid?: (key: string, message: string) => void,
-  companyFallback?: { name: string; logoDataUrl?: string | null; primaryColor?: string; accentColor?: string },
+  companyFallback?: { name: string; logoDataUrl?: string | null; pdfLogoDataUrl?: string | null; primaryColor?: string; accentColor?: string },
 ): PayrollSettings {
   const out: Record<string, unknown> = { ...DEFAULT_SETTINGS };
   const shape = settingsSchema.shape as Record<string, z.ZodTypeAny>;
@@ -214,20 +214,33 @@ export function parseSettingsRows(
   }
   const settings = out as PayrollSettings;
   const hasStoredBranding = rows.some((r) => r.key === 'branding');
+  const isAlcade = companyFallback ? /alcade\s+engineers/i.test(companyFallback.name) : false;
   if (companyFallback && !hasStoredBranding) {
     settings.branding = {
       ...settings.branding,
       companyName: companyFallback.name,
-      address: companyFallback.name === 'ALCADE ENGINEERS PRIVATE LIMITED' ? settings.branding.address : null,
-      logoDataUrl: companyFallback.logoDataUrl && companyFallback.logoDataUrl.startsWith('data:image/') ? companyFallback.logoDataUrl : null,
+      address: isAlcade ? settings.branding.address : null,
+      logoDataUrl: companyFallback.pdfLogoDataUrl ?? null,
       primaryColor: companyFallback.primaryColor ?? settings.branding.primaryColor,
       accentColor: companyFallback.accentColor ?? settings.branding.accentColor,
+      employerPfNumber: isAlcade ? settings.branding.employerPfNumber : null,
+      epfoEstablishmentId: isAlcade ? settings.branding.epfoEstablishmentId : null,
+      employerLin: isAlcade ? settings.branding.employerLin : null,
+      employerEsiCode: isAlcade ? settings.branding.employerEsiCode : null,
     };
-  } else if (!settings.branding.companyName || /^nexzibyte\s+solutions/i.test(settings.branding.companyName.trim())) {
-    settings.branding = {
-      ...settings.branding,
-      companyName: companyFallback?.name || 'ALCADE ENGINEERS PRIVATE LIMITED',
-    };
+  } else {
+    if (!settings.branding.companyName || /^nexzibyte\s+solutions/i.test(settings.branding.companyName.trim())) {
+      settings.branding = {
+        ...settings.branding,
+        companyName: companyFallback?.name || 'Alcade Engineers Private Limited',
+      };
+    }
+    if (!settings.branding.logoDataUrl && companyFallback?.pdfLogoDataUrl) {
+      settings.branding = {
+        ...settings.branding,
+        logoDataUrl: companyFallback.pdfLogoDataUrl,
+      };
+    }
   }
   return settings;
 }
@@ -238,11 +251,21 @@ export async function getSettings(db: Tx | typeof prisma = prisma): Promise<Payr
     (async () => {
       const { currentCompanyId } = await import('./tenant');
       const { rawPrisma } = await import('./db');
+      const { resolvePdfLogoDataUrl, setCachedCompanyName } = await import('./companies/routes');
       try {
-        return await rawPrisma.company.findUnique({
+        const c = await rawPrisma.company.findUnique({
           where: { id: currentCompanyId() },
-          select: { name: true, logoDataUrl: true, primaryColor: true, accentColor: true },
+          select: { id: true, name: true, logoDataUrl: true, primaryColor: true, accentColor: true },
         });
+        if (!c) return null;
+        setCachedCompanyName(c.id, c.name);
+        return {
+          name: c.name,
+          logoDataUrl: c.logoDataUrl,
+          pdfLogoDataUrl: resolvePdfLogoDataUrl(c.logoDataUrl),
+          primaryColor: c.primaryColor,
+          accentColor: c.accentColor,
+        };
       } catch {
         return null;
       }
