@@ -75,14 +75,9 @@ export default function CompanySelectionPage() {
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
               Home
             </Link>
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-navy text-sm font-bold text-white shadow-sm">
-                P
-              </span>
-              <div className="leading-tight">
-                <span className="block text-sm font-semibold tracking-tight text-navy">Payroll Management</span>
-                <span className="block text-[11px] text-muted">Organization Portal Selection</span>
-              </div>
+            <div className="leading-tight">
+              <span className="block text-sm font-semibold tracking-tight text-navy">Payroll Management</span>
+              <span className="block text-[11px] text-muted">Organization Portal Selection</span>
             </div>
           </div>
           <span className="hidden items-center gap-1.5 rounded-full border border-line bg-white/90 px-3 py-1 text-xs font-medium text-primary sm:inline-flex">

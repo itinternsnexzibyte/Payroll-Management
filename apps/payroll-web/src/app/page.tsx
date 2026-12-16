@@ -116,9 +116,6 @@ export default function PayrollHomePage() {
       <header className="sticky top-0 z-40 border-b border-white/10 bg-[#0b1736]/90 text-white backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
           <Link href="/" className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-accent to-secondary text-sm font-bold text-white shadow-[0_0_20px_rgba(12,184,132,0.45)]">
-              P
-            </span>
             <div className="leading-tight">
               <span className="block text-[15px] font-semibold tracking-tight text-white">Payroll Management</span>
               <span className="block text-[10px] uppercase tracking-[0.18em] text-accent">Enterprise Multi-Company Suite</span>

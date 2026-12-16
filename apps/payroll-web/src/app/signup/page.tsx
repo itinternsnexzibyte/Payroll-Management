@@ -2,7 +2,7 @@
 import { Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { BrandMark, SignupScreen, Spinner, get, type CompanySummary } from '@nexzi/ui';
+import { SignupScreen, Spinner, get, type CompanySummary } from '@nexzi/ui';
 
 function SignupContent() {
   const params = useSearchParams();
@@ -25,7 +25,7 @@ function SignupContent() {
       company={company?.name || 'Payroll Management'}
       tagline="Verify your email, choose a password and start managing payroll with confidence."
       brandLogo={brandLogo}
-      logo={<BrandMark letter="P" />}
+      logo={null}
       features={['Employee master with salary history', 'Review, approval and locked finalisation', 'Payslips and payroll reports']}
       hideEmployeePortal
     />

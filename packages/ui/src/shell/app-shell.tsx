@@ -25,7 +25,7 @@ export interface NavItem {
 interface Brand {
   appName: string;
   company: string;
-  logo: ReactNode;
+  logo?: ReactNode;
   /** Optional company logo image for the dark sidebar (white lettering). */
   logoImage?: { src: string; alt: string };
 }
@@ -201,7 +201,7 @@ export function AppShell({ brand, nav, children, banner, notifications = true }:
           </div>
         ) : (
           <>
-            <span className="shrink-0">{brand.logo}</span>
+            {brand.logo ? <span className="shrink-0">{brand.logo}</span> : null}
             {!collapsed && (
               <span className="min-w-0 leading-tight">
                 <span className="block truncate text-[14px] font-semibold text-white" title={activeCompanyName}>{activeCompanyName}</span>

@@ -5,8 +5,9 @@ import { ensureDefaultChecklist } from './knowledge/routes';
 import { prisma, Prisma, rawPrisma } from './db';
 import { isStandaloneSpecialComponent } from './modules/salary-template';
 import type { SalaryTemplate } from './settings';
-import { ensureCompanies } from './companies/routes';
+import { ensureCompanies, type PublicCompany } from './companies/routes';
 import { currentCompanyId, runWithTenant } from './tenant';
+import { seedFreshThreeCompaniesIfNeeded } from './fresh-three-company-seed';
 
 let preparation: Promise<void> | undefined;
 let prepared = false;
@@ -201,6 +202,63 @@ async function ensureBootstrapAdminForCompany(
   }
 }
 
+/**
+ * Ensures the primary active Administrator account from Company 1 (e.g. admin.nexzibyte@gmail.com)
+ * also exists as an active, unlocked Administrator in Company 2 and Company 3 with the exact same
+ * password hash so one admin credential can sign into all three independent company workspaces.
+ */
+export async function syncSharedAdminAcrossCompanies(companies: PublicCompany[], logger: Pick<Logger, 'info'>): Promise<void> {
+  const c1 = companies.find((c) => c.slot === 1);
+  if (!c1) return;
+  const preferred = await rawPrisma.user.findFirst({
+    where: { companyId: c1.id, email: { equals: 'admin.nexzibyte@gmail.com', mode: 'insensitive' }, status: 'ACTIVE' },
+    include: { role: true },
+  });
+  const sourceAdmin =
+    preferred ??
+    (await rawPrisma.user.findFirst({
+      where: { companyId: c1.id, status: 'ACTIVE', role: { code: 'ADMIN' } },
+      include: { role: true },
+      orderBy: { createdAt: 'asc' },
+    }));
+  if (!sourceAdmin) return;
+
+  for (const target of companies) {
+    if (target.id === c1.id) continue;
+    const adminRole = await rawPrisma.role.findUnique({ where: { companyId_code: { companyId: target.id, code: 'ADMIN' } } });
+    if (!adminRole) continue;
+    const existing = await rawPrisma.user.findFirst({
+      where: { companyId: target.id, email: { equals: sourceAdmin.email, mode: 'insensitive' } },
+    });
+    if (!existing) {
+      await rawPrisma.user.create({
+        data: {
+          companyId: target.id,
+          email: sourceAdmin.email.toLowerCase(),
+          name: sourceAdmin.name,
+          roleId: adminRole.id,
+          passwordHash: sourceAdmin.passwordHash,
+          status: 'ACTIVE',
+          mustChangePassword: false,
+        },
+      });
+      logger.info({ companyId: target.id, companyName: target.name, email: sourceAdmin.email }, 'Synced Company Administrator account');
+    } else if (existing.status !== 'ACTIVE' || existing.lockedUntil || existing.mustChangePassword) {
+      await rawPrisma.user.update({
+        where: { id: existing.id },
+        data: {
+          roleId: adminRole.id,
+          passwordHash: sourceAdmin.passwordHash,
+          status: 'ACTIVE',
+          failedLoginCount: 0,
+          lockedUntil: null,
+          mustChangePassword: false,
+        },
+      });
+    }
+  }
+}
+
 export function prepareDatabase(logger: Logger): Promise<void> {
   if (!preparation) {
     preparation = (async () => {
@@ -217,25 +275,22 @@ export function prepareDatabase(logger: Logger): Promise<void> {
       const c2 = companies.find((c) => c.slot === 2);
       const c3 = companies.find((c) => c.slot === 3);
 
+      const defaultEmail = process.env.BOOTSTRAP_ADMIN_EMAIL;
+      const defaultPass = process.env.BOOTSTRAP_ADMIN_PASSWORD ?? '';
+      const defaultName = process.env.BOOTSTRAP_ADMIN_NAME?.trim() || 'Administrator';
+      const defaultReset = process.env.BOOTSTRAP_ADMIN_FORCE_RESET === 'true';
+
       if (c1) {
-        await ensureBootstrapAdminForCompany(
-          c1.id,
-          c1.name,
-          process.env.BOOTSTRAP_ADMIN_EMAIL,
-          process.env.BOOTSTRAP_ADMIN_PASSWORD ?? '',
-          process.env.BOOTSTRAP_ADMIN_NAME?.trim() || 'Administrator',
-          process.env.BOOTSTRAP_ADMIN_FORCE_RESET === 'true',
-          logger,
-        );
+        await ensureBootstrapAdminForCompany(c1.id, c1.name, defaultEmail, defaultPass, defaultName, defaultReset, logger);
       }
       if (c2) {
         await ensureBootstrapAdminForCompany(
           c2.id,
           c2.name,
-          process.env.COMPANY_2_ADMIN_EMAIL,
-          process.env.COMPANY_2_ADMIN_PASSWORD ?? '',
-          process.env.COMPANY_2_ADMIN_NAME?.trim() || 'Company 2 Administrator',
-          process.env.COMPANY_2_ADMIN_FORCE_RESET === 'true',
+          process.env.COMPANY_2_ADMIN_EMAIL || defaultEmail,
+          process.env.COMPANY_2_ADMIN_PASSWORD || defaultPass,
+          process.env.COMPANY_2_ADMIN_NAME?.trim() || defaultName,
+          process.env.COMPANY_2_ADMIN_FORCE_RESET === 'true' || defaultReset,
           logger,
         );
       }
@@ -243,12 +298,17 @@ export function prepareDatabase(logger: Logger): Promise<void> {
         await ensureBootstrapAdminForCompany(
           c3.id,
           c3.name,
-          process.env.COMPANY_3_ADMIN_EMAIL,
-          process.env.COMPANY_3_ADMIN_PASSWORD ?? '',
-          process.env.COMPANY_3_ADMIN_NAME?.trim() || 'Company 3 Administrator',
-          process.env.COMPANY_3_ADMIN_FORCE_RESET === 'true',
+          process.env.COMPANY_3_ADMIN_EMAIL || defaultEmail,
+          process.env.COMPANY_3_ADMIN_PASSWORD || defaultPass,
+          process.env.COMPANY_3_ADMIN_NAME?.trim() || defaultName,
+          process.env.COMPANY_3_ADMIN_FORCE_RESET === 'true' || defaultReset,
           logger,
         );
+      }
+
+      if (process.env.NODE_ENV !== 'test') {
+        await syncSharedAdminAcrossCompanies(companies, logger);
+        await seedFreshThreeCompaniesIfNeeded(logger);
       }
       prepared = true;
     })().catch((err) => {

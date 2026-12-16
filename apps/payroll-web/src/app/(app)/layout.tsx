@@ -2,7 +2,7 @@
 import { Suspense } from 'react';
 import { ArrowLeftRight, Banknote, BarChart3, Beaker, BookOpen, Building2, Calculator, CalendarCheck2, CalendarDays, CalendarRange, ClipboardList, DatabaseBackup, FileCheck2, FileSignature, FileText, FlaskConical, HandCoins, HeartPulse, Landmark, LayoutDashboard, LineChart, Microscope, Network, Receipt, Scale, ScrollText, Settings2, ShieldAlert, ShieldCheck, Upload, Users, UsersRound, Wallet } from 'lucide-react';
 import { SearchPalette } from '@/components/search-palette';
-import { AppShell, BrandMark, Spinner, type NavItem } from '@nexzi/ui';
+import { AppShell, Spinner, type NavItem } from '@nexzi/ui';
 
 const NAV: NavItem[] = [
   { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard, permission: 'payroll.view' },
@@ -45,7 +45,7 @@ const NAV: NavItem[] = [
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
-    <AppShell brand={{ appName: 'Payroll Management', company: 'Payroll Management', logo: <BrandMark letter="P" /> }} nav={NAV}>
+    <AppShell brand={{ appName: 'Payroll Management', company: 'Payroll Management', logo: null }} nav={NAV}>
       <Suspense fallback={<Spinner />}>{children}</Suspense>
       <SearchPalette />
     </AppShell>
