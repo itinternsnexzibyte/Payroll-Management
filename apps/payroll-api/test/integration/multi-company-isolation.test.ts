@@ -62,6 +62,13 @@ describe('Three-Company Multi-Tenant Isolation', () => {
 
     const missing = await request(app).get('/companies/non-existent-company');
     expect(missing.status).toBe(404);
+
+    // Verify legacy NexziByte name on Company 1 auto-upgrades to Alcade Engineers Private Limited on boot
+    await rawPrisma.company.update({ where: { id: DEFAULT_COMPANY_ID }, data: { name: 'NexziByte Solutions Pvt Ltd' } });
+    const { ensureCompanies } = await import('../../src/companies/routes');
+    await ensureCompanies();
+    const fixedC1 = await request(app).get('/companies/company-1');
+    expect(fixedC1.body.name).toBe('Alcade Engineers Private Limited');
   });
 
   it('enforces company-specific authentication and blocks cross-company login', async () => {

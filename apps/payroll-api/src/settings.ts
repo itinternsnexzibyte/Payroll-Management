@@ -174,7 +174,7 @@ export const DEFAULT_SETTINGS: PayrollSettings = {
   // 15 days' wages per year of service on a 26-day month = 15 / 26 / 12 ≈ 4.81% of basic per month.
   gratuity: { enabled: true, ratePercent: 4.81, baseComponents: ['BASIC'] },
   branding: {
-    companyName: 'ALCADE ENGINEERS PRIVATE LIMITED',
+    companyName: 'Alcade Engineers Private Limited',
     address: 'PLOT NO: 29, IInd FLOOR, PHASE II, PAIGHA COLONY,\nS.P ROAD, SECUNDERABAD. 500003 TELANGANA.',
     logoDataUrl: null,
     primaryColor: '#23205f',
@@ -229,7 +229,7 @@ export function parseSettingsRows(
       employerEsiCode: isAlcade ? settings.branding.employerEsiCode : null,
     };
   } else {
-    if (!settings.branding.companyName || /^nexzibyte\s+solutions/i.test(settings.branding.companyName.trim())) {
+    if (!settings.branding.companyName || /nexzibyte/i.test(settings.branding.companyName.trim())) {
       settings.branding = {
         ...settings.branding,
         companyName: companyFallback?.name || 'Alcade Engineers Private Limited',

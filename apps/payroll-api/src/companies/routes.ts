@@ -4,7 +4,6 @@ import type { Logger } from 'pino';
 import { prisma, Prisma, rawPrisma } from '../db';
 import { audit } from '../audit';
 import { COMPANY_2_ID, COMPANY_3_ID, DEFAULT_COMPANY_ID, currentCompanyId, requireTenantCompanyId } from '../tenant';
-import { config } from '../config';
 import { SR_GROUP_BRAND_LIGHT_URL, SR_GROUP_BRAND_URL, SR_GROUP_LOGO_DATA_URL } from './assets';
 
 export interface PublicCompany {
@@ -158,22 +157,30 @@ export async function ensureCompanies(logger?: Pick<Logger, 'info'>): Promise<Pu
 
       if (envName && envName !== existing.name) {
         updates.name = envName;
-      } else if (s.slot === 1 && existing.name === 'ALCADE ENGINEERS PRIVATE LIMITED' && config.PAYSLIP_COMPANY_NAME === 'ALCADE ENGINEERS PRIVATE LIMITED') {
+      } else if (
+        s.slot === 1 &&
+        (/nexzibyte/i.test(existing.name) || /^company\s*1$/i.test(existing.name.trim()) || existing.name === 'ALCADE ENGINEERS PRIVATE LIMITED')
+      ) {
         updates.name = s.name;
-      } else if (s.slot === 2 && /^company\s*2$/i.test(existing.name.trim())) {
+      } else if (s.slot === 2 && (/^company\s*2$/i.test(existing.name.trim()) || /nexzibyte/i.test(existing.name))) {
         updates.name = s.name;
-      } else if (s.slot === 3 && /^company\s*3$/i.test(existing.name.trim())) {
+      } else if (s.slot === 3 && (/^company\s*3$/i.test(existing.name.trim()) || /nexzibyte/i.test(existing.name))) {
         updates.name = s.name;
       }
 
       if (envDesc && envDesc !== existing.shortDescription) {
         updates.shortDescription = envDesc;
-      } else if (existing.shortDescription && /configure company name/i.test(existing.shortDescription)) {
+      } else if (
+        existing.shortDescription &&
+        (/configure company name/i.test(existing.shortDescription) || /primary operating company/i.test(existing.shortDescription) || /nexzibyte/i.test(existing.shortDescription))
+      ) {
         updates.shortDescription = s.shortDescription;
       }
 
       if (envLogo && envLogo !== existing.logoDataUrl) {
         updates.logoDataUrl = envLogo;
+      } else if (existing.logoDataUrl && /nexzibyte/i.test(existing.logoDataUrl)) {
+        updates.logoDataUrl = s.logoDataUrl;
       } else if (!existing.logoDataUrl && s.logoDataUrl) {
         updates.logoDataUrl = s.logoDataUrl;
       }
@@ -183,14 +190,22 @@ export async function ensureCompanies(logger?: Pick<Logger, 'info'>): Promise<Pu
         updates.accentColor = s.accentColor;
       }
 
-      // Sync existing Company 1 branding row (logo/name) if Company 1 still has no logo set
-      if (s.slot === 1 && !existing.logoDataUrl && !envLogo) {
+      // Clean up legacy NexziByte branding stored on Company 1 in payroll_settings so payslips/reports print Alcade Engineers Private Limited
+      if (s.slot === 1) {
         const brandingRow = await rawPrisma.payrollSetting.findUnique({
           where: { companyId_key: { companyId: existing.id, key: 'branding' } },
-          select: { value: true },
+          select: { id: true, value: true },
         });
         const b = brandingRow?.value as { companyName?: string | null; logoDataUrl?: string | null } | null;
-        if (b?.logoDataUrl) updates.logoDataUrl = b.logoDataUrl;
+        if (brandingRow && b && b.companyName && /nexzibyte/i.test(b.companyName)) {
+          await rawPrisma.payrollSetting.update({
+            where: { id: brandingRow.id },
+            data: { value: { ...b, companyName: s.name } as Prisma.InputJsonValue },
+          });
+        }
+        if (!existing.logoDataUrl && !envLogo && b?.logoDataUrl && !/nexzibyte/i.test(b.logoDataUrl)) {
+          updates.logoDataUrl = b.logoDataUrl;
+        }
       }
 
       if (Object.keys(updates).length > 0) {

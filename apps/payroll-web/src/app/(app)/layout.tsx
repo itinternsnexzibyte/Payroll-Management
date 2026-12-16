@@ -45,7 +45,7 @@ const NAV: NavItem[] = [
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
-    <AppShell brand={{ appName: 'Payroll Management', company: 'NexziByte', logo: <BrandMark letter="P" />, logoImage: { src: '/brand/nexzibyte-logo-light.png', alt: 'NexziByte Solutions Pvt Ltd' } }} nav={NAV}>
+    <AppShell brand={{ appName: 'Payroll Management', company: 'Payroll Management', logo: <BrandMark letter="P" /> }} nav={NAV}>
       <Suspense fallback={<Spinner />}>{children}</Suspense>
       <SearchPalette />
     </AppShell>

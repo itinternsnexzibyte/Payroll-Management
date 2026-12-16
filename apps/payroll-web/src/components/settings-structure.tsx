@@ -348,7 +348,9 @@ export function BrandingForm() {
               <div className="font-bold uppercase">{b.companyName || q.data?.payslipCompanyName}</div>
               {b.address && <div className="mt-0.5 whitespace-pre-line text-[9.5px] uppercase text-slate-300">{b.address}</div>}
             </div>
-            <img src={b.logoDataUrl ?? '/brand/nexzibyte-logo.png'} alt="Company logo" className="max-h-9 max-w-[110px] rounded bg-white/95 p-1 object-contain" />
+            {b.logoDataUrl ? (
+              <img src={b.logoDataUrl} alt="Company logo" className="max-h-9 max-w-[120px] rounded bg-white/95 p-1 object-contain" />
+            ) : null}
           </div>
           <div className="flex justify-between border-b border-line bg-[#edf2f7] px-4 py-1.5 text-[10px]">
             <span>{b.employerPfNumber ? `PF CODE NO: ${b.employerPfNumber}` : 'PAYSLIP PREVIEW'}</span>
