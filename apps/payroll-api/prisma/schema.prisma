@@ -604,6 +604,8 @@ model SalaryVersion {
   /// Monthly gross the component values were generated from by the salary structure template
   /// (null = values entered component by component)
   monthlyGross  Decimal?             @db.Decimal(18, 4)
+  /// PF applicability for this salary version: false = Non-Exempted (PF applicable), true = Exempted (PF ₹0)
+  pfExempt      Boolean              @default(false)
   createdAt     DateTime             @default(now())
   createdById   String?              @db.Uuid
   values        SalaryValue[]

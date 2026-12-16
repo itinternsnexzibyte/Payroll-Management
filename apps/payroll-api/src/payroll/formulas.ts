@@ -17,6 +17,8 @@ export interface FormulaContext {
   daysInMonth: number;
   /** Employee-specific parameter value from the salary version (if any). */
   parameter: Dec | null;
+  /** True when the employee's salary structure marks PF as Exempted (PF = 0). */
+  pfExempt?: boolean;
   /** Amount of another component already calculated for this employee (throws if missing). */
   component(code: string): Dec;
   /** Amount of another component, or null when it is not part of this employee's structure. */

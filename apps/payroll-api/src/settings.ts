@@ -20,6 +20,8 @@ const componentCodes = z.array(z.string().min(1).max(40)).max(50);
  */
 export const salaryTemplateSchema = z.object({
   enabled: z.boolean(),
+  /** Default PF status for new salary structures: false = Non-Exempted (PF applicable), true = Exempted (no PF). */
+  defaultPfExempt: z.boolean().optional(),
   lines: z
     .array(z.object({ code: z.string().trim().min(1).max(40), method: z.enum(['PERCENT_OF_GROSS', 'AMOUNT', 'RATE', 'BALANCE']), value: z.number().min(0).max(1_000_000_000).nullable() }))
     .max(30),
@@ -162,6 +164,7 @@ export const DEFAULT_SETTINGS: PayrollSettings = {
   attendancePayrollMap: [],
   salaryTemplate: {
     enabled: true,
+    defaultPfExempt: false,
     lines: [
       { code: 'BASIC', method: 'PERCENT_OF_GROSS', value: 50 },
       { code: 'DA', method: 'RATE', value: 20 },

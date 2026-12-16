@@ -14,6 +14,7 @@ export function SalaryVersionDialog({ open, onClose, employeeId, current }: { op
   const qc = useQueryClient();
   const toast = useToast();
   const [effectiveFrom, setEffectiveFrom] = useState(todayIso());
+  const [pfExempt, setPfExempt] = useState(false);
   const [reason, setReason] = useState('');
   const [basis, setBasis] = useState<'monthly' | 'annual'>('monthly');
   const [amount, setAmount] = useState('');
@@ -27,6 +28,7 @@ export function SalaryVersionDialog({ open, onClose, employeeId, current }: { op
   useEffect(() => {
     if (!open) return;
     setEffectiveFrom(todayIso());
+    setPfExempt(Boolean(current?.pfExempt));
     setReason('');
     setErrors({});
     setBasis('monthly');
@@ -81,6 +83,7 @@ export function SalaryVersionDialog({ open, onClose, employeeId, current }: { op
   const body = {
     ...(basis === 'monthly' ? { monthlyGross: value } : { annualCtc: value }),
     ...(parsedOverrides.overrides ? { overrides: parsedOverrides.overrides } : {}),
+    pfExempt,
   };
 
   useEffect(() => {
@@ -97,6 +100,7 @@ export function SalaryVersionDialog({ open, onClose, employeeId, current }: { op
       post<TemplatePreview>('/salary-template/preview', {
         ...(basis === 'monthly' ? { monthlyGross: value } : { annualCtc: value }),
         ...(parsedOverrides.overrides ? { overrides: parsedOverrides.overrides } : {}),
+        pfExempt,
       })
         .then((p) => {
           setPreview(p);
@@ -105,7 +109,7 @@ export function SalaryVersionDialog({ open, onClose, employeeId, current }: { op
         .catch((e) => setPreviewError(errorMessage(e)));
     }, 180);
     return () => clearTimeout(t);
-  }, [open, value, basis, parsedOverrides]);
+  }, [open, value, basis, parsedOverrides, pfExempt]);
 
   const save = async () => {
     const e: Record<string, string> = {};
@@ -165,12 +169,20 @@ export function SalaryVersionDialog({ open, onClose, employeeId, current }: { op
           <Field label={basis === 'monthly' ? 'Monthly salary base (₹)' : 'Annual CTC (₹)'} htmlFor="amount" required error={errors.amount ?? errors.monthlyGross}>
             <Input id="amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} invalid={!!(errors.amount ?? errors.monthlyGross)} placeholder={basis === 'monthly' ? 'e.g. 50000' : 'e.g. 600000'} />
           </Field>
-          <Field label="Effective from" htmlFor="eff" required error={errors.effectiveFrom}>
+          <Field label="Effective from" htmlFor="eff" required error={errors.effectiveFrom} hint="Can be edited anytime after saving.">
             <Input id="eff" type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} invalid={!!errors.effectiveFrom} />
           </Field>
-          <Field label="Reason for change" htmlFor="reason" required error={errors.changeReason}>
-            <Textarea id="reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} invalid={!!errors.changeReason} />
+          <Field label="Provident Fund (PF)" htmlFor="pf-status" required>
+            <Select id="pf-status" value={pfExempt ? 'EXEMPTED' : 'NON_EXEMPTED'} onChange={(e) => setPfExempt(e.target.value === 'EXEMPTED')}>
+              <option value="NON_EXEMPTED">Non-Exempted (PF Applicable)</option>
+              <option value="EXEMPTED">Exempted (No PF Deduction)</option>
+            </Select>
           </Field>
+          <div className="sm:col-span-2">
+            <Field label="Reason for change" htmlFor="reason" required error={errors.changeReason}>
+              <Textarea id="reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} invalid={!!errors.changeReason} />
+            </Field>
+          </div>
         </div>
         {previewError && <Alert tone="danger">{previewError}</Alert>}
         {problems.length > 0 && (
@@ -261,6 +273,25 @@ export function SalaryVersionDialog({ open, onClose, employeeId, current }: { op
                     </tr>
                   );
                 })}
+                {preview.pf && (
+                  <tr className="border-t border-line bg-surface/40">
+                    <td className="px-3 py-2">
+                      <span className="font-medium text-ink">Provident Fund (PF)</span>
+                      <span className="block text-xs text-muted">
+                        PF · {preview.pf.exempt ? 'Exempted' : 'Non-Exempted'} · Statutory Deduction
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 text-xs text-muted">
+                      {preview.pf.note}
+                      {preview.pf.applicable && Number(preview.pf.employerAmount) > 0 && (
+                        <span className="block text-[11px] text-primary">Employer PF: {formatMoney(preview.pf.employerAmount)}</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-right font-medium tabular-nums">
+                      {preview.pf.exempt ? '₹0.00 (Exempted)' : formatMoney(preview.pf.employeeAmount)}
+                    </td>
+                  </tr>
+                )}
                 <tr className="border-t border-line bg-mist/20 font-semibold">
                   <td className="px-3 py-2" colSpan={2}>
                     Gross Earnings
@@ -269,13 +300,13 @@ export function SalaryVersionDialog({ open, onClose, employeeId, current }: { op
                 </tr>
                 <tr className="border-t border-line bg-surface font-semibold">
                   <td className="px-3 py-2" colSpan={2}>
-                    Gross {formatMoney(preview.earnings)} − fixed deductions {formatMoney(preview.deductions)}
+                    Gross {formatMoney(preview.earnings)} − Deductions (incl. PF &amp; PT) {formatMoney(preview.deductions)}
                   </td>
                   <td className="px-3 py-2 text-right tabular-nums">{formatMoney(preview.net)}</td>
                 </tr>
               </tbody>
             </table>
-            <p className="border-t border-line px-3 py-2 text-xs text-muted">PF, ESI, PT, Salary Advance, and Loss of Pay are applied by the centralized calculation engine when payroll runs.</p>
+            <p className="border-t border-line px-3 py-2 text-xs text-muted">PF (Exempted / Non-Exempted), ESI, PT, Health Insurance, Salary Advance, and Loss of Pay are applied by the centralized calculation engine when payroll runs.</p>
           </div>
         )}
       </div>

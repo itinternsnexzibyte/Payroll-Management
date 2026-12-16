@@ -9,6 +9,7 @@ import { AppError, Dec, dec, idParam, isoDate, money, roundTo, toIsoDate, type A
 import { prisma, Prisma } from '../db';
 import { audit } from '../audit';
 import { getSettings, type SalaryTemplate } from '../settings';
+import type { StatutorySettings } from '../statutory/rules';
 import { createSalaryVersion } from './salary';
 import { currentCompanyId } from '../tenant';
 
@@ -46,12 +47,26 @@ export interface TemplateOverrides {
   amounts?: Record<string, number>;
 }
 
+export interface TemplatePfSummary {
+  exempt: boolean;
+  enabled: boolean;
+  applicable: boolean;
+  employeeAmount: string;
+  employerAmount: string;
+  employeeRatePercent: number | null;
+  employerRatePercent: number | null;
+  wageCeiling: number | null;
+  capAtCeiling: boolean;
+  note: string;
+}
+
 export interface TemplateResult {
   monthlyGross: string;
   lines: TemplateLine[];
   earnings: string;
   deductions: string;
   net: string;
+  pf: TemplatePfSummary;
   problems: string[];
 }
 
@@ -95,11 +110,60 @@ export function templateProblems(t: SalaryTemplate, components: ComponentRow[]):
  * - If a BALANCE line is present, it absorbs the remainder so earnings add up to monthlyGross.
  * - Otherwise, Gross Earnings = sum of all applicable earning components.
  */
+function computeTemplatePf(
+  statutory: StatutorySettings | undefined,
+  amounts: Map<string, Dec>,
+  totalEarnings: Dec,
+  pfExempt: boolean,
+): TemplatePfSummary {
+  const pf = statutory?.pf;
+  const enabled = Boolean(pf?.enabled && pf.employeeRatePercent !== null);
+  const baseMeta = {
+    exempt: pfExempt,
+    enabled,
+    employeeRatePercent: pf?.employeeRatePercent ?? null,
+    employerRatePercent: pf?.employerRatePercent ?? null,
+    wageCeiling: pf?.wageCeiling ?? null,
+    capAtCeiling: Boolean(pf?.capAtCeiling),
+  };
+  if (pfExempt) {
+    return { ...baseMeta, applicable: false, employeeAmount: '0.00', employerAmount: '0.00', note: 'Exempted — no PF deduction or employer PF' };
+  }
+  if (!pf || !enabled) {
+    return { ...baseMeta, applicable: false, employeeAmount: '0.00', employerAmount: '0.00', note: 'PF not enabled in Statutory settings' };
+  }
+  const band = statutory?.wageBand;
+  const esiWages = (statutory?.esi.wageComponents ?? []).reduce((acc, code) => acc.add(amounts.get(code) ?? new Dec(0)), new Dec(0));
+  const grossForBand = esiWages.gt(0) ? esiWages : totalEarnings;
+  if (band?.enabled && band.threshold !== null && grossForBand.lte(dec(String(band.threshold)))) {
+    return {
+      ...baseMeta,
+      applicable: false,
+      employeeAmount: '0.00',
+      employerAmount: '0.00',
+      note: `Non-Exempted · Gross ≤ ₹${band.threshold.toLocaleString('en-IN')} (ESI applies instead of PF)`,
+    };
+  }
+  const pfWages = (pf.wageComponents.length ? pf.wageComponents : ['BASIC', 'DA']).reduce((acc, code) => acc.add(amounts.get(code) ?? new Dec(0)), new Dec(0));
+  const base = pf.capAtCeiling && pf.wageCeiling !== null ? Dec.min(pfWages, dec(String(pf.wageCeiling))) : pfWages;
+  const ee = roundTo(base.mul(dec(String(pf.employeeRatePercent!))).div(100), 2, 'HALF_UP');
+  const er = pf.employerRatePercent !== null ? roundTo(base.mul(dec(String(pf.employerRatePercent))).div(100), 2, 'HALF_UP') : new Dec(0);
+  const capNote = pf.capAtCeiling && pf.wageCeiling !== null ? ` capped at ₹${pf.wageCeiling.toLocaleString('en-IN')}` : '';
+  return {
+    ...baseMeta,
+    applicable: true,
+    employeeAmount: money(ee),
+    employerAmount: money(er),
+    note: `Non-Exempted · ${pf.employeeRatePercent}% employee / ${pf.employerRatePercent ?? 0}% employer${capNote}`,
+  };
+}
+
 export function applyTemplate(
   t: SalaryTemplate,
   components: ComponentRow[],
   monthlyGross: Dec,
   overrides?: TemplateOverrides,
+  options?: { statutory?: StatutorySettings; pfExempt?: boolean },
 ): TemplateResult {
   const problems = templateProblems(t, components);
   const byCode = new Map(components.map((c) => [c.code, c]));
@@ -194,13 +258,16 @@ export function applyTemplate(
   lines.sort((a, b) => (order.get(a.code) ?? 0) - (order.get(b.code) ?? 0));
   const sum = (type: string) => lines.filter((l) => l.type === type).reduce((acc, l) => acc.add(dec(l.amount)), new Dec(0));
   const totalEarnings = r2(sum('EARNING'));
-  const totalDeductions = r2(sum('DEDUCTION'));
+  const pfExempt = options?.pfExempt ?? Boolean(t.defaultPfExempt);
+  const pfSummary = computeTemplatePf(options?.statutory, amounts, totalEarnings, pfExempt);
+  const totalDeductions = r2(sum('DEDUCTION').add(dec(pfSummary.employeeAmount)));
   return {
     monthlyGross: money(monthlyGross),
     lines,
     earnings: money(totalEarnings),
     deductions: money(totalDeductions),
     net: money(r2(totalEarnings.sub(totalDeductions))),
+    pf: pfSummary,
     problems,
   };
 }
@@ -217,14 +284,18 @@ const grossInput = z
     monthlyGross: z.number().positive().max(100_000_000).optional(),
     annualCtc: z.number().positive().max(1_200_000_000).optional(),
     overrides: overridesSchema,
+    pfExempt: z.boolean().optional(),
   })
   .refine((v) => v.monthlyGross !== undefined || v.annualCtc !== undefined, { message: 'Enter the monthly gross or the annual CTC.', path: ['monthlyGross'] });
 
 const toMonthly = (v: { monthlyGross?: number; annualCtc?: number }) => roundTo(v.monthlyGross !== undefined ? dec(String(v.monthlyGross)) : dec(String(v.annualCtc)).div(12), 2, 'HALF_UP');
 
-async function generate(monthly: Dec, overrides?: TemplateOverrides) {
+async function generate(monthly: Dec, overrides?: TemplateOverrides, pfExempt?: boolean) {
   const [settings, components] = await Promise.all([getSettings(), prisma.salaryComponent.findMany({ orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }] })]);
-  return applyTemplate(settings.salaryTemplate, components, monthly, overrides);
+  return applyTemplate(settings.salaryTemplate, components, monthly, overrides, {
+    statutory: settings.statutory,
+    pfExempt: pfExempt ?? Boolean(settings.salaryTemplate.defaultPfExempt),
+  });
 }
 
 function assertUsable(result: TemplateResult) {
@@ -322,6 +393,7 @@ export function registerSalaryTemplateRoutes(r: ApiRegistry) {
         const existingConvLine = conveyance ? currentTemplate.lines.find((l) => l.code === conveyance.code) : null;
         const nextTemplate: SalaryTemplate = {
           enabled: true,
+          defaultPfExempt: currentTemplate.defaultPfExempt ?? false,
           lines: [
             { code: 'BASIC', method: 'PERCENT_OF_GROSS', value: 50 },
             { code: 'DA', method: 'RATE', value: 20 },
@@ -355,27 +427,33 @@ export function registerSalaryTemplateRoutes(r: ApiRegistry) {
     method: 'post',
     path: '/salary-template/preview',
     tag: 'Salary',
-    summary: 'Preview the component split for a monthly gross or annual CTC with optional manual percentage overrides (nothing is saved)',
+    summary: 'Preview the component split (including PF Exempted / Non-Exempted calculation) for a monthly gross or annual CTC',
     permission: ['salary.view', 'settings.manage'],
     body: grossInput,
-    handler: async ({ body }) => generate(toMonthly(body), body.overrides),
+    handler: async ({ body }) => generate(toMonthly(body), body.overrides, body.pfExempt),
   });
 
   r.add({
     method: 'post',
     path: '/employees/:id/salary/auto',
     tag: 'Salary',
-    summary: 'Create a salary version generated by the template from a monthly gross or annual CTC, with optional manual percentage overrides',
+    summary: 'Create a salary version generated by the template from a monthly gross or annual CTC, with optional manual overrides and PF status',
     permission: 'salary.manage',
     status: 201,
     params: idParam,
     body: z.intersection(grossInput, z.object({ effectiveFrom: isoDate, changeReason: z.string().trim().min(3, 'Describe the reason for this change.').max(500) })),
     handler: async ({ params, body, user, ip }) => {
-      const result = await generate(toMonthly(body), body.overrides);
+      const result = await generate(toMonthly(body), body.overrides, body.pfExempt);
       assertUsable(result);
       return createSalaryVersion(
         params.id,
-        { effectiveFrom: body.effectiveFrom, changeReason: body.changeReason, monthlyGross: result.monthlyGross, values: result.lines.map((l) => ({ componentId: l.componentId, value: l.value })) },
+        {
+          effectiveFrom: body.effectiveFrom,
+          changeReason: body.changeReason,
+          monthlyGross: result.monthlyGross,
+          pfExempt: result.pf.exempt,
+          values: result.lines.map((l) => ({ componentId: l.componentId, value: l.value })),
+        },
         user.id,
         ip,
       );
@@ -420,18 +498,24 @@ export function registerSalaryTemplateRoutes(r: ApiRegistry) {
     body: z.object({
       effectiveFrom: isoDate,
       changeReason: z.string().trim().min(3).max(500),
-      items: z.array(z.object({ employeeId: z.string().uuid(), monthlyGross: z.number().positive().max(100_000_000), overrides: overridesSchema })).min(1).max(1000),
+      items: z.array(z.object({ employeeId: z.string().uuid(), monthlyGross: z.number().positive().max(100_000_000), overrides: overridesSchema, pfExempt: z.boolean().optional() })).min(1).max(1000),
     }),
     handler: async ({ body, user, ip }) => {
       const created: string[] = [];
       const failed: { employeeId: string; message: string }[] = [];
       for (const item of body.items) {
         try {
-          const result = await generate(roundTo(dec(String(item.monthlyGross)), 2, 'HALF_UP'), item.overrides);
+          const result = await generate(roundTo(dec(String(item.monthlyGross)), 2, 'HALF_UP'), item.overrides, item.pfExempt);
           assertUsable(result);
           await createSalaryVersion(
             item.employeeId,
-            { effectiveFrom: body.effectiveFrom, changeReason: body.changeReason, monthlyGross: result.monthlyGross, values: result.lines.map((l) => ({ componentId: l.componentId, value: l.value })) },
+            {
+              effectiveFrom: body.effectiveFrom,
+              changeReason: body.changeReason,
+              monthlyGross: result.monthlyGross,
+              pfExempt: result.pf.exempt,
+              values: result.lines.map((l) => ({ componentId: l.componentId, value: l.value })),
+            },
             user.id,
             ip,
           );

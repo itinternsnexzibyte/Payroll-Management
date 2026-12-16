@@ -65,6 +65,7 @@ export async function livePopulation(year: number, month: number, settings: Payr
         monthlyInputs: Object.fromEntries((run?.inputs ?? []).filter((i) => i.employeeId === e.id).map((i) => [i.inputKey, i.value])),
         previousNet: null,
         employedDays: employedDaysInMonth(e, year, month),
+        pfExempt: Boolean(v?.pfExempt),
       };
     });
   // What-if tools look at structures, not missing monthly data: mandatory inputs are not enforced.

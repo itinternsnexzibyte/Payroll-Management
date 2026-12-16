@@ -279,6 +279,14 @@ export function buildStatutoryFormulas(s: StatutorySettings): FormulaRegistry {
       fingerprint: JSON.stringify(['PF', s.pf, s.wageBand, s.wageBand.enabled ? s.esi.wageComponents : null, s.confirmedBy, s.confirmedOn]),
       evaluate: (ctx) => {
         guard('PF', s.pf.enabled);
+        if (ctx.pfExempt) {
+          ctx.note('pfStatus', 'EXEMPTED');
+          ctx.note('pfWages', '0.00');
+          ctx.note('employerContribution', '0.00');
+          ctx.note('employerRatePercent', String(s.pf.employerRatePercent!));
+          return new Dec(0);
+        }
+        ctx.note('pfStatus', 'NON_EXEMPTED');
         const band = inEsiBand(ctx, s);
         if (band?.esi) {
           ctx.note('wageBand', `gross ${band.gross.toFixed(2)} <= ${s.wageBand.threshold}: ESI applies instead of PF`);

@@ -158,6 +158,26 @@ export function StructureForm() {
             </tbody>
           </table>
         </div>
+        <div className="mt-4 rounded-lg border border-line bg-surface/60 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-semibold text-navy">Provident Fund (PF) in Salary Structure</p>
+              <p className="mt-0.5 text-xs text-muted">
+                Choose the default PF status for new employee salary structures. You can override Exempted / Non-Exempted individually for any employee at any time.
+              </p>
+            </div>
+            <div className="w-full sm:w-64">
+              <Select
+                aria-label="Default PF status"
+                value={t.defaultPfExempt ? 'EXEMPTED' : 'NON_EXEMPTED'}
+                onChange={(e) => setT({ ...t, defaultPfExempt: e.target.value === 'EXEMPTED' })}
+              >
+                <option value="NON_EXEMPTED">Non-Exempted (PF Applicable)</option>
+                <option value="EXEMPTED">Exempted (No PF Deduction)</option>
+              </Select>
+            </div>
+          </div>
+        </div>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <Button variant="secondary" size="sm" icon={<Plus className="h-4 w-4" />} disabled={!active.length} onClick={() => setT({ ...t, lines: [...t.lines, { code: active[0]?.code ?? '', method: 'AMOUNT', value: 0 }] })}>
             Add line

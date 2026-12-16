@@ -97,6 +97,7 @@ function serializeVersion(v: VersionRow) {
     effectiveTo: toIsoDate(v.effectiveTo),
     changeReason: v.changeReason,
     monthlyGross: v.monthlyGross?.toString() ?? null,
+    pfExempt: v.pfExempt,
     createdAt: v.createdAt,
     createdById: v.createdById,
     values: v.values
@@ -112,6 +113,8 @@ export interface SalaryVersionInput {
   values: { componentId: string; value: string }[];
   /** Set when the values were generated from the salary structure template */
   monthlyGross?: string | null;
+  /** True = PF Exempted (PF ₹0); false = Non-Exempted (PF applicable). */
+  pfExempt?: boolean;
 }
 
 /** Creates a new salary version effective from a date; earlier versions are closed, never overwritten. */
@@ -156,6 +159,7 @@ export async function createSalaryVersion(employeeId: string, body: SalaryVersio
         effectiveFrom: body.effectiveFrom,
         changeReason: body.changeReason,
         monthlyGross: body.monthlyGross ? new Prisma.Decimal(body.monthlyGross) : null,
+        pfExempt: Boolean(body.pfExempt),
         createdById: userId,
         values: { create: body.values.map((v) => ({ componentId: v.componentId, value: new Prisma.Decimal(v.value) })) },
       },
@@ -168,11 +172,35 @@ export async function createSalaryVersion(employeeId: string, body: SalaryVersio
     action: 'salary.version_created',
     entity: 'employee',
     entityId: emp.id,
-    after: { versionNo: out.versionNo, effectiveFrom: out.effectiveFrom, values: out.values.map((v) => ({ code: v.code, value: v.value })) },
+    after: { versionNo: out.versionNo, effectiveFrom: out.effectiveFrom, pfExempt: out.pfExempt, values: out.values.map((v) => ({ code: v.code, value: v.value })) },
     metadata: { reason: body.changeReason, ...(body.monthlyGross ? { generatedFromTemplate: true } : {}) },
     ip,
   });
   return out;
+}
+
+/** Recalculates effectiveTo dates cleanly across all versions of an employee in chronological order. */
+async function syncVersionEffectiveRanges(tx: Prisma.TransactionClient, employeeId: string) {
+  const all = await tx.salaryVersion.findMany({
+    where: { employeeId },
+    orderBy: [{ effectiveFrom: 'asc' }, { versionNo: 'asc' }],
+  });
+  for (let i = 0; i < all.length; i++) {
+    const cur = all[i]!;
+    const next = all[i + 1];
+    const desiredTo = next
+      ? next.effectiveFrom.getTime() === cur.effectiveFrom.getTime()
+        ? cur.effectiveFrom
+        : new Date(next.effectiveFrom.getTime() - 86_400_000)
+      : null;
+    const changed =
+      (cur.effectiveTo === null && desiredTo !== null) ||
+      (cur.effectiveTo !== null && desiredTo === null) ||
+      (cur.effectiveTo !== null && desiredTo !== null && cur.effectiveTo.getTime() !== desiredTo.getTime());
+    if (changed) {
+      await tx.salaryVersion.update({ where: { id: cur.id }, data: { effectiveTo: desiredTo } });
+    }
+  }
 }
 
 export function registerSalaryRoutes(r: ApiRegistry) {
@@ -259,6 +287,14 @@ export function registerSalaryRoutes(r: ApiRegistry) {
           const changes = [...new Set([...prevMap.keys(), ...curMap.keys()])]
             .filter((code) => prevMap.get(code) !== curMap.get(code))
             .map((code) => ({ code, name: v.values.find((x) => x.code === code)?.name ?? prev?.values.find((x) => x.code === code)?.name ?? code, from: prevMap.get(code) ?? null, to: curMap.get(code) ?? null }));
+          if (!prev || prev.pfExempt !== v.pfExempt) {
+            changes.push({
+              code: 'PF_STATUS',
+              name: 'PF Status',
+              from: prev ? (prev.pfExempt ? 'Exempted' : 'Non-Exempted') : null,
+              to: v.pfExempt ? 'Exempted' : 'Non-Exempted',
+            });
+          }
           return { ...v, changes };
         })
         .reverse();
@@ -276,11 +312,89 @@ export function registerSalaryRoutes(r: ApiRegistry) {
     body: z.object({
       effectiveFrom: isoDate,
       changeReason: z.string().trim().min(3, 'Describe the reason for this change.').max(500),
+      pfExempt: z.boolean().optional(),
       values: z
         .array(z.object({ componentId: z.string().uuid(), value: z.string().trim().regex(DECIMAL_RE, 'Enter a number (up to 6 decimals).') }))
         .min(1, 'Enter at least one component value.')
         .max(100),
     }),
     handler: async ({ params, body, user, ip }) => createSalaryVersion(params.id, body, user.id, ip),
+  });
+
+  const versionParams = z.object({ id: z.string().uuid(), versionId: z.string().uuid() });
+  const versionEditBody = z
+    .object({
+      effectiveFrom: isoDate.optional(),
+      pfExempt: z.boolean().optional(),
+      changeReason: z.string().trim().min(3, 'Describe the reason for this change.').max(500).optional(),
+    })
+    .refine((v) => v.effectiveFrom !== undefined || v.pfExempt !== undefined || v.changeReason !== undefined, {
+      message: 'Provide an effective date, PF status, or reason to update.',
+    });
+
+  const updateVersionHandler = async ({
+    params,
+    body,
+    user,
+    ip,
+  }: {
+    params: z.infer<typeof versionParams>;
+    body: z.infer<typeof versionEditBody>;
+    user: { id: string };
+    ip: string | null;
+  }) => {
+    const emp = await prisma.employee.findUnique({ where: { id: params.id } });
+    if (!emp) throw notFound('Employee');
+
+    const { before, after } = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM employees WHERE id = ${emp.id}::uuid FOR UPDATE`;
+      const existing = await tx.salaryVersion.findFirst({ where: { id: params.versionId, employeeId: emp.id }, include: versionInclude });
+      if (!existing) throw notFound('Salary version');
+
+      await tx.salaryVersion.update({
+        where: { id: existing.id },
+        data: {
+          ...(body.effectiveFrom !== undefined ? { effectiveFrom: body.effectiveFrom } : {}),
+          ...(body.pfExempt !== undefined ? { pfExempt: body.pfExempt } : {}),
+          ...(body.changeReason !== undefined ? { changeReason: body.changeReason } : {}),
+        },
+      });
+      await syncVersionEffectiveRanges(tx, emp.id);
+      const refreshed = await tx.salaryVersion.findUniqueOrThrow({ where: { id: existing.id }, include: versionInclude });
+      return { before: serializeVersion(existing), after: serializeVersion(refreshed) };
+    });
+
+    await audit.write({
+      actorId: user.id,
+      action: 'salary.version_updated',
+      entity: 'employee',
+      entityId: emp.id,
+      before: { versionNo: before.versionNo, effectiveFrom: before.effectiveFrom, effectiveTo: before.effectiveTo, pfExempt: before.pfExempt, changeReason: before.changeReason },
+      after: { versionNo: after.versionNo, effectiveFrom: after.effectiveFrom, effectiveTo: after.effectiveTo, pfExempt: after.pfExempt, changeReason: after.changeReason },
+      ip,
+    });
+    return after;
+  };
+
+  r.add({
+    method: 'patch',
+    path: '/employees/:id/salary/:versionId',
+    tag: 'Salary',
+    summary: 'Edit the effective date or PF exemption status of an existing salary version anytime',
+    permission: 'salary.manage',
+    params: versionParams,
+    body: versionEditBody,
+    handler: updateVersionHandler,
+  });
+
+  r.add({
+    method: 'put',
+    path: '/employees/:id/salary/:versionId',
+    tag: 'Salary',
+    summary: 'Edit the effective date or PF exemption status of an existing salary version anytime',
+    permission: 'salary.manage',
+    params: versionParams,
+    body: versionEditBody,
+    handler: updateVersionHandler,
   });
 }

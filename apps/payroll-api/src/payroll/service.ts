@@ -231,6 +231,7 @@ export async function buildCalculationInput(tx: Tx, runId: string, settings: Pay
       monthlyInputs: Object.fromEntries(inputs.filter((i) => i.employeeId === m.employeeId).map((i) => [i.inputKey, i.value])),
       previousNet: prevNet.get(m.employeeId) ?? null,
       employedDays: employedDaysInMonth(m.employee, run.year, run.month),
+      pfExempt: Boolean(version?.pfExempt),
     };
   });
   return { run, employees, components, inputDefs, versionByEmployee };

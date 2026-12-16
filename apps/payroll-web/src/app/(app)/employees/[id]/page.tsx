@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { History, Plus, UserMinus, UserCheck } from 'lucide-react';
+import { History, Pencil, Plus, UserMinus, UserCheck } from 'lucide-react';
 import {
   Alert,
   Badge,
@@ -30,6 +30,7 @@ import {
   formatMoney,
   get,
   post,
+  put,
   useAuth,
   useToast,
 } from '@nexzi/ui';
@@ -134,25 +135,117 @@ function EmployeeProfile() {
 const isStandaloneSpecial = (c: { code: string; name?: string }) =>
   /^SPECIAL(_|$)/i.test(c.code) || (c.name ? /^special\s*(allowance|salary)/i.test(c.name.trim()) : false);
 
+function EditSalaryVersionDialog({
+  version,
+  employeeId,
+  onClose,
+}: {
+  version: SalaryVersion | null;
+  employeeId: string;
+  onClose: () => void;
+}) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [effectiveFrom, setEffectiveFrom] = useState(version?.effectiveFrom ?? '');
+  const [pfExempt, setPfExempt] = useState(Boolean(version?.pfExempt));
+  const [saving, setSaving] = useState(false);
+
+  const open = Boolean(version);
+  // Reset local form whenever a different version is selected
+  const [lastId, setLastId] = useState<string | null>(null);
+  if (version && version.id !== lastId) {
+    setLastId(version.id);
+    setEffectiveFrom(version.effectiveFrom);
+    setPfExempt(Boolean(version.pfExempt));
+  }
+  if (!version && lastId !== null) setLastId(null);
+
+  const save = async () => {
+    if (!version || !effectiveFrom) return;
+    setSaving(true);
+    try {
+      await put(`/employees/${employeeId}/salary/${version.id}`, { effectiveFrom, pfExempt });
+      await qc.invalidateQueries({ queryKey: ['salary', employeeId] });
+      toast.success(`Version ${version.versionNo} updated (effective ${formatDate(effectiveFrom)} · PF ${pfExempt ? 'Exempted' : 'Non-Exempted'}).`);
+      onClose();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={version ? `Edit Version ${version.versionNo} — Effective Date & PF` : 'Edit salary version'}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={save} loading={saving} disabled={!effectiveFrom}>
+            Save changes
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <Field label="Effective from" htmlFor="edit-eff" required hint="You can edit the effective date anytime; adjacent versions re-align automatically.">
+          <Input id="edit-eff" type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} />
+        </Field>
+        <Field label="Provident Fund (PF)" htmlFor="edit-pf" required>
+          <Select id="edit-pf" value={pfExempt ? 'EXEMPTED' : 'NON_EXEMPTED'} onChange={(e) => setPfExempt(e.target.value === 'EXEMPTED')}>
+            <option value="NON_EXEMPTED">Non-Exempted (PF Applicable)</option>
+            <option value="EXEMPTED">Exempted (No PF Deduction)</option>
+          </Select>
+        </Field>
+      </div>
+    </Dialog>
+  );
+}
+
 function SalaryTab({ employeeId }: { employeeId: string }) {
   const { can } = useAuth();
   const [open, setOpen] = useState(false);
+  const [editingVersion, setEditingVersion] = useState<SalaryVersion | null>(null);
   const cur = useQuery({ queryKey: ['salary', employeeId, 'current'], queryFn: () => get<{ current: SalaryVersion | null; upcoming: SalaryVersion[] }>(`/employees/${employeeId}/salary`) });
   const hist = useQuery({ queryKey: ['salary', employeeId, 'history'], queryFn: () => get<SalaryVersion[]>(`/employees/${employeeId}/salary-history`) });
   const latest = hist.data?.[0] ?? null;
   const currentValues = (cur.data?.current?.values ?? []).filter((v) => !isStandaloneSpecial(v));
+  const currentRows = cur.data?.current
+    ? [
+        ...currentValues,
+        {
+          componentId: '__pf_status__',
+          code: 'PF',
+          name: 'Provident Fund (PF)',
+          type: 'DEDUCTION',
+          basis: 'STATUTORY',
+          value: cur.data.current.pfExempt ? 'Exempted' : 'Non-Exempted',
+        },
+      ]
+    : [];
   return (
     <div className="space-y-6">
       <Alert tone="info">
-        <strong>Special Allowance</strong> is classified into <strong>1. DA (Dearness Allowance · 20% of Basic)</strong> and <strong>2. HRA (House Rent Allowance · 30% of Basic)</strong>. There is no separate Special Allowance percentage.
+        <strong>Special Allowance</strong> is classified into <strong>1. DA (Dearness Allowance · 20% of Basic)</strong> and <strong>2. HRA (House Rent Allowance · 30% of Basic)</strong>. <strong>Provident Fund (PF)</strong> can be set as <strong>Non-Exempted</strong> or <strong>Exempted</strong>, and effective dates can be edited anytime.
       </Alert>
       <Card
         title={cur.data?.current ? `Current structure · version ${cur.data.current.versionNo}` : 'Current structure'}
         actions={
           can('salary.manage') && (
-            <Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>
-              New salary version
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {cur.data?.current && (
+                <Button size="sm" variant="secondary" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setEditingVersion(cur.data!.current)}>
+                  Edit date / PF
+                </Button>
+              )}
+              <Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>
+                New salary version
+              </Button>
+            </div>
           )
         }
         padded={false}
@@ -165,13 +258,18 @@ function SalaryTab({ employeeId }: { employeeId: string }) {
           <EmptyState title="No salary structure in effect today" hint="Create the first salary version to include this employee in payroll." />
         ) : (
           <>
-            <p className="px-5 pt-4 text-sm text-muted">
-              Effective from {formatDate(cur.data.current.effectiveFrom)}
-              {cur.data.current.effectiveTo ? ` to ${formatDate(cur.data.current.effectiveTo)}` : ''} · {cur.data.current.changeReason}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-4 text-sm text-muted">
+              <p>
+                Effective from <strong className="text-ink">{formatDate(cur.data.current.effectiveFrom)}</strong>
+                {cur.data.current.effectiveTo ? ` to ${formatDate(cur.data.current.effectiveTo)}` : ''} · {cur.data.current.changeReason}
+              </p>
+              <Badge tone={cur.data.current.pfExempt ? 'warning' : 'success'}>
+                PF: {cur.data.current.pfExempt ? 'Exempted' : 'Non-Exempted'}
+              </Badge>
+            </div>
             <DataTable
               dense
-              rows={currentValues}
+              rows={currentRows}
               rowKey={(v) => v.componentId}
               columns={[
                 {
@@ -182,12 +280,22 @@ function SalaryTab({ employeeId }: { employeeId: string }) {
                       <span className="font-medium">{v.name}</span>
                       {v.code === 'DA' && <Badge tone="brand">Special Allowance · 1. DA</Badge>}
                       {v.code === 'HRA' && <Badge tone="brand">Special Allowance · 2. HRA</Badge>}
+                      {v.componentId === '__pf_status__' && (
+                        <Badge tone={v.value === 'Exempted' ? 'warning' : 'success'}>
+                          {v.value === 'Exempted' ? 'Exempted (₹0 PF)' : 'Non-Exempted (PF Applicable)'}
+                        </Badge>
+                      )}
                     </span>
                   ),
                 },
                 { key: 'type', header: 'Type', render: (v) => <Badge tone={v.type === 'EARNING' ? 'brand' : 'neutral'}>{v.type === 'EARNING' ? 'Earning' : 'Deduction'}</Badge> },
                 { key: 'basis', header: 'Basis', render: (v) => v.basis.toLowerCase() },
-                { key: 'value', header: 'Value', align: 'right', render: (v) => (v.basis === 'PERCENTAGE' ? `${v.value}%` : formatMoney(v.value)) },
+                {
+                  key: 'value',
+                  header: 'Value',
+                  align: 'right',
+                  render: (v) => (v.componentId === '__pf_status__' ? v.value : v.basis === 'PERCENTAGE' ? `${v.value}%` : formatMoney(v.value)),
+                },
               ]}
             />
           </>
@@ -205,10 +313,20 @@ function SalaryTab({ employeeId }: { employeeId: string }) {
               return (
                 <li key={v.id} className="px-5 py-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-sm font-semibold text-ink">
-                      Version {v.versionNo} · {formatDate(v.effectiveFrom)} – {v.effectiveTo ? formatDate(v.effectiveTo) : 'open'}
-                    </p>
-                    <span className="text-xs text-muted">Recorded {formatDateTime(v.createdAt)}</span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-semibold text-ink">
+                        Version {v.versionNo} · {formatDate(v.effectiveFrom)} – {v.effectiveTo ? formatDate(v.effectiveTo) : 'open'}
+                      </p>
+                      <Badge tone={v.pfExempt ? 'warning' : 'success'}>PF: {v.pfExempt ? 'Exempted' : 'Non-Exempted'}</Badge>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-muted">Recorded {formatDateTime(v.createdAt)}</span>
+                      {can('salary.manage') && (
+                        <Button size="sm" variant="ghost" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setEditingVersion(v)}>
+                          Edit date / PF
+                        </Button>
+                      )}
+                    </div>
                   </div>
                   <p className="mt-0.5 text-sm text-muted">{v.changeReason}</p>
                   {visibleChanges.length > 0 ? (
@@ -229,6 +347,7 @@ function SalaryTab({ employeeId }: { employeeId: string }) {
         )}
       </Card>
       <SalaryVersionDialog open={open} onClose={() => setOpen(false)} employeeId={employeeId} current={latest} />
+      <EditSalaryVersionDialog version={editingVersion} employeeId={employeeId} onClose={() => setEditingVersion(null)} />
     </div>
   );
 }

@@ -83,6 +83,8 @@ export interface SalaryVersion {
   changeReason: string | null;
   /** Gross the values were generated from by the salary structure template */
   monthlyGross?: string | null;
+  /** True = PF Exempted (no PF deduction); false = Non-Exempted (PF applicable). */
+  pfExempt?: boolean;
   createdAt: string;
   values: { componentId: string; code: string; name: string; type: string; basis: string; value: string }[];
   changes?: { code: string; name: string; from: string | null; to: string | null }[];
@@ -164,7 +166,20 @@ export interface Settings {
 export type TemplateMethod = 'PERCENT_OF_GROSS' | 'AMOUNT' | 'RATE' | 'BALANCE';
 export interface SalaryTemplate {
   enabled: boolean;
+  defaultPfExempt?: boolean;
   lines: { code: string; method: TemplateMethod; value: number | null }[];
+}
+export interface TemplatePfSummary {
+  exempt: boolean;
+  enabled: boolean;
+  applicable: boolean;
+  employeeAmount: string;
+  employerAmount: string;
+  employeeRatePercent: number | null;
+  employerRatePercent: number | null;
+  wageCeiling: number | null;
+  capAtCeiling: boolean;
+  note: string;
 }
 export interface TemplatePreview {
   monthlyGross: string;
@@ -184,6 +199,7 @@ export interface TemplatePreview {
   earnings: string;
   deductions: string;
   net: string;
+  pf?: TemplatePfSummary;
   problems: string[];
 }
 export interface Branding {

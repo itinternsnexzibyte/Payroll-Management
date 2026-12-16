@@ -87,6 +87,8 @@ export interface EmployeeCalcInput {
   previousNet: string | null;
   /** Days of the payroll month the employee was employed (joining / exit); default = whole month. */
   employedDays?: number;
+  /** True when the employee's active salary version marks PF as Exempted. */
+  pfExempt?: boolean;
 }
 
 export type Severity = 'ERROR' | 'WARNING';
@@ -255,6 +257,7 @@ export function calculateEmployee(
             month: settings.month,
             daysInMonth,
             parameter: param !== undefined && param !== '' ? dec(param) : null,
+            pfExempt: Boolean(employee.pfExempt),
             component: (dep) => {
               const r = evaluate(dep);
               if (r === null) throw new Error(`Required component ${dep} is unavailable`);

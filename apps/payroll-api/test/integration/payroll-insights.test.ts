@@ -495,4 +495,79 @@ describe('all 7 statutory & payroll PDF document generations', () => {
     expect(bootCodes).toContain('HRA');
     expect(bootCodes).not.toContain('SPECIAL');
   }, 60_000);
+
+  it('supports PF Exempted / Non-Exempted in salary structure and editing effective date anytime', async () => {
+    // 1. Preview shows PF for Non-Exempted and 0.00 for Exempted
+    const prevNonEx = await post(admin, '/salary-template/preview', { monthlyGross: 50000, pfExempt: false });
+    expect(prevNonEx.status).toBe(200);
+    expect(prevNonEx.body.pf.exempt).toBe(false);
+    expect(prevNonEx.body.pf.applicable).toBe(true);
+    expect(Number(prevNonEx.body.pf.employeeAmount)).toBe(1800);
+
+    const prevEx = await post(admin, '/salary-template/preview', { monthlyGross: 50000, pfExempt: true });
+    expect(prevEx.status).toBe(200);
+    expect(prevEx.body.pf.exempt).toBe(true);
+    expect(prevEx.body.pf.applicable).toBe(false);
+    expect(prevEx.body.pf.employeeAmount).toBe('0.00');
+    expect(prevEx.body.pf.employerAmount).toBe('0.00');
+
+    // 2. Create an employee with PF Exempted salary structure
+    const exEmp = await post(admin, '/employees', { employeeCode: 'PFEX01', fullName: 'PF Exempt Senior', joiningDate: '2026-01-01' });
+    expect(exEmp.status).toBe(201);
+    const v1 = await post(admin, `/employees/${exEmp.body.id}/salary/auto`, {
+      monthlyGross: 50000,
+      effectiveFrom: '2026-01-01',
+      changeReason: 'Initial PF Exempt structure',
+      pfExempt: true,
+    });
+    expect(v1.status).toBe(201);
+    expect(v1.body.pfExempt).toBe(true);
+
+    // 3. Calculate a fresh payroll run (December 2026) and verify PF = 0 for PFEX01
+    const decRun = await post(admin, '/payroll-runs', { year: 2026, month: 12 });
+    expect(decRun.status).toBe(201);
+    const calc1 = await post(admin, `/payroll-runs/${decRun.body.id}/calculate`);
+    expect(calc1.status).toBe(200);
+    const det1 = await admin.get(`/payroll-runs/${decRun.body.id}`);
+    const row1 = (det1.body.employees as { employeeCode: string; lines: Record<string, string> }[]).find((e) => e.employeeCode === 'PFEX01')!;
+    expect(Number(row1.lines.PF ?? 0)).toBe(0);
+
+    // 4. Edit effective date AND switch PF to Non-Exempted anytime on the existing version
+    const editRes = await put(admin, `/employees/${exEmp.body.id}/salary/${v1.body.id}`, {
+      effectiveFrom: '2026-02-15',
+      pfExempt: false,
+    });
+    expect(editRes.status).toBe(200);
+    expect(editRes.body.effectiveFrom).toBe('2026-02-15');
+    expect(editRes.body.pfExempt).toBe(false);
+
+    // 5. Recalculate December 2026 run — PF now calculates as ₹1,800
+    const calc2 = await post(admin, `/payroll-runs/${decRun.body.id}/calculate`);
+    expect(calc2.status).toBe(200);
+    const det2 = await admin.get(`/payroll-runs/${decRun.body.id}`);
+    const row2 = (det2.body.employees as { employeeCode: string; lines: Record<string, string> }[]).find((e) => e.employeeCode === 'PFEX01')!;
+    expect(Number(row2.lines.PF ?? 0)).toBe(1800);
+
+    // 6. Add Version 2 and verify editing Version 2's effective date earlier re-aligns Version 1's effectiveTo cleanly
+    const v2 = await post(admin, `/employees/${exEmp.body.id}/salary/auto`, {
+      monthlyGross: 60000,
+      effectiveFrom: '2026-10-01',
+      changeReason: 'Increment',
+      pfExempt: false,
+    });
+    expect(v2.status).toBe(201);
+    const moveBack = await admin
+      .patch(`/employees/${exEmp.body.id}/salary/${v2.body.id}`)
+      .set('Origin', ORIGIN)
+      .send({ effectiveFrom: '2026-06-01' });
+    expect(moveBack.status).toBe(200);
+    expect(moveBack.body.effectiveFrom).toBe('2026-06-01');
+    const hist = await admin.get(`/employees/${exEmp.body.id}/salary-history`);
+    const v1Hist = (hist.body as { versionNo: number; effectiveFrom: string; effectiveTo: string | null }[]).find((x) => x.versionNo === 1)!;
+    const v2Hist = (hist.body as { versionNo: number; effectiveFrom: string; effectiveTo: string | null }[]).find((x) => x.versionNo === 2)!;
+    expect(v1Hist.effectiveFrom).toBe('2026-02-15');
+    expect(v1Hist.effectiveTo).toBe('2026-05-31');
+    expect(v2Hist.effectiveFrom).toBe('2026-06-01');
+    expect(v2Hist.effectiveTo).toBeNull();
+  }, 60_000);
 });
