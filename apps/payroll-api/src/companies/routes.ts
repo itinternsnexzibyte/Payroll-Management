@@ -5,6 +5,7 @@ import { prisma, Prisma, rawPrisma } from '../db';
 import { audit } from '../audit';
 import { COMPANY_2_ID, COMPANY_3_ID, DEFAULT_COMPANY_ID, currentCompanyId, requireTenantCompanyId } from '../tenant';
 import { SR_GROUP_BRAND_LIGHT_URL, SR_GROUP_BRAND_URL, SR_GROUP_LOGO_DATA_URL } from './assets';
+import { DEFAULT_LOGO_DATA_URL } from '../output/brand-logo';
 
 export interface PublicCompany {
   id: string;
@@ -110,7 +111,7 @@ function configuredCompanySlots(): DefaultCompanySlot[] {
       code: 'COMP-1',
       name: c1Name,
       shortDescription: process.env.COMPANY_1_DESCRIPTION?.trim() || 'Engineering & Contracting — Independent Payroll, EPFO, ESIC & Statutory Compliance',
-      logoDataUrl: process.env.COMPANY_1_LOGO_URL?.trim() || null,
+      logoDataUrl: process.env.COMPANY_1_LOGO_URL?.trim() || SR_GROUP_BRAND_URL,
       primaryColor: '#16324F',
       accentColor: '#0CB884',
     },
@@ -179,7 +180,7 @@ export async function ensureCompanies(logger?: Pick<Logger, 'info'>): Promise<Pu
 
       if (envLogo && envLogo !== existing.logoDataUrl) {
         updates.logoDataUrl = envLogo;
-      } else if (existing.logoDataUrl && /nexzibyte/i.test(existing.logoDataUrl)) {
+      } else if (existing.logoDataUrl && (/nexzibyte/i.test(existing.logoDataUrl) || existing.logoDataUrl === DEFAULT_LOGO_DATA_URL)) {
         updates.logoDataUrl = s.logoDataUrl;
       } else if (!existing.logoDataUrl && s.logoDataUrl) {
         updates.logoDataUrl = s.logoDataUrl;
@@ -197,14 +198,18 @@ export async function ensureCompanies(logger?: Pick<Logger, 'info'>): Promise<Pu
           select: { id: true, value: true },
         });
         const b = brandingRow?.value as { companyName?: string | null; logoDataUrl?: string | null } | null;
-        if (brandingRow && b && b.companyName && /nexzibyte/i.test(b.companyName)) {
+        const needsBrandingLogo = !b?.logoDataUrl || b.logoDataUrl === DEFAULT_LOGO_DATA_URL;
+        if (brandingRow && b && ((b.companyName && /nexzibyte/i.test(b.companyName)) || needsBrandingLogo)) {
           await rawPrisma.payrollSetting.update({
             where: { id: brandingRow.id },
-            data: { value: { ...b, companyName: s.name } as Prisma.InputJsonValue },
+            data: {
+              value: {
+                ...b,
+                ...(b.companyName && /nexzibyte/i.test(b.companyName) ? { companyName: s.name } : {}),
+                ...(needsBrandingLogo ? { logoDataUrl: SR_GROUP_LOGO_DATA_URL } : {}),
+              } as Prisma.InputJsonValue,
+            },
           });
-        }
-        if (!existing.logoDataUrl && !envLogo && b?.logoDataUrl && !/nexzibyte/i.test(b.logoDataUrl)) {
-          updates.logoDataUrl = b.logoDataUrl;
         }
       }
 

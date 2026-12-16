@@ -323,7 +323,7 @@ export default function PayrollHomePage() {
             {(companies.length
               ? companies
               : [
-                  { id: '1', slug: 'company-1', code: 'COMP-1', slot: 1, name: 'Alcade Engineers Private Limited', shortDescription: 'Engineering & Contracting — Independent Payroll & Compliance', logoDataUrl: null, primaryColor: '#16324F', accentColor: '#0CB884' },
+                  { id: '1', slug: 'company-1', code: 'COMP-1', slot: 1, name: 'Alcade Engineers Private Limited', shortDescription: 'Engineering & Contracting — Independent Payroll & Compliance', logoDataUrl: '/brand/sr-group-logo.png', primaryColor: '#16324F', accentColor: '#0CB884' },
                   { id: '2', slug: 'company-2', code: 'COMP-2', slot: 2, name: 'SR Engineer Private Limited', shortDescription: 'SR Engineering Operations — Dedicated Payroll Environment', logoDataUrl: '/brand/sr-group-logo.png', primaryColor: '#162845', accentColor: '#F36F21' },
                   { id: '3', slug: 'company-3', code: 'COMP-3', slot: 3, name: 'SR Group', shortDescription: 'SR Group Corporate & Operations — Independent Payroll Portal', logoDataUrl: '/brand/sr-group-logo.png', primaryColor: '#1A2438', accentColor: '#E31E24' },
                 ]

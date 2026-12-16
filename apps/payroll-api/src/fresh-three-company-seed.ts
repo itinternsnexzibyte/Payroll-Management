@@ -65,7 +65,7 @@ export const THREE_COMPANY_SEED_PLANS: CompanySeedPlan[] = [
     companyId: DEFAULT_COMPANY_ID,
     name: 'Alcade Engineers Private Limited',
     address: 'PLOT NO: 29, IInd FLOOR, PHASE II, PAIGHA COLONY,\nS.P ROAD, SECUNDERABAD. 500003 TELANGANA.',
-    logoDataUrl: null,
+    logoDataUrl: SR_GROUP_LOGO_DATA_URL,
     primaryColor: '#16324F',
     accentColor: '#0CB884',
     pan: 'AABCA4120F',

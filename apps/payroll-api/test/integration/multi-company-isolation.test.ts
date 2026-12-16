@@ -49,6 +49,8 @@ describe('Three-Company Multi-Tenant Isolation', () => {
       [2, 'company-2', 'SR Engineer Private Limited'],
       [3, 'company-3', 'SR Group'],
     ]);
+    expect(list.body.items[0].logoDataUrl).toBe('/brand/sr-group-logo.png');
+    expect(list.body.items[0].logoLightUrl).toBe('/brand/sr-group-logo-light.png');
     expect(list.body.items[1].logoDataUrl).toBe('/brand/sr-group-logo.png');
     expect(list.body.items[1].logoLightUrl).toBe('/brand/sr-group-logo-light.png');
     expect(list.body.items[2].logoDataUrl).toBe('/brand/sr-group-logo.png');
