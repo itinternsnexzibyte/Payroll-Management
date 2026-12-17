@@ -396,13 +396,21 @@ export default function PayrollHomePage() {
           </div>
           <div className="flex items-center gap-2.5">
             <span className="font-medium">Powered by Nexzibyte Solutions Pvt Ltd</span>
-            <img
-              src="/brand/nexzibyte-logo.png"
-              alt="Nexzibyte Solutions Pvt Ltd"
-              width={756}
-              height={210}
-              className="h-6 w-auto object-contain"
-            />
+            <a
+              href="https://www.nexzibyte.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Visit Nexzibyte Solutions Pvt Ltd"
+              className="inline-flex items-center transition-opacity hover:opacity-80"
+            >
+              <img
+                src="/brand/nexzibyte-logo.png"
+                alt="Nexzibyte Solutions Pvt Ltd"
+                width={756}
+                height={210}
+                className="h-6 w-auto object-contain"
+              />
+            </a>
           </div>
         </div>
       </footer>

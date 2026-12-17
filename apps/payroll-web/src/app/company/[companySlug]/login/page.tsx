@@ -65,7 +65,15 @@ function CompanyLoginContent() {
         </div>
         <footer className="relative z-10 mt-8 flex items-center justify-center gap-2.5 text-xs text-muted">
           <span className="font-medium">Powered by Nexzibyte Solutions Pvt Ltd</span>
-          <img src="/brand/nexzibyte-logo.png" alt="Nexzibyte Solutions Pvt Ltd" width={756} height={210} className="h-6 w-auto object-contain" />
+          <a
+            href="https://www.nexzibyte.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Visit Nexzibyte Solutions Pvt Ltd"
+            className="inline-flex items-center transition-opacity hover:opacity-80"
+          >
+            <img src="/brand/nexzibyte-logo.png" alt="Nexzibyte Solutions Pvt Ltd" width={756} height={210} className="h-6 w-auto object-contain" />
+          </a>
         </footer>
       </div>
     );
@@ -89,6 +97,7 @@ function CompanyLoginContent() {
         lightLogo: '/brand/nexzibyte-logo-light.png',
         darkLogo: '/brand/nexzibyte-logo.png',
         alt: 'Nexzibyte Solutions Pvt Ltd',
+        href: 'https://www.nexzibyte.com/',
       }}
       backHref="/companies"
       backLabel="Back to Company Selection"

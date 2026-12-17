@@ -60,6 +60,7 @@ export interface PoweredByBrand {
   lightLogo: string;
   darkLogo: string;
   alt: string;
+  href?: string;
 }
 
 /** Sign-in screen with dynamic company branding, password visibility toggle, and NexziByte powered-by footer. */
@@ -203,7 +204,13 @@ export function LoginScreen({
           {poweredBy && (
             <div className="flex items-center gap-3 border-t border-white/15 pt-5 text-xs text-white/75">
               <span>{poweredBy.label}</span>
-              <img src={poweredBy.lightLogo} alt={poweredBy.alt} width={756} height={210} className="h-6 w-auto object-contain opacity-90" />
+              {poweredBy.href ? (
+                <a href={poweredBy.href} target="_blank" rel="noopener noreferrer" aria-label={poweredBy.alt} className="inline-flex items-center transition-opacity hover:opacity-100">
+                  <img src={poweredBy.lightLogo} alt={poweredBy.alt} width={756} height={210} className="h-6 w-auto object-contain opacity-90" />
+                </a>
+              ) : (
+                <img src={poweredBy.lightLogo} alt={poweredBy.alt} width={756} height={210} className="h-6 w-auto object-contain opacity-90" />
+              )}
             </div>
           )}
         </div>
@@ -280,7 +287,13 @@ export function LoginScreen({
         {poweredBy && (
           <footer className="relative z-10 mt-8 flex flex-wrap items-center justify-center gap-2.5 text-xs text-muted">
             <span className="font-medium">{poweredBy.label}</span>
-            <img src={poweredBy.darkLogo} alt={poweredBy.alt} width={756} height={210} className="h-6 w-auto object-contain" />
+            {poweredBy.href ? (
+              <a href={poweredBy.href} target="_blank" rel="noopener noreferrer" aria-label={poweredBy.alt} className="inline-flex items-center transition-opacity hover:opacity-80">
+                <img src={poweredBy.darkLogo} alt={poweredBy.alt} width={756} height={210} className="h-6 w-auto object-contain" />
+              </a>
+            ) : (
+              <img src={poweredBy.darkLogo} alt={poweredBy.alt} width={756} height={210} className="h-6 w-auto object-contain" />
+            )}
           </footer>
         )}
       </div>

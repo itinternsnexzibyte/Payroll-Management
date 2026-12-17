@@ -170,13 +170,21 @@ export default function CompanySelectionPage() {
       <footer className="relative z-10 border-t border-line/70 bg-white/80 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-3 px-6 py-4 text-xs text-muted">
           <span className="font-medium">Powered by Nexzibyte Solutions Pvt Ltd</span>
-          <img
-            src="/brand/nexzibyte-logo.png"
-            alt="Nexzibyte Solutions Pvt Ltd"
-            width={756}
-            height={210}
-            className="h-6 w-auto object-contain"
-          />
+          <a
+            href="https://www.nexzibyte.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Visit Nexzibyte Solutions Pvt Ltd"
+            className="inline-flex items-center transition-opacity hover:opacity-80"
+          >
+            <img
+              src="/brand/nexzibyte-logo.png"
+              alt="Nexzibyte Solutions Pvt Ltd"
+              width={756}
+              height={210}
+              className="h-6 w-auto object-contain"
+            />
+          </a>
         </div>
       </footer>
     </div>

@@ -279,7 +279,10 @@ export function AppShell({ brand, nav, children, banner, notifications = true }:
       </div>
       {!collapsed && (
         <div className="border-t border-white/10 px-4 py-2.5 text-[10px] text-haze/75">
-          Powered by <span className="font-medium text-white/85">Nexzibyte Solutions Pvt Ltd</span>
+          Powered by{' '}
+          <a href="https://www.nexzibyte.com/" target="_blank" rel="noopener noreferrer" className="font-medium text-white/85 hover:text-white hover:underline">
+            Nexzibyte Solutions Pvt Ltd
+          </a>
         </div>
       )}
       <button onClick={toggle} className="hidden items-center gap-2 border-t border-white/10 px-4 py-3 text-xs text-haze transition-colors hover:text-white lg:flex" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
