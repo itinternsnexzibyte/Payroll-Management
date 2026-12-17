@@ -285,13 +285,14 @@ export function registerOutputRoutes(r: ApiRegistry) {
       const filename = `payslip-${member.employeeCode}-${run.year}-${String(run.month).padStart(2, '0')}.pdf`;
       if (run.status === 'FINALISED') {
         const existing = await prisma.payslip.findFirst({ where: { payrollRunId: run.id, employeeId: params.employeeId, supersededAt: null }, orderBy: { generatedAt: 'desc' } });
-        let pdf = existing ? await storage.read(existing.fileKey) : null;
+        const hasCurrentTemplate = Boolean(existing?.fileKey.includes('/payslips/v2/'));
+        let pdf = existing && hasCurrentTemplate ? await storage.read(existing.fileKey) : null;
         if (pdf && existing && createHash('sha256').update(pdf).digest('hex') !== existing.sha256) {
           pdf = null;
         }
         if (!pdf) {
           pdf = await renderPdf(renderPayslipHtml(await payslipData(run.id, [params.employeeId])), { footerText: `Payslip ${periodLabel(run.year, run.month)} · ${member.employeeCode}` });
-          const saved = await storage.save(pdf, 'pdf', `company/${currentCompanyId()}/payslips`);
+          const saved = await storage.save(pdf, 'pdf', `company/${currentCompanyId()}/payslips/v2`);
           try {
             await prisma.$transaction(async (tx) => {
               await tx.$queryRaw`SELECT id FROM payroll_runs WHERE id = ${run.id}::uuid FOR UPDATE`;
@@ -347,7 +348,7 @@ export function registerOutputRoutes(r: ApiRegistry) {
           continue;
         }
         const pdf = await renderPdf(renderPayslipHtml(await payslipData(run.id, [m.employeeId])), { footerText: `Payslip ${periodLabel(run.year, run.month)} · ${m.employeeCode}` });
-        const saved = await storage.save(pdf, 'pdf', `company/${currentCompanyId()}/payslips`);
+        const saved = await storage.save(pdf, 'pdf', `company/${currentCompanyId()}/payslips/v2`);
         try {
           await prisma.$transaction(async (tx) => {
             await tx.$queryRaw`SELECT id FROM payroll_runs WHERE id = ${run.id}::uuid FOR UPDATE`;
